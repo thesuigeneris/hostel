@@ -55,6 +55,7 @@ export const LIMITED: [method: 'GET' | 'POST' | 'PUT', path: string, rule: RateL
   ['POST', '/posts/:id/report', 'write', 'person'],
   ['POST', '/comments/:id/report', 'write', 'person'],
   ['POST', '/uploads', 'upload', 'person'],
+  ['GET', '/uploads/:key', 'photo', 'ip'],
 ];
 
 export function applyRateLimits(app: Hono<AppEnv>) {

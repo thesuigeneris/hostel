@@ -90,6 +90,13 @@ describe('limits per person', () => {
     await exhaust(2, () => call('/suggest?q=gach', { ip: '198.51.100.30' }));
     expect((await call('/suggest?q=gach', { ip: '198.51.100.30' })).status).toBe(429);
   });
+
+  test('photos: per address, so one script cannot tie the server up reading 5 MB files', async () => {
+    process.env.RATE_LIMITS = 'photo=3/60';
+    await exhaust(3, () => call('/uploads/pho_none.jpg', { ip: '198.51.100.40' }));
+    expect((await call('/uploads/pho_none.jpg', { ip: '198.51.100.40' })).status).toBe(429);
+    expect((await call('/uploads/pho_none.jpg', { ip: '198.51.100.41' })).status).not.toBe(429);
+  });
 });
 
 describe('page views (owner insights)', () => {

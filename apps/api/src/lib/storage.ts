@@ -24,7 +24,9 @@ export class LocalStorage implements Storage {
     if (!/^[a-z0-9_]+\.(jpg|png|webp)$/.test(key)) return null;
     try {
       const data = await readFile(path.join(this.dir, key));
-      return { data: new Uint8Array(data), contentType: TYPES[key.split('.').pop()!]! };
+      // A view over the same bytes: copying them doubled the memory every photo read held.
+      // readFile never returns shared memory, so the ArrayBuffer cast is sound.
+      return { data: new Uint8Array(data.buffer as ArrayBuffer, data.byteOffset, data.byteLength), contentType: TYPES[key.split('.').pop()!]! };
     } catch {
       return null;
     }

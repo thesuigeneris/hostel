@@ -30,6 +30,8 @@ export const RATE_LIMIT_RULES = {
   suggest: { limit: 180, windowSeconds: 60, message: 'Too many searches in a short time' },
   /** Hostel page views (counted once per visitor per 30 minutes anyway). */
   view: { limit: 120, windowSeconds: 60, message: 'Too many page views in a short time' },
+  /** Reading photos. Per address and generous: browsers keep each one for a year, but a hostel often shares one network. */
+  photo: { limit: 600, windowSeconds: 60, message: 'Too many photos requested in a short time' },
 } as const satisfies Record<string, { limit: number; windowSeconds: number; message: string }>;
 export type RateLimitRule = keyof typeof RATE_LIMIT_RULES;
 
