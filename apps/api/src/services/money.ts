@@ -54,11 +54,12 @@ export async function platformRevenue(month: string): Promise<PlatformRevenue> {
   const db = getDb();
   const [byHostel, owner, tenantLeftOut] = await Promise.all([
     db
-      .select({ gross: sql<number>`sum(${inv.totalAmount})::int`, pct: schema.hostels.platformFeePct })
+      // The fee frozen on the bill, so renegotiating later cannot restate a closed month.
+      .select({ gross: sql<number>`sum(${inv.totalAmount})::int`, pct: sql<number>`coalesce(${inv.platformFeePct}, ${schema.hostels.platformFeePct})` })
       .from(inv)
       .innerJoin(schema.hostels, eq(schema.hostels.id, inv.hostelId))
       .where(and(realTenantMoney(), gte(inv.paidAt, from), lt(inv.paidAt, to)))
-      .groupBy(inv.hostelId, schema.hostels.platformFeePct),
+      .groupBy(inv.hostelId, sql`coalesce(${inv.platformFeePct}, ${schema.hostels.platformFeePct})`),
     db
       .select({ mode: oin.paymentMode, amount: sql<number>`sum(${oin.amount})::int` })
       .from(oin)

@@ -20,14 +20,31 @@ export async function generatePayouts(month: string) {
   if (month >= clock.today().slice(0, 7)) throw new AppError('invalid_state', 'Payouts can only be generated for a finished month');
   const db = getDb();
   const { from, to } = monthBounds(month);
-  const totals = await db
+  // Grouped by the fee frozen on each bill, so a renegotiation can't restate an earned month.
+  // A month whose fee changed part-way through comes back as two groups, added up below.
+  const fee = sql`coalesce(${schema.invoices.platformFeePct}, ${schema.hostels.platformFeePct})`;
+  const groups = await db
     .select({
       hostelId: schema.invoices.hostelId,
+      pct: sql<number>`${fee}`,
       gross: sql<number>`sum(${schema.invoices.totalAmount})::int`,
     })
     .from(schema.invoices)
+    .innerJoin(schema.hostels, eq(schema.hostels.id, schema.invoices.hostelId))
     .where(and(realTenantMoney(), gte(schema.invoices.paidAt, from), lt(schema.invoices.paidAt, to)))
-    .groupBy(schema.invoices.hostelId);
+    .groupBy(schema.invoices.hostelId, fee);
+  const byHostel = new Map<string, { grossAmount: number; platformFee: number; netAmount: number }>();
+  for (const g of groups) {
+    const part = computePayout(g.gross, g.pct);
+    const sum = byHostel.get(g.hostelId);
+    byHostel.set(
+      g.hostelId,
+      sum
+        ? { grossAmount: sum.grossAmount + part.grossAmount, platformFee: sum.platformFee + part.platformFee, netAmount: sum.netAmount + part.netAmount }
+        : part,
+    );
+  }
+  const totals = [...byHostel].map(([hostelId, amounts]) => ({ hostelId, amounts }));
   await db
     .delete(schema.payouts)
     .where(
@@ -41,7 +58,7 @@ export async function generatePayouts(month: string) {
   for (const t of totals) {
     const [h] = await db.select().from(schema.hostels).where(eq(schema.hostels.id, t.hostelId));
     if (!h) continue;
-    const amounts = computePayout(t.gross, h.platformFeePct);
+    const amounts = t.amounts;
     const [row] = await db
       .insert(schema.payouts)
       .values({ id: newId('pay'), ownerId: h.ownerId, hostelId: h.id, periodMonth: month, ...amounts })
@@ -91,11 +108,11 @@ export async function ownerPayouts(user: User): Promise<OwnerPayouts> {
   const db = getDb();
   const [live, mine] = await Promise.all([
     db
-      .select({ hostelId: schema.invoices.hostelId, name: schema.hostels.name, pct: schema.hostels.platformFeePct, gross: sql<number>`sum(${schema.invoices.totalAmount})::int` })
+      .select({ hostelId: schema.invoices.hostelId, name: schema.hostels.name, pct: sql<number>`coalesce(${schema.invoices.platformFeePct}, ${schema.hostels.platformFeePct})`, gross: sql<number>`sum(${schema.invoices.totalAmount})::int` })
       .from(schema.invoices)
       .innerJoin(schema.hostels, eq(schema.hostels.id, schema.invoices.hostelId))
       .where(and(eq(schema.hostels.ownerId, user.id), realTenantMoney(), gte(schema.invoices.paidAt, from), lt(schema.invoices.paidAt, to)))
-      .groupBy(schema.invoices.hostelId, schema.hostels.name, schema.hostels.platformFeePct),
+      .groupBy(schema.invoices.hostelId, schema.hostels.name, sql`coalesce(${schema.invoices.platformFeePct}, ${schema.hostels.platformFeePct})`),
     db.select({ id: schema.hostels.id }).from(schema.hostels).where(eq(schema.hostels.ownerId, user.id)),
   ]);
   return {

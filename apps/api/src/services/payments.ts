@@ -1,5 +1,5 @@
 import type { PaymentExceptionReason, PaymentPage, User } from '@hostels/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
@@ -101,9 +101,11 @@ export type PaymentOutcome = { kind: 'tenant' | 'owner'; invoiceId: string; outc
 export async function markOrderPaid(orderId: string, paymentId: string, mode: ReceivedMode): Promise<PaymentOutcome> {
   const result = await getDb().transaction(async (tx): Promise<PaymentOutcome> => {
     const paid = { status: 'paid' as const, razorpayPaymentId: paymentId, paidAt: clock.now(), paymentMode: mode };
+    // Freeze the commission as the money arrives, read in the same statement so it cannot drift.
+    const feeNow = sql`(select ${schema.hostels.platformFeePct} from ${schema.hostels} where ${schema.hostels.id} = ${schema.invoices.hostelId})`;
     const [inv] = await tx
       .update(schema.invoices)
-      .set(paid)
+      .set({ ...paid, platformFeePct: feeNow })
       .where(and(eq(schema.invoices.razorpayOrderId, orderId), eq(schema.invoices.status, 'due')))
       .returning();
     if (inv) {
