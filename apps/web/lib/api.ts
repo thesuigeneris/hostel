@@ -1,5 +1,5 @@
 import 'server-only';
-import { ApiError, createApiClient, type User } from '@hostels/shared';
+import { ApiError, type AuthSession, createApiClient, type User } from '@hostels/shared';
 import { unstable_cache } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
@@ -8,6 +8,19 @@ import { cache } from 'react';
 export const SESSION_COOKIE = 'hostels_session';
 export const API_URL = process.env.API_URL ?? 'http://localhost:4000';
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
+
+/** The one place the session cookie is written, and the one place a sign-in decides where to land. */
+export async function startSession(session: AuthSession, next: string): Promise<string> {
+  (await cookies()).set(SESSION_COOKIE, session.token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    expires: new Date(session.expiresAt),
+  });
+  const home = session.user.role === 'admin' ? '/admin' : session.user.role === 'owner' ? '/owner' : '/account';
+  return next || home;
+}
 
 /**
  * The visitor's network address: the last X-Forwarded-For entry, which Caddy writes in production (and Next.js fills
