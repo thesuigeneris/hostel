@@ -73,9 +73,10 @@ export async function markPayoutPaid(id: string) {
     .where(and(eq(schema.payouts.id, id), eq(schema.payouts.status, 'pending')))
     .returning();
   if (row) return toPayout(row);
-  const [existing] = await db.select().from(schema.payouts).where(eq(schema.payouts.id, id));
+  const [existing] = await db.select({ id: schema.payouts.id }).from(schema.payouts).where(eq(schema.payouts.id, id));
   if (!existing) throw notFound('Payout');
-  return toPayout(existing);
+  // Same as a repeat refund: a second click must not look like a second transfer.
+  throw new AppError('invalid_state', 'This payout is already marked paid');
 }
 
 export async function listPayouts(filter: { month?: string; ownerId?: string } = {}) {

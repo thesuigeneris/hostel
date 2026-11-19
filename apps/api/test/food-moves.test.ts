@@ -202,6 +202,9 @@ describe('payouts', () => {
 
     const paid = await call(`/admin/payouts/${gen.body[0].id}/paid`, { token: adminToken, method: 'POST' });
     expect(paid.body.status).toBe('paid');
+    // A second click must say so, not report success and write a second audit entry.
+    const twice = await call(`/admin/payouts/${gen.body[0].id}/paid`, { token: adminToken, method: 'POST' });
+    expect(twice.status).toBe(409);
     const mine = await call('/owner/payouts', { token: ownerToken });
     expect(mine.body.history[0]).toMatchObject({ status: 'paid', netAmount: 23400 });
     expect((await call('/admin/payouts/generate', { token: adminToken, body: { month: '2026-11' } })).body[0].status).toBe('paid');
