@@ -26,49 +26,41 @@ export async function generatePayouts(month: string) {
   const groups = await db
     .select({
       hostelId: schema.invoices.hostelId,
+      ownerId: schema.hostels.ownerId,
       pct: sql<number>`${fee}`,
       gross: sql<number>`sum(${schema.invoices.totalAmount})::int`,
     })
     .from(schema.invoices)
     .innerJoin(schema.hostels, eq(schema.hostels.id, schema.invoices.hostelId))
     .where(and(realTenantMoney(), gte(schema.invoices.paidAt, from), lt(schema.invoices.paidAt, to)))
-    .groupBy(schema.invoices.hostelId, fee);
-  const byHostel = new Map<string, { grossAmount: number; platformFee: number; netAmount: number }>();
+    .groupBy(schema.invoices.hostelId, schema.hostels.ownerId, fee);
+  // Round per fee group, then add the groups up: the rupee a group rounds to is the rupee it is paid.
+  const byHostel = new Map<string, { ownerId: string; grossAmount: number; platformFee: number }>();
   for (const g of groups) {
-    const part = computePayout(g.gross, g.pct);
-    const sum = byHostel.get(g.hostelId);
-    byHostel.set(
-      g.hostelId,
-      sum
-        ? { grossAmount: sum.grossAmount + part.grossAmount, platformFee: sum.platformFee + part.platformFee, netAmount: sum.netAmount + part.netAmount }
-        : part,
-    );
+    const sum = byHostel.get(g.hostelId) ?? { ownerId: g.ownerId, grossAmount: 0, platformFee: 0 };
+    sum.grossAmount += g.gross;
+    sum.platformFee += computePayout(g.gross, g.pct).platformFee;
+    byHostel.set(g.hostelId, sum);
   }
-  const totals = [...byHostel].map(([hostelId, amounts]) => ({ hostelId, amounts }));
   await db
     .delete(schema.payouts)
     .where(
       and(
         eq(schema.payouts.periodMonth, month),
         eq(schema.payouts.status, 'pending'),
-        totals.length ? notInArray(schema.payouts.hostelId, totals.map((t) => t.hostelId)) : undefined,
+        byHostel.size ? notInArray(schema.payouts.hostelId, [...byHostel.keys()]) : undefined,
       ),
     );
-  const results = [];
-  for (const t of totals) {
-    const [h] = await db.select().from(schema.hostels).where(eq(schema.hostels.id, t.hostelId));
-    if (!h) continue;
-    const amounts = t.amounts;
-    const [row] = await db
+  for (const [hostelId, { ownerId, grossAmount, platformFee }] of byHostel) {
+    const amounts = { grossAmount, platformFee, netAmount: grossAmount - platformFee };
+    await db
       .insert(schema.payouts)
-      .values({ id: newId('pay'), ownerId: h.ownerId, hostelId: h.id, periodMonth: month, ...amounts })
+      .values({ id: newId('pay'), ownerId, hostelId, periodMonth: month, ...amounts })
       .onConflictDoUpdate({
         target: [schema.payouts.hostelId, schema.payouts.periodMonth],
         set: amounts,
         setWhere: sql`${schema.payouts.status} = 'pending'`,
-      })
-      .returning();
-    if (row) results.push(toPayout(row));
+      });
   }
   return listPayouts({ month });
 }

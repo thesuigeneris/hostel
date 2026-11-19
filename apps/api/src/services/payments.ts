@@ -177,7 +177,8 @@ async function reviveExpiredPlan(
       if (!(await reserveBed(sp, sub.roomTypeId))) throw new NotRevived('bed_taken');
       const [paid] = await sp
         .update(schema.invoices)
-        .set({ status: 'paid', razorpayPaymentId: paymentId, paidAt: clock.now(), paymentMode: mode })
+        // Freeze the fee here too: every bill that becomes paid must carry the rate it was paid at.
+        .set({ status: 'paid', razorpayPaymentId: paymentId, paidAt: clock.now(), paymentMode: mode, platformFeePct: hostel.platformFeePct })
         .where(and(eq(schema.invoices.id, inv.id), eq(schema.invoices.status, 'void')))
         .returning({ id: schema.invoices.id });
       if (!paid) throw new NotRevived('bill_cancelled');
