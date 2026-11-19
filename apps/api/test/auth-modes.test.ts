@@ -289,6 +289,14 @@ describe('auth modes', () => {
     await expect(grantAdmin(nextPhone())).rejects.toThrow('No account');
   });
 
+  test('ADMIN_PHONES written with +91 or spaces still matches the number people sign in with', async () => {
+    // The config check accepts this form, so the login must too, or admin silently never arrives.
+    await withEnv({ ADMIN_PHONES: '+91 90000 00001' }, async () => {
+      const token = await login('9000000001');
+      expect((await call('/me', { token })).body).toMatchObject({ role: 'admin' });
+    });
+  });
+
   test('ADMIN_PHONES applies after OTP verification of a password account', async () => {
     const reg = await register('9000000001');
     expect(reg.body.user.role).toBe('tenant');

@@ -1,3 +1,5 @@
+import { phoneSchema } from '@hostels/shared';
+
 /** Development fallbacks. They are public, so a production instance refuses to start with any of them. */
 export const DEV_SECRETS = {
   OTP_PEPPER: 'dev-otp-pepper',
@@ -28,10 +30,15 @@ export const env = {
     return !this.isProduction && process.env.DEMO_LOGIN !== 'off';
   },
   get adminPhones(): string[] {
+    // Normalised like every phone people sign in with, so "+91 98765 43210" matches 9876543210.
     return (process.env.ADMIN_PHONES ?? '')
       .split(',')
       .map((p) => p.trim())
-      .filter(Boolean);
+      .filter(Boolean)
+      .map((p) => {
+        const parsed = phoneSchema.safeParse(p);
+        return parsed.success ? parsed.data : p;
+      });
   },
   /** Secret mixed into OTP hashes so a leaked table cannot be brute-forced offline. */
   get otpPepper() {
