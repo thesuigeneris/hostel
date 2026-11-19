@@ -484,7 +484,7 @@ Commands run this session, all on `dev`:
 
 ### Fixed after the first four (2026-11-19)
 
-Each began with a failing test. Full API suite after all of them: **304/304**; browser e2e **88/88**
+Each began with a failing test. Full API suite after all of them: **306/306**; browser e2e **88/88**
 (`E2E_DATABASE_URL=…:5442/hostels_e2e bun run e2e:fresh`); typecheck 4/4; lint 373 files.
 
 | Req | Finding | Fix | Red → green | Commit |
@@ -498,14 +498,14 @@ Each began with a failing test. Full API suite after all of them: **304/304**; b
 | SEC-ADMIN-PHONES | `ADMIN_PHONES=+91…` never matched | `env.adminPhones` normalised with `phoneSchema` | `auth-modes.test.ts`: `role: "tenant"` → `"admin"` | `77e30b5` |
 | SEC-PRUNE | Expired sessions and spent codes never deleted | `runJobs` prunes on wall-clock time | `housekeeping.test.ts`: expired session survived → gone | `8f22908` |
 | TEST-BUDGET | M5 and the login throttle test sat on bun's 5 s default | 20 s each | full suite 303 → 304 | `6e7d6b0` |
+| MONEY-OWNER-ONE-ROW | `ownerPayouts` showed a hostel twice in a month its fee changed | `totalsByHostel` and `frozenFeePct` in `money.ts`, shared with `generatePayouts` | `payment-modes.test.ts`: two rows → one, fee 2500 | `2938bb5` |
+| PERF-PHOTO-READS | `GET /uploads/:key` unmetered; each read copied the file twice | `photo` rule, 600/min per address; zero-copy view in `storage.get` | `rate-limits.test.ts`: `Expected 429, Received 404` → 429 | `eb07b90` |
 
 ### Still open
 
-| Sev | Finding | Where | Note |
+| Sev | Finding | Where | What it needs |
 |---|---|---|---|
-| MED | OTP-only accounts delete irreversibly on a session alone; a stolen session can also set a first password | `services/privacy.ts:134`, `services/auth.ts` `changePassword` | Needs re-verification by OTP on delete and first-password: schema, API, web and app screens |
-| MED | `GET /uploads/:key` is unmetered, and `storage.get` copies each file twice | `routes/uploads.ts`, `lib/storage.ts` | |
-| MED | A cancelled move can rewrite a paid invoice after that month's payout was marked paid | `services/moves.ts` | Money policy: owner to confirm how to settle it |
-| MED | `register` returns 201 or 409, an enumeration oracle | `services/auth.ts` `register` | May be accept-and-rate-limit: sign-up must log the new person in |
-| LOW | No way to reverse a refund issued in the Razorpay dashboard | `services/payouts.ts` | New admin capability |
-| LOW | `ownerPayouts` shows a hostel twice in a month its fee changed | `services/payouts.ts` | |
+| MED | OTP-only accounts delete irreversibly on a session alone; a stolen session can also set a first password | `services/privacy.ts:134`, `services/auth.ts` `changePassword` | Build: re-verify by OTP before deleting or setting a first password, across the shared schema, API, website and app. Password-less accounts exist only where OTP works (with OTP off, sign-up requires a password), so the check is always possible for exactly the accounts affected |
+| MED | A cancelled move can rewrite a paid invoice after that month's payout was marked paid, so the destination hostel keeps money that belongs to the origin | `services/moves.ts` `settlePaidBillsOfCancelledMove` | **Owner decision (money):** (a) refuse the rewrite and record it for an admin to settle by hand, or (b) carry the difference into the next payout of each hostel. Safest default if no answer: (a) |
+| MED | `register` answers 201 or 409, telling a caller whether a phone has an account | `services/auth.ts` `register` | **Owner decision (product):** sign-up must sign the new person in, so the status cannot be hidden without moving sign-up behind an OTP. With OTP off in production there is no other channel. Today's mitigation is the sign-up limit, 10 an hour per address |
+| LOW | No way to reverse a refund issued in the Razorpay dashboard, so the owner is paid out on money we gave back | `services/payouts.ts`, `realTenantMoney` | **Owner decision:** a new admin action and invoice state that takes the bill out of payouts and revenue |
