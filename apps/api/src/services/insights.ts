@@ -127,11 +127,10 @@ export async function ownerInsights(user: User, hostelId: string, month = clock.
         .where(and(eq(schema.subscriptions.hostelId, h.id), eq(schema.subscriptions.status, 'active'))),
       // Grouped by the fee frozen on each bill, so money already taken keeps the rate it was taken at.
       db
-        .select({ pct: sql<number>`coalesce(${schema.invoices.platformFeePct}, ${h.platformFeePct})`, n: sql<number>`sum(${schema.invoices.totalAmount})::int` })
+        .select({ pct: schema.invoices.platformFeePct, n: sql<number>`sum(${schema.invoices.totalAmount})::int` })
         .from(schema.invoices)
         .where(and(eq(schema.invoices.hostelId, h.id), realTenantMoney(), gte(schema.invoices.paidAt, from), lt(schema.invoices.paidAt, to)))
-        // By ordinal: the fee is a bound parameter, so repeating the expression is not the same expression to Postgres.
-        .groupBy(sql`1`),
+        .groupBy(schema.invoices.platformFeePct),
       db
         .select({ n: sql<number>`coalesce(sum(${schema.ownerInvoices.amount}), 0)::int` })
         .from(schema.ownerInvoices)
@@ -148,13 +147,14 @@ export async function ownerInsights(user: User, hostelId: string, month = clock.
       activeSubscribers: subscribers?.n ?? 0,
       rooms: rooms.map((r) => ({ roomTypeId: r.id, sharing: r.sharing, totalBeds: r.totalBeds, bedsAvailable: r.bedsAvailable, monthlyRent: r.monthlyRent })),
     };
-    const payout = grossByFee.reduce(
-      (sum, g) => {
-        const part = computePayout(g.n, g.pct);
-        return { grossAmount: sum.grossAmount + part.grossAmount, platformFee: sum.platformFee + part.platformFee, netAmount: sum.netAmount + part.netAmount };
-      },
-      { grossAmount: 0, platformFee: 0, netAmount: 0 },
-    );
+    // Bills paid before the fee was frozen fall back to the hostel's current one.
+    let grossAmount = 0;
+    let platformFee = 0;
+    for (const g of grossByFee) {
+      grossAmount += g.n;
+      platformFee += computePayout(g.n, g.pct ?? h.platformFeePct).platformFee;
+    }
+    const payout = { grossAmount, platformFee, netAmount: grossAmount - platformFee };
     revenue = {
       subscriptionGross: payout.grossAmount,
       platformFeePct: h.platformFeePct,
