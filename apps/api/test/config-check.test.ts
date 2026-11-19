@@ -67,6 +67,14 @@ describe('production configuration check', () => {
     expect(problems({ ...keys, APP_MODE: 'demo' })).toEqual([]);
   });
 
+  test('a webhook secret without keys is refused: live payments would be booked as simulated', () => {
+    // Dropping both keys during a rotation passes the pair check, and the instance would then
+    // record real payments as simulated, excluding them from payouts and revenue for good.
+    expect(problems({ RAZORPAY_WEBHOOK_SECRET: 'w' })).toEqual([expect.stringContaining('RAZORPAY_WEBHOOK_SECRET is set but')]);
+    // A demo instance only ever simulates, so it is not affected.
+    expect(problems({ RAZORPAY_WEBHOOK_SECRET: 'w', APP_MODE: 'demo' })).toEqual([]);
+  });
+
   test('admin phones must be real Indian mobile numbers', () => {
     expect(problems({ ADMIN_PHONES: '9876543210,12345' })).toEqual([expect.stringContaining('"12345"')]);
     expect(problems({ ADMIN_PHONES: '' })).toEqual([]);
