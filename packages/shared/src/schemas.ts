@@ -51,10 +51,12 @@ export type DemoLoginInput = z.input<typeof demoLoginSchema>;
 export const changePasswordSchema = z.object({
   currentPassword: rawPassword.optional(),
   newPassword: rawPassword,
+  /** The code sent to the phone, when the account has no password yet. */
+  otp: z.string().trim().max(10).optional(),
 });
 export type ChangePasswordInput = z.input<typeof changePasswordSchema>;
-/** Deleting an account (DPDP Act 2023): typed confirmation, and the password when the account has one. */
-export const deleteAccountSchema = z.object({ confirm: z.string().max(20), password: rawPassword.optional() });
+/** Deleting an account (DPDP Act 2023): typed confirmation, and the password, or a fresh code when there is none. */
+export const deleteAccountSchema = z.object({ confirm: z.string().max(20), password: rawPassword.optional(), otp: z.string().trim().max(10).optional() });
 export type DeleteAccountInput = z.input<typeof deleteAccountSchema>;
 export type RequestOtpInput = z.input<typeof requestOtpSchema>;
 

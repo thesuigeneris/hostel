@@ -290,6 +290,14 @@ describe('auth modes', () => {
     await expect(grantAdmin(nextPhone())).rejects.toThrow('No account');
   });
 
+  test('setting a first password needs a fresh code, so a stolen session cannot lock the owner out', async () => {
+    const phone = nextPhone();
+    const token = await login(phone);
+    expect((await call('/me/password', { token, body: { newPassword: GOOD } })).status).toBe(401);
+    await call('/auth/otp', { body: { phone } });
+    expect((await call('/me/password', { token, body: { newPassword: GOOD, otp: '123456' } })).status).toBe(200);
+  });
+
   test('ADMIN_PHONES written with +91 or spaces still matches the number people sign in with', async () => {
     // The config check accepts this form, so the login must too, or admin silently never arrives.
     await withEnv({ ADMIN_PHONES: '+91 90000 00001' }, async () => {
@@ -323,8 +331,11 @@ describe('auth modes', () => {
     expect((await call('/auth/login', { body: { phone, password: GOOD } })).status).toBe(401);
     expect((await call('/auth/login', { body: { phone, password: 'sunlight on the stairs' } })).status).toBe(200);
 
-    const otpOnly = await login(nextPhone());
-    expect((await call('/me/password', { token: otpOnly, body: { newPassword: 'blue door green gate' } })).body).toEqual({ ok: true });
+    const otpPhone = nextPhone();
+    const otpOnly = await login(otpPhone);
+    // No password yet, so a fresh code proves the phone before one is set.
+    await call('/auth/otp', { body: { phone: otpPhone } });
+    expect((await call('/me/password', { token: otpOnly, body: { newPassword: 'blue door green gate', otp: '123456' } })).body).toEqual({ ok: true });
     expect((await call('/me', { token: otpOnly })).body.hasPassword).toBe(true);
 
     const demoPhone = nextPhone();

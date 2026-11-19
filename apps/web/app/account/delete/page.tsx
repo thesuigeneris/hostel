@@ -1,12 +1,12 @@
 import type { Metadata } from 'next';
-import { deleteAccountAction } from '@/app/account/actions';
+import { deleteAccountAction, sendCodeAction } from '@/app/account/actions';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Card, Field, Flash, Input, LinkButton, PageHeader } from '@/components/ui';
 import { api, requireUser } from '@/lib/api';
 
 export const metadata: Metadata = { title: 'Delete my account', robots: { index: false } };
 
-type Props = { searchParams: Promise<{ error?: string }> };
+type Props = { searchParams: Promise<{ error?: string; sent?: string; dev?: string }> };
 
 /** Deleting an account (DPDP Act 2023, spec docs/superpowers/specs/2026-11-13-account-deletion-and-export.md). */
 export default async function DeleteAccountPage({ searchParams }: Props) {
@@ -30,6 +30,17 @@ export default async function DeleteAccountPage({ searchParams }: Props) {
         <LinkButton href="/account/export" variant="secondary" size="sm">Download my data</LinkButton>
       </Card>
 
+      {status.canDelete && !user.hasPassword && (
+        // A separate form: forms cannot nest, and this one only sends the code.
+        <form action={sendCodeAction} className="mt-6">
+          <input type="hidden" name="_back" value="/account/delete" />
+          <Card className="text-sm">
+            <p>Your account has no password, so we confirm it&apos;s you with a code sent to {user.phone}.</p>
+            {q.sent && <output className="mt-1 block font-medium">Code sent.{q.dev ? ` Dev code: ${q.dev}` : ''}</output>}
+            <SubmitButton variant="secondary" size="sm" className="mt-3" pendingText="Sending…">Send code</SubmitButton>
+          </Card>
+        </form>
+      )}
       {status.canDelete ? (
         <form action={deleteAccountAction} className="mt-6">
           <Card className="space-y-4 border-danger">
@@ -43,6 +54,11 @@ export default async function DeleteAccountPage({ searchParams }: Props) {
                   <Input type="password" name="password" autoComplete="current-password" required maxLength={128} />
                 </Field>
               </>
+            )}
+            {!user.hasPassword && (
+              <Field label="Code from the text message">
+                <Input name="otp" inputMode="numeric" autoComplete="one-time-code" required maxLength={10} />
+              </Field>
             )}
             <div className="flex flex-wrap gap-2">
               <SubmitButton variant="danger" pendingText="Deleting…">Delete my account</SubmitButton>

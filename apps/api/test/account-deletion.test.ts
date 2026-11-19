@@ -30,6 +30,11 @@ afterEach(() => setClock(null));
 
 const REVIEW = { rating: 4, cleanliness: 5, food: 4, safety: 5, responsiveness: 3, body: 'Clean rooms and the owner fixes things fast.' };
 const remove = (token: string, body: Record<string, unknown>) => call('/me/delete', { token, body });
+/** An account without a password confirms with a fresh code: ask for one, then use the dev code. */
+const removeWithCode = async (token: string, phone: string) => {
+  await call('/auth/otp', { body: { phone } });
+  return remove(token, { confirm: 'DELETE', otp: '123456' });
+};
 const status = async (token: string) => (await call('/me/deletion', { token })).body;
 
 describe('a copy of my data', () => {
@@ -73,7 +78,7 @@ describe('deleting my account', () => {
     expect(await status(t.token)).toEqual({ canDelete: true, reason: null });
 
     expect((await remove(t.token, { confirm: 'delete' })).status).toBe(400);
-    expect((await remove(t.token, { confirm: 'DELETE' })).body).toEqual({ ok: true });
+    expect((await removeWithCode(t.token, t.phone)).body).toEqual({ ok: true });
 
     // Signed out everywhere; the same number signs up again as a new, empty account.
     expect((await call('/me', { token: t.token })).status).toBe(401);
@@ -107,6 +112,15 @@ describe('deleting my account', () => {
     expect((await remove(t.token, { confirm: 'DELETE' })).status).toBe(401);
   });
 
+  test('an account without a password needs a fresh code: a session alone cannot delete it', async () => {
+    const t = await newTenant('Code Needed');
+    expect((await remove(t.token, { confirm: 'DELETE' })).status).toBe(401);
+    // No code was sent, so no guess can work.
+    expect((await remove(t.token, { confirm: 'DELETE', otp: '123456' })).status).toBe(401);
+    await call('/auth/otp', { body: { phone: t.phone } });
+    expect((await remove(t.token, { confirm: 'DELETE', otp: '123456' })).body).toEqual({ ok: true });
+  });
+
   test('an account with a password needs it; a wrong one counts toward the lockout', async () => {
     const phone = nextPhone();
     const reg = await call('/auth/register', { body: { phone, password: 'a quiet room near the lake', name: 'Ravi Kumar' } });
@@ -125,7 +139,7 @@ describe('deleting my account', () => {
     const token = await login(phone);
     const [stay] = (await call('/me/residencies', { token })).body;
     expect((await call(`/me/residencies/${stay.id}/accept`, { token, method: 'POST' })).status).toBe(200);
-    expect((await remove(token, { confirm: 'DELETE' })).body).toEqual({ ok: true });
+    expect((await removeWithCode(token, phone)).body).toEqual({ ok: true });
 
     const [row] = await getDb().select().from(schema.residencies).where(eq(schema.residencies.id, stay.id));
     expect(row).toMatchObject({ status: 'ended', endDate: '2026-11-09', name: '', phone: '' });
