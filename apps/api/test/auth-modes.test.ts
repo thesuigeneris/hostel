@@ -106,7 +106,8 @@ describe('auth modes', () => {
     // Success reset the count: 4 more wrong tries are not locked.
     for (let i = 0; i < 4; i++) expect((await call('/auth/login', { body: { phone, password: OTHER } })).status).toBe(401);
     expect((await call('/auth/login', { body: { phone, password: GOOD } })).status).toBe(200);
-  });
+    // About 20 argon2 checks, slow on purpose; under a full run that sat right on the 5 s default.
+  }, 20_000);
 
   test('throttle holds under parallel guesses', async () => {
     const phone = nextPhone();
