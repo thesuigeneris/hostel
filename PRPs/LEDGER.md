@@ -500,12 +500,17 @@ Each began with a failing test. Full API suite after all of them: **306/306**; b
 | TEST-BUDGET | M5 and the login throttle test sat on bun's 5 s default | 20 s each | full suite 303 → 304 | `6e7d6b0` |
 | MONEY-OWNER-ONE-ROW | `ownerPayouts` showed a hostel twice in a month its fee changed | `totalsByHostel` and `frozenFeePct` in `money.ts`, shared with `generatePayouts` | `payment-modes.test.ts`: two rows → one, fee 2500 | `2938bb5` |
 | PERF-PHOTO-READS | `GET /uploads/:key` unmetered; each read copied the file twice | `photo` rule, 600/min per address; zero-copy view in `storage.get` | `rate-limits.test.ts`: `Expected 429, Received 404` → 429 | `eb07b90` |
+| SEC-FRESH-CODE | An account with no password could be deleted, or given a first password, on a session alone | `services/auth.ts` `requireFreshCode` (shares `consumeOtp` with OTP login), used by `changePassword` and `privacy.ts` `deleteMyAccount`; "Send code" step on the website and in the app | `account-deletion.test.ts`, `auth-modes.test.ts`: `Expected 401, Received 200` ×2 → API **308/308**; shared 65/65; web unit 21/21; mobile 58/58 | `832ce58` |
+
+B2 browser run (`e2e:fresh`, 35.4 min against the usual 11–17): 78 passed, 3 failed, 7 not run. Two
+failures were 2-minute timeouts; the third was a React hydration error (#418) on `/admin/billing`,
+which B2 does not touch. The two affected spec files, run alone: **13/13**, no hydration error.
 
 ### Still open
 
 | Sev | Finding | Where | What it needs |
 |---|---|---|---|
-| MED | OTP-only accounts delete irreversibly on a session alone; a stolen session can also set a first password | `services/privacy.ts:134`, `services/auth.ts` `changePassword` | Build: re-verify by OTP before deleting or setting a first password, across the shared schema, API, website and app. Password-less accounts exist only where OTP works (with OTP off, sign-up requires a password), so the check is always possible for exactly the accounts affected |
+| LOW | A React hydration error (#418) on `/admin/billing` appeared once, in a slow full browser run, and did not come back when run alone | `apps/web/app/admin/billing/page.tsx` (server-rendered; its only client part is `SubmitButton`) | Watch the next full runs. If it returns, capture the unminified message with `next dev` and the same data. Note: starting Playwright from a Git Bash `/e/…` path builds Next twice under `E:\` and `e:\`, which breaks hydration on its own; always use `bun run e2e:fresh` |
 | MED | A cancelled move can rewrite a paid invoice after that month's payout was marked paid, so the destination hostel keeps money that belongs to the origin | `services/moves.ts` `settlePaidBillsOfCancelledMove` | **Owner decision (money):** (a) refuse the rewrite and record it for an admin to settle by hand, or (b) carry the difference into the next payout of each hostel. Safest default if no answer: (a) |
 | MED | `register` answers 201 or 409, telling a caller whether a phone has an account | `services/auth.ts` `register` | **Owner decision (product):** sign-up must sign the new person in, so the status cannot be hidden without moving sign-up behind an OTP. With OTP off in production there is no other channel. Today's mitigation is the sign-up limit, 10 an hour per address |
 | LOW | No way to reverse a refund issued in the Razorpay dashboard, so the owner is paid out on money we gave back | `services/payouts.ts`, `realTenantMoney` | **Owner decision:** a new admin action and invoice state that takes the bill out of payouts and revenue |
