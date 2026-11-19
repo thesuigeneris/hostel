@@ -316,6 +316,9 @@ export const invoices = pgTable(
     paidAt: timestamp('paid_at', { withTimezone: true }),
     /** How the bill was paid; set exactly when it is paid. Money figures count only real money (`razorpay_live`). */
     paymentMode: paymentModeEnum('payment_mode'),
+    /** The commission rate in force when this bill was paid, frozen so a later renegotiation
+     *  cannot restate a month the owner has already earned. Null on bills paid before it existed. */
+    platformFeePct: doublePrecision('platform_fee_pct'),
     createdAt: createdAt(),
   },
   (t) => [
