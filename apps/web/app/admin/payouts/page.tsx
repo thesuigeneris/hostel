@@ -1,7 +1,7 @@
 import { istDate, monthOf } from '@hostels/shared';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Card, Empty, Flash, Input, PageHeader, StatusBadge, Table, Td } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireAdmin } from '@/lib/api';
 import { dateLabel, monthLabel, notCountedLabel, rupees } from '@/lib/format';
 import { generatePayoutsAction, markPayoutPaidAction } from '../actions';
 
@@ -11,6 +11,7 @@ function lastMonth() {
 }
 
 export default async function AdminPayouts({ searchParams }: { searchParams: Promise<{ month?: string; error?: string; ok?: string }> }) {
+  await requireAdmin('/admin/payouts');
   const q = await searchParams;
   const month = q.month && /^\d{4}-\d{2}$/.test(q.month) ? q.month : lastMonth();
   const client = await api();

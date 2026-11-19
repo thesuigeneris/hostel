@@ -91,6 +91,7 @@ async function blocker(user: User): Promise<string | null> {
   const db = getDb();
   if (user.isDemo) return 'Demo accounts can’t be deleted.';
   if (user.role === 'admin') return 'Admins are removed by the platform team, not here.';
+  if (user.role === 'staff') return 'Staff accounts are removed by the platform team, not here.';
   const [hostel] = await db.select({ id: schema.hostels.id }).from(schema.hostels).where(eq(schema.hostels.ownerId, user.id)).limit(1);
   if (hostel) return 'You own a hostel on Hostels. Write to us to close or hand over your listing first.';
   const [open] = await db

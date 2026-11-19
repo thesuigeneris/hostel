@@ -13,7 +13,9 @@
     "db:reset": "bun run src/db/seed.ts --reset",
     "db:studio": "drizzle-kit studio",
     "admin:grant": "bun run src/scripts/grant-admin.ts",
-    "admin:revoke": "bun run src/scripts/revoke-admin.ts"
+    "admin:revoke": "bun run src/scripts/revoke-admin.ts",
+    "staff:grant": "bun run src/scripts/grant-staff.ts",
+    "staff:revoke": "bun run src/scripts/revoke-staff.ts"
   },
   "dependencies": {
     "@hostels/shared": "workspace:*",

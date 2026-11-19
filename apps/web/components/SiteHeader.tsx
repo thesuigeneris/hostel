@@ -18,7 +18,7 @@ function navFor(user: User | null, signals: MySignals | null): NavItem[] {
   // Owners and admins can hold a plan, and report issues, at someone else's hostel too.
   else if (user) links.push({ href: '/account', label: 'My plan' }, ...(updates > 0 ? [myHostel] : []));
   if (user?.role === 'owner' || user?.role === 'admin') links.push({ href: '/owner', label: 'Owner dashboard' });
-  if (user?.role === 'admin') links.push({ href: '/admin', label: 'Admin' });
+  if (user?.role === 'admin' || user?.role === 'staff') links.push({ href: '/admin', label: 'Admin' });
   return links;
 }
 
@@ -35,7 +35,7 @@ export function SiteHeader({ user, signals = null }: { user: User | null; signal
   const items = navFor(user, signals);
   const account = user ? (
     <>
-      <Link href={user.role === 'tenant' ? '/account' : '/owner'} className="hidden max-w-40 truncate text-sm text-ink-soft no-underline hover:text-brand sm:block">
+      <Link href={user.role === 'tenant' || user.role === 'staff' ? '/account' : '/owner'} className="hidden max-w-40 truncate text-sm text-ink-soft no-underline hover:text-brand sm:block">
         {user.name || `+91 ${user.phone}`}
       </Link>
       <form action={logoutAction}>

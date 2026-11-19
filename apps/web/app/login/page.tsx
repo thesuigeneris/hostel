@@ -148,7 +148,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <div className={methods.mode === 'demo' ? '' : 'mt-6 border-t border-line pt-4'}>
             <h2 className="text-sm font-semibold">Try a demo account</h2>
             <p className="mt-1 text-xs text-ink-muted">Sample data only. Demo accounts are never available on the live site.</p>
-            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {methods.demo.accounts.map((a) => (
                 <form key={a.phone} action={demoLoginAction}>
                   <input type="hidden" name="demoPhone" value={a.phone} />

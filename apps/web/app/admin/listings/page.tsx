@@ -18,10 +18,9 @@ export default async function AdminListings({ searchParams }: Props) {
   const client = await api();
   const search = q.q?.trim() || undefined;
   const page = pageParam(q.page);
-  // One more than a page, to know whether there is a next one.
-  const found = await client.admin.hostels({ status, q: search, limit: PAGE + 1, offset: (page - 1) * PAGE });
-  const hostels = found.slice(0, PAGE);
-  const details = await Promise.all(hostels.map((h) => client.admin.hostel(h.id)));
+  // One call for the page: each listing with its photos and rooms. One more than a page shows if there is a next.
+  const found = await client.admin.listingQueue({ status, q: search, limit: PAGE + 1, offset: (page - 1) * PAGE });
+  const details = found.slice(0, PAGE);
   const base = `/admin/listings?status=${status}${search ? `&q=${encodeURIComponent(search)}` : ''}`;
   const path = page > 1 ? `${base}&page=${page}` : base;
 

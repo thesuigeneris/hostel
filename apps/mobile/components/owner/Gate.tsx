@@ -4,8 +4,12 @@ import type { ReactNode } from 'react';
 import { Button, Empty, Loading, Screen } from '@/components/ui';
 import { useAuth } from '@/lib/auth';
 
-/** Shows its children only to the right role. Admins pass the owner gate too, as they do in the API. */
-export function RoleGate({ need: role, children }: { need: 'owner' | 'admin'; children: ReactNode }) {
+/**
+ * Shows its children only to the right role. Admins pass every gate, as they do in the API.
+ * `team` is the console screens staff (field reps) share with admins.
+ */
+export function RoleGate({ need, children }: { need: 'owner' | 'admin' | 'team'; children: ReactNode }) {
+  const role = need === 'team' ? 'admin' : need;
   const { user, ready } = useAuth();
   if (!ready) return <Loading />;
   if (!user) {
@@ -16,7 +20,7 @@ export function RoleGate({ need: role, children }: { need: 'owner' | 'admin'; ch
       </Screen>
     );
   }
-  if (!allowed(user.role, role)) {
+  if (!allowed(user.role, need)) {
     return (
       <Screen>
         <Empty title={role === 'admin' ? 'Admins only' : 'This is for hostel owners'}>
@@ -29,4 +33,4 @@ export function RoleGate({ need: role, children }: { need: 'owner' | 'admin'; ch
   return <>{children}</>;
 }
 
-const allowed = (have: Role, need: 'owner' | 'admin') => have === 'admin' || have === need;
+const allowed = (have: Role, need: 'owner' | 'admin' | 'team') => have === 'admin' || have === need || (need === 'team' && have === 'staff');

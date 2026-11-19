@@ -18,7 +18,8 @@ export async function startSession(session: AuthSession, next: string): Promise<
     path: '/',
     expires: new Date(session.expiresAt),
   });
-  const home = session.user.role === 'admin' ? '/admin' : session.user.role === 'owner' ? '/owner' : '/account';
+  const role = session.user.role;
+  const home = role === 'admin' || role === 'staff' ? '/admin' : role === 'owner' ? '/owner' : '/account';
   return next || home;
 }
 
@@ -122,6 +123,13 @@ export async function requireUser(path: string, ...roles: User['role'][]): Promi
     redirect(`/login?next=${encodeURIComponent(path)}${expired ? '&expired=1' : ''}`);
   }
   if (roles.length && user.role !== 'admin' && !roles.includes(user.role)) redirect(`/login?next=${encodeURIComponent(path)}&role=${roles[0]}`);
+  return user;
+}
+
+/** For admin-only console pages: staff go back to their overview; anyone else is asked to log in. */
+export async function requireAdmin(path: string): Promise<User> {
+  const user = await requireUser(path, 'admin', 'staff');
+  if (user.role !== 'admin') redirect('/admin');
   return user;
 }
 

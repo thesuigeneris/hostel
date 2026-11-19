@@ -111,7 +111,8 @@ function resolveRole(
 ): Role {
   if (phoneVerified && env.adminPhones.includes(phone)) return 'admin';
   if (current === 'admin') return adminGranted ? 'admin' : 'owner';
-  if (current === 'owner') return current;
+  // Staff is granted on the server (`staff:grant`) and only taken away there.
+  if (current === 'owner' || current === 'staff') return current;
   if (current === 'tenant') return requested === 'owner' ? 'owner' : 'tenant';
   return requested ?? 'tenant';
 }
@@ -350,8 +351,8 @@ export async function authMethods(): Promise<AuthMethods> {
       .from(schema.users)
       .where(eq(schema.users.isDemo, true))
       .orderBy(asc(schema.users.phone));
-    // One account per role keeps the picker short: admin, owner, tenant.
-    for (const role of ['admin', 'owner', 'tenant'] as const) {
+    // One account per role keeps the picker short: admin, staff, owner, tenant.
+    for (const role of ['admin', 'staff', 'owner', 'tenant'] as const) {
       const first = rows.find((r) => r.role === role);
       if (first) accounts.push(first);
     }
