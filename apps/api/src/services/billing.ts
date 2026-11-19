@@ -28,9 +28,27 @@ export function toSubscription(r: SubRow): Subscription {
   return { ...r, createdAt: r.createdAt.toISOString() };
 }
 
+/** Listed field by field on purpose: spreading the row would publish every column we add next. */
 export function toInvoice(r: InvoiceRow): Invoice {
-  const { createdAt: _created, ...rest } = r;
-  return { ...rest, paidAt: r.paidAt?.toISOString() ?? null, isOverdue: isOverdue(r, clock.now()) };
+  return {
+    id: r.id,
+    subscriptionId: r.subscriptionId,
+    userId: r.userId,
+    hostelId: r.hostelId,
+    periodStart: r.periodStart,
+    periodEnd: r.periodEnd,
+    rentAmount: r.rentAmount,
+    foodAmount: r.foodAmount,
+    creditAmount: r.creditAmount,
+    totalAmount: r.totalAmount,
+    status: r.status,
+    dueDate: r.dueDate,
+    razorpayOrderId: r.razorpayOrderId,
+    razorpayPaymentId: r.razorpayPaymentId,
+    paidAt: r.paidAt?.toISOString() ?? null,
+    paymentMode: r.paymentMode,
+    isOverdue: isOverdue(r, clock.now()),
+  };
 }
 
 // --- beds ------------------------------------------------------------------

@@ -203,6 +203,35 @@ describe('jobs', () => {
     expect(bills[0]).toMatchObject({ periodStart: '2027-01-10', creditAmount: 80 });
   });
 
+  test('a bill carries only the fields the resident is meant to see', async () => {
+    const { token } = await newTenant('Field Set');
+    await activeSubscriber(token, hostel.id, room.id, 'none');
+    const bill = (await call('/me/invoices', { token })).body[0];
+    // An allow-list, not a deny-list: a column added to `invoices` must not reach residents
+    // just because the mapper spreads the row. Our commission is the one that already did.
+    expect(Object.keys(bill).sort()).toEqual(
+      [
+        'creditAmount',
+        'dueDate',
+        'foodAmount',
+        'hostelId',
+        'id',
+        'isOverdue',
+        'paidAt',
+        'paymentMode',
+        'periodEnd',
+        'periodStart',
+        'razorpayOrderId',
+        'razorpayPaymentId',
+        'rentAmount',
+        'status',
+        'subscriptionId',
+        'totalAmount',
+        'userId',
+      ].sort(),
+    );
+  });
+
   test('a period bill unpaid more than 7 days after it is due shows as overdue', async () => {
     const { token } = await newTenant('Late Payer');
     await activeSubscriber(token, hostel.id, room.id, 'none');
