@@ -1,5 +1,5 @@
 name: "PRP-13: A staff role for field reps"
-status: in progress (see LEDGER.md)
+status: done (see LEDGER.md; mobile screens unverified on a device)
 confidence: 8/10. The API rule is one allowlist checked in one place, and a test walks every admin route. The risk is the screens: each admin page on web and mobile must hide what staff can't open.
 
 ## Goal
@@ -31,12 +31,12 @@ Today admin is all or nothing (`ADMIN_PHONES` or `admin:grant`). The first rep w
 - **Demo:** the seed adds a demo field rep, `9000000006`, shown in the demo picker.
 
 ## Success criteria
-- [ ] Staff can call each allowed route; every other admin route answers 403. The test walks the router's own route list, so a new route is covered → `staff.test.ts › deny by default`
-- [ ] Staff never receive a fee: hostel list, detail, approve and re-check give `platformFeePct: null`; admins still get the number → `› no fees`
-- [ ] Staff stats have the five counts and nothing about money → `› stats`
-- [ ] Grant and revoke work; refused for an admin or a hostel owner; login keeps staff → `› granting`
-- [ ] Staff can't delete their own account → `› granting`
-- [ ] Web: staff see only their sections; an admin-only page sends them back to the overview → e2e `staff.spec.ts`
+- [x] Staff can call each allowed route; every other admin route answers 403. The test walks the router's own route list, so a new route is covered → `staff.test.ts › deny by default`
+- [x] Staff never receive a fee: hostel list, detail, approve and re-check give `platformFeePct: null`; admins still get the number → `› no fees`
+- [x] Staff stats have the five counts and nothing about money → `› stats`
+- [x] Grant and revoke work; refused for an admin or a hostel owner; login keeps staff → `› granting`
+- [x] Staff can't delete their own account → `› granting`
+- [x] Web: staff see only their sections; an admin-only page sends them back to the overview → e2e `staff.spec.ts`
 - [ ] Mobile: the console shows staff only their sections and hides verify, decline and fees → `unverified` on device (typecheck only)
 
 ## Open questions

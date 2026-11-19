@@ -510,7 +510,26 @@ which B2 does not touch. The two affected spec files, run alone: **13/13**, no h
 
 | Sev | Finding | Where | What it needs |
 |---|---|---|---|
-| LOW | A React hydration error (#418) on `/admin/billing` appeared once, in a slow full browser run, and did not come back when run alone | `apps/web/app/admin/billing/page.tsx` (server-rendered; its only client part is `SubmitButton`) | Watch the next full runs. If it returns, capture the unminified message with `next dev` and the same data. Note: starting Playwright from a Git Bash `/e/…` path builds Next twice under `E:\` and `e:\`, which breaks hydration on its own; always use `bun run e2e:fresh` |
+| LOW | A React hydration error (#418) on `/admin/billing` appeared once, in a slow full browser run. It did not come back when run alone, nor in the next full run (89/90, admin sweep passed) | `apps/web/app/admin/billing/page.tsx` (server-rendered; its only client part is `SubmitButton`) | Watch the next full runs. If it returns, capture the unminified message with `next dev` and the same data. Note: starting Playwright from a Git Bash `/e/…` path builds Next twice under `E:\` and `e:\`, which breaks hydration on its own; always use `bun run e2e:fresh` |
 | MED | A cancelled move can rewrite a paid invoice after that month's payout was marked paid, so the destination hostel keeps money that belongs to the origin | `services/moves.ts` `settlePaidBillsOfCancelledMove` | **Owner decision (money):** (a) refuse the rewrite and record it for an admin to settle by hand, or (b) carry the difference into the next payout of each hostel. Safest default if no answer: (a) |
 | MED | `register` answers 201 or 409, telling a caller whether a phone has an account | `services/auth.ts` `register` | **Owner decision (product):** sign-up must sign the new person in, so the status cannot be hidden without moving sign-up behind an OTP. With OTP off in production there is no other channel. Today's mitigation is the sign-up limit, 10 an hour per address |
 | LOW | No way to reverse a refund issued in the Razorpay dashboard, so the owner is paid out on money we gave back | `services/payouts.ts`, `realTenantMoney` | **Owner decision:** a new admin action and invoice state that takes the bill out of payouts and revenue |
+
+## PRP-13: a staff role for field reps (2026-11-19)
+
+Spec: `PRPs/13-staff-role.md`. Every row began with a failing test. Commit `1d1161f`.
+
+Commands run: `bun run typecheck` 4/4; `bunx biome lint .` 380 files clean; shared 65/65; web unit 21/21;
+mobile 58/58; API **313/313** (`TEST_DATABASE_URL=…:5442/hostels_test bun test`). Browser: full
+`e2e:fresh` 89/90 (the failure was an ambiguous text match in the new staff test, fixed); then the six
+admin specs re-run on the final code, **19/19**, both staff tests included.
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| STAFF-DENY | Staff reach only their allowlisted `/admin` routes; every other admin route answers 403, including routes added later | `services/staff.ts` `STAFF_ROUTES`; `middleware/auth.ts` `staffAllowlist` on `/admin/*` | `staff.test.ts › deny by default` walks `adminRoutes.routes`. Red: staff refused on their own routes | verified |
+| STAFF-NO-FEE | Staff never receive a hostel's fee | `staff.ts` `withFeeFor` on list, detail, approve, reject, re-check and the listing queue | `staff.test.ts › no fees`, `listing-queue.test.ts`. Red: 403 body instead of a list | verified |
+| STAFF-STATS | Staff overview has the five work-queue counts and nothing about money, bills or moderation | `staff.ts` `staffStats` (one pass over hostels); admin stats reuse it and run side by side | `staff.test.ts › stats`. Red: `{error, message}` | verified |
+| STAFF-GRANT | Granted and revoked only on the server; refused for admins and hostel owners; login keeps staff; no self-deletion | `staff.ts` `grantStaff` (one conditional UPDATE), `revokeStaff`; `auth.ts` `resolveRole`; `privacy.ts` `blocker`; `staff:grant`/`staff:revoke` scripts; migration `0018` | `staff.test.ts › granting`. Red: **login demoted staff to tenant** | verified |
+| STAFF-WEB | Staff see four console sections; no fees, revenue, Verify or Decline; admin-only pages send them to the overview | `admin/layout.tsx`, `AdminNav`, `admin/page.tsx` `StaffHome`, `partners/page.tsx`, `lib/api.ts` `requireAdmin` on six pages | `e2e/staff.spec.ts` 2/2, with axe on the four staff pages | verified |
+| STAFF-MOBILE | The app console shows staff only their screens and hides verify, decline and fees | `components/owner/Gate.tsx` `team`; `app/admin/{index,partners,listings,changes}.tsx`; profile button | typecheck only | **unverified**: no device or emulator run |
+| PERF-LISTING-QUEUE | The listings review page loads in one request, not one per hostel | `services/listing-review.ts` `listingQueue` (3 queries per page), `GET /admin/listing-queue`; web and app listings screens | `listing-queue.test.ts`: same photos and rooms as each detail, paging, staff fee. Red: **404** | verified |
