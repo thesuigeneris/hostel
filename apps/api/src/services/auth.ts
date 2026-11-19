@@ -61,29 +61,35 @@ export async function requestOtp(phone: string, now = new Date()): Promise<OtpSe
   return { ok: true, expiresInSeconds: OTP_TTL_SECONDS, ...(isMsg91Configured() ? {} : { devOtp: otp }) };
 }
 
+/** Spends one attempt and, if the code matches, uses it up. True only for the request that used it. */
+async function consumeOtp(phone: string, otp: string, now: Date): Promise<boolean> {
+  const db = getDb();
+  const t = schema.otpCodes;
+  // Count the attempt first so parallel guesses cannot exceed the limit.
+  const [row] = await db
+    .update(t)
+    .set({ attempts: sql`${t.attempts} + 1` })
+    .where(and(eq(t.phone, phone), gt(t.expiresAt, now), lt(t.attempts, OTP_MAX_ATTEMPTS)))
+    .returning({ codeHash: t.codeHash });
+  if (!row || !safeEqual(row.codeHash, hashOtp(phone, otp))) return false;
+  // Single use: only the request that deletes the code may act on it.
+  const consumed = await db.delete(t).where(and(eq(t.phone, phone), eq(t.codeHash, row.codeHash))).returning({ phone: t.phone });
+  return consumed.length > 0;
+}
+
+/** For an account with no password: proof, right now, that the person holds the phone. A session is not enough. */
+export async function requireFreshCode(phone: string, otp: string | undefined) {
+  if (!otp || !(await consumeOtp(phone, otp, new Date()))) {
+    throw new AppError('otp_invalid', 'Send a code to your phone and enter it to confirm.', 401, [{ path: 'otp', message: 'Wrong or expired code' }]);
+  }
+}
+
 export async function verifyOtp(
   input: { phone: string; otp: string; role?: 'tenant' | 'owner'; name?: string },
   now = new Date(),
 ): Promise<AuthSession> {
   if (otpMode() === 'off') throw methodDisabled('Text-message login isn’t available here. Log in with your password.');
-  const db = getDb();
-  const t = schema.otpCodes;
-  const invalid = new AppError('otp_invalid', 'That OTP is wrong or has expired. Request a new one.', 400);
-
-  // Count the attempt first so parallel guesses cannot exceed the limit.
-  const [row] = await db
-    .update(t)
-    .set({ attempts: sql`${t.attempts} + 1` })
-    .where(and(eq(t.phone, input.phone), gt(t.expiresAt, now), lt(t.attempts, OTP_MAX_ATTEMPTS)))
-    .returning({ codeHash: t.codeHash, attempts: t.attempts });
-  if (!row || !safeEqual(row.codeHash, hashOtp(input.phone, input.otp))) throw invalid;
-
-  // Single use: only the request that deletes the code gets a session.
-  const consumed = await db
-    .delete(t)
-    .where(and(eq(t.phone, input.phone), eq(t.codeHash, row.codeHash)))
-    .returning({ phone: t.phone });
-  if (consumed.length === 0) throw invalid;
+  if (!(await consumeOtp(input.phone, input.otp, now))) throw new AppError('otp_invalid', 'That OTP is wrong or has expired. Request a new one.', 400);
 
   // A verified OTP proves the person holds this phone.
   const user = await findOrCreateUser(input.phone, input.role, input.name, { verifiedAt: now });
@@ -305,7 +311,7 @@ export async function demoLogin(phone: string, now = clock.now()): Promise<AuthS
 export async function changePassword(
   user: User,
   currentToken: string,
-  input: { currentPassword?: string; newPassword: string },
+  input: { currentPassword?: string; newPassword: string; otp?: string },
   now = clock.now(),
 ) {
   if (user.isDemo) throw methodDisabled('Demo accounts can’t set a password.');
@@ -320,6 +326,9 @@ export async function changePassword(
       throw new AppError('invalid_credentials', 'Your current password is wrong.', 401, [{ path: 'currentPassword', message: 'Wrong password' }]);
     }
     await clearLoginAttempts(user.phone);
+  } else {
+    // A first password locks out anyone without it, so a stolen session must not be able to set one.
+    await requireFreshCode(user.phone, input.otp);
   }
   const passwordHash = await Bun.password.hash(input.newPassword);
   await db.transaction(async (tx) => {

@@ -13,19 +13,32 @@ export default function DeleteAccount() {
   const { data, error, loading, reload } = useLoad<DeletionStatus>(() => api.me.deletionStatus());
   const [confirm, setConfirm] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
+  const [sent, setSent] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   if (loading) return <Loading />;
   if (!data || !user) return <Screen><ErrorState message={error} onRetry={reload} /></Screen>;
 
+  /** The account has no password, so a code texted to its own phone is the proof it's you. */
+  async function sendCode() {
+    setErr(null);
+    try {
+      const res = await api.auth.requestOtp({ phone: user!.phone });
+      setSent(res.devOtp ? `Code sent. Dev code: ${res.devOtp}` : 'Code sent to your phone.');
+    } catch (e) {
+      setErr(errorMessage(e));
+    }
+  }
+
   async function remove() {
-    const problem = deleteFormProblem(confirm, password, user!.hasPassword);
+    const problem = deleteFormProblem(confirm, password, user!.hasPassword, code);
     if (problem) return setErr(problem);
     setBusy(true);
     setErr(null);
     try {
-      await api.me.deleteAccount({ confirm: confirm.trim(), password: password || undefined });
+      await api.me.deleteAccount({ confirm: confirm.trim(), password: password || undefined, otp: code.trim() || undefined });
       await signOut();
       router.replace('/');
     } catch (e) {
@@ -49,6 +62,13 @@ export default function DeleteAccount() {
         <>
           <Field label="Type DELETE to confirm" value={confirm} onChangeText={setConfirm} autoCapitalize="characters" autoCorrect={false} />
           {user.hasPassword && <Field label="Your password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" />}
+          {!user.hasPassword && (
+            <>
+              <Button title="Send code" variant="secondary" onPress={sendCode} />
+              {sent && <P>{sent}</P>}
+              <Field label="Code from the text message" value={code} onChangeText={setCode} keyboardType="number-pad" autoComplete="sms-otp" />
+            </>
+          )}
           <ErrorText>{err}</ErrorText>
           <Button title="Delete my account" variant="danger" onPress={remove} busy={busy} disabled={busy} />
         </>

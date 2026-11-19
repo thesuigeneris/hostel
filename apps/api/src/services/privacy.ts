@@ -5,7 +5,7 @@ import { clock } from '../lib/clock';
 import { AppError } from '../lib/errors';
 import { storage } from '../lib/storage';
 import { photoUrl, uploadKeyOf } from '../lib/uploads';
-import { clearLoginAttempts, locked, takeLoginAttempt } from './auth';
+import { clearLoginAttempts, locked, requireFreshCode, takeLoginAttempt } from './auth';
 import { toUser } from './mappers';
 
 /**
@@ -124,7 +124,7 @@ export async function deletionStatus(user: User) {
  * Deletes the account: erases who the person is and what they wrote, keeps the hostel's record without their name and
  * the bills the law makes us keep. Signs them out everywhere. Cannot be undone.
  */
-export async function deleteMyAccount(user: User, input: { confirm: string; password?: string }) {
+export async function deleteMyAccount(user: User, input: { confirm: string; password?: string; otp?: string }) {
   if (input.confirm !== 'DELETE') throw new AppError('validation', 'Type DELETE to confirm.', 400, [{ path: 'confirm', message: 'Type DELETE' }]);
   const reason = await blocker(user);
   if (reason) throw new AppError('invalid_state', reason);
@@ -138,6 +138,9 @@ export async function deleteMyAccount(user: User, input: { confirm: string; pass
       throw new AppError('invalid_credentials', 'Your password is wrong.', 401, [{ path: 'password', message: 'Wrong password' }]);
     }
     await clearLoginAttempts(row.phone);
+  } else {
+    // Most accounts have no password; for them a fresh code is the proof.
+    await requireFreshCode(row.phone, input.otp);
   }
 
   const s = schema;

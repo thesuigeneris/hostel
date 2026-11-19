@@ -179,10 +179,12 @@ describe('in-app signals (1b)', () => {
 });
 
 describe('data rights (1c)', () => {
-  test('the delete form needs DELETE typed, and the password when the account has one', async () => {
+  test('the delete form needs DELETE typed, and the password, or the texted code when there is none', async () => {
     const { deleteFormProblem, exportText } = await import('../lib/privacy');
     expect(deleteFormProblem('delete', '', false)).toBe('Type DELETE to confirm.');
-    expect(deleteFormProblem(' DELETE ', '', false)).toBeNull();
+    // No password, so the texted code is required instead.
+    expect(deleteFormProblem(' DELETE ', '', false)).toBe('Send a code to your phone and enter it.');
+    expect(deleteFormProblem(' DELETE ', '', false, '123456')).toBeNull();
     expect(deleteFormProblem('DELETE', '', true)).toBe('Enter your password.');
     expect(deleteFormProblem('DELETE', 'secret words', true)).toBeNull();
     expect(exportText({ a: 1 })).toBe('{\n  "a": 1\n}');

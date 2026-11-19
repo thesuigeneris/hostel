@@ -16,6 +16,7 @@ import {
   cancelSubscriptionAction,
   cancelVisitAction,
   changePasswordAction,
+  sendCodeAction,
   releaseHoldAction,
   skipMealAction,
   updateProfileAction,
@@ -27,7 +28,7 @@ import { dateLabel, planLabel, rupees, SHARING_LABEL, titleCase, weekday } from 
 
 export const metadata: Metadata = { title: 'My plan', robots: { index: false } };
 
-type Props = { searchParams: Promise<{ error?: string; ok?: string }> };
+type Props = { searchParams: Promise<{ error?: string; ok?: string; sent?: string; dev?: string }> };
 
 export default async function AccountPage({ searchParams }: Props) {
   const q = await searchParams;
@@ -278,12 +279,25 @@ export default async function AccountPage({ searchParams }: Props) {
               <p className="mt-1 text-sm text-ink-soft">
                 {user.hasPassword ? 'Change the password you log in with.' : 'No password yet. Set one to log in without a text-message code.'}
               </p>
+              {!user.hasPassword && (
+                <form action={sendCodeAction} className="mt-3">
+                  <input type="hidden" name="_back" value="/account" />
+                  <p className="text-sm text-ink-soft">First confirm it&apos;s you: we&apos;ll text a code to {user.phone}.</p>
+                  {q.sent && <output className="mt-1 block text-sm font-medium">Code sent.{q.dev ? ` Dev code: ${q.dev}` : ''}</output>}
+                  <SubmitButton variant="ghost" size="sm" className="mt-2" pendingText="Sending…">Send code</SubmitButton>
+                </form>
+              )}
               <form action={changePasswordAction} className="mt-3 space-y-3">
                 {/* Lets password managers attach the password to the right account. */}
                 <input type="hidden" name="username" autoComplete="username" value={user.phone} readOnly />
                 {user.hasPassword && (
                   <Field label="Current password">
                     <Input type="password" name="currentPassword" autoComplete="current-password" required maxLength={128} />
+                  </Field>
+                )}
+                {!user.hasPassword && (
+                  <Field label="Code from the text message">
+                    <Input name="otp" inputMode="numeric" autoComplete="one-time-code" required maxLength={10} />
                   </Field>
                 )}
                 <Field label="New password" hint={`At least ${PASSWORD_MIN_LENGTH} characters. A few words with spaces works well.`}>

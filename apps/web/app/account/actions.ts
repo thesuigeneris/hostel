@@ -4,7 +4,7 @@ import { ApiError, type Diet, type Meal, type MealPlan } from '@hostels/shared';
 import { redirect } from 'next/navigation';
 import { run, safePath, str } from '@/lib/actions';
 import { cookies } from 'next/headers';
-import { api, SESSION_COOKIE } from '@/lib/api';
+import { api, requireUser, SESSION_COOKIE, visitorOnlyApi } from '@/lib/api';
 import { dateLabel } from '@/lib/format';
 
 const back = (form: FormData, fallback: string) => safePath(str(form, '_back'), fallback);
@@ -84,9 +84,10 @@ function rawField(form: FormData, key: string): string {
 
 export async function changePasswordAction(form: FormData) {
   const current = rawField(form, 'currentPassword');
+  const otp = str(form, 'otp');
   await run(
     '/account',
-    async () => (await api()).me.setPassword({ newPassword: rawField(form, 'newPassword'), ...(current ? { currentPassword: current } : {}) }),
+    async () => (await api()).me.setPassword({ newPassword: rawField(form, 'newPassword'), ...(current ? { currentPassword: current } : {}), ...(otp ? { otp } : {}) }),
     { ok: 'Password saved. Other devices were signed out.' },
   );
 }
@@ -134,9 +135,19 @@ export async function cancelVisitAction(form: FormData) {
 /** Deletes the account (DPDP Act 2023), then forgets the session here too. */
 export async function deleteAccountAction(form: FormData) {
   const password = str(form, 'password') || undefined;
+  const otp = str(form, 'otp') || undefined;
   await run('/account/delete', async () => {
-    const result = await (await api()).me.deleteAccount({ confirm: str(form, 'confirm'), password });
+    const result = await (await api()).me.deleteAccount({ confirm: str(form, 'confirm'), password, otp });
     (await cookies()).delete(SESSION_COOKIE);
     return result;
   }, { to: '/account/deleted' });
+}
+
+/** Texts a code to the signed-in person's own phone, to confirm a change their account has no password for. */
+export async function sendCodeAction(form: FormData) {
+  const to = back(form, '/account');
+  const user = await requireUser(to);
+  await run(to, async () => (await visitorOnlyApi()).auth.requestOtp({ phone: user.phone }), {
+    to: (r) => `${to.split('?')[0]}?sent=1${r.devOtp ? `&dev=${r.devOtp}` : ''}`,
+  });
 }
