@@ -64,6 +64,11 @@ export function productionConfigProblems(e: Env = process.env): string[] {
   const razorpay = e.APP_MODE !== 'demo' && isSet(e.RAZORPAY_KEY_ID) && isSet(e.RAZORPAY_KEY_SECRET);
   // Without the webhook, a payment made in a tab that was then closed is never recorded.
   if (razorpay && !isSet(e.RAZORPAY_WEBHOOK_SECRET)) problems.push('RAZORPAY_WEBHOOK_SECRET is not set; payments from closed tabs would be lost.');
+  // The reverse is worse: the webhook would verify a real payment and, with no keys to say
+  // otherwise, record it as simulated, leaving it out of payouts and revenue for good.
+  if (e.APP_MODE !== 'demo' && isSet(e.RAZORPAY_WEBHOOK_SECRET) && !razorpay) {
+    problems.push('RAZORPAY_WEBHOOK_SECRET is set but RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not; live payments would be recorded as simulated.');
+  }
 
   // Behind Caddy every request comes from the proxy: without TRUST_PROXY all visitors would share one limit.
   if (e.TRUST_PROXY !== undefined && e.TRUST_PROXY !== '' && e.TRUST_PROXY !== '0' && e.TRUST_PROXY !== '1') {
