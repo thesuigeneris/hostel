@@ -22,6 +22,20 @@ const realModes = () => [...REAL_MONEY_MODES];
 export const realTenantMoney = () => and(eq(inv.status, 'paid'), inArray(inv.paymentMode, realModes()));
 /** An owner plan bill paid with real money. Waived bills are void, so they never match. */
 export const realOwnerMoney = () => and(eq(oin.status, 'paid'), inArray(oin.paymentMode, realModes()));
+/** The commission frozen on each bill. Bills paid before it was frozen use the hostel's rate. Needs a join to hostels. */
+export const frozenFeePct = () => sql<number>`coalesce(${inv.platformFeePct}, ${schema.hostels.platformFeePct})`;
+
+/** Adds fee groups up per hostel. Each group rounds its own fee first, the rupee that group is paid. */
+export function totalsByHostel<G extends { hostelId: string; gross: number; pct: number }>(groups: G[]) {
+  const totals = new Map<string, { group: G; grossAmount: number; platformFee: number }>();
+  for (const g of groups) {
+    const t = totals.get(g.hostelId) ?? { group: g, grossAmount: 0, platformFee: 0 };
+    t.grossAmount += g.gross;
+    t.platformFee += computePayout(g.gross, g.pct).platformFee;
+    totals.set(g.hostelId, t);
+  }
+  return totals;
+}
 
 /** What per-mode sums leave out of the money figures: simulated and Razorpay test-mode payments. */
 export function notCounted(rows: { mode: PaymentMode | null; amount: number }[]): NotCounted {
@@ -55,11 +69,11 @@ export async function platformRevenue(month: string): Promise<PlatformRevenue> {
   const [byHostel, owner, tenantLeftOut] = await Promise.all([
     db
       // The fee frozen on the bill, so renegotiating later cannot restate a closed month.
-      .select({ gross: sql<number>`sum(${inv.totalAmount})::int`, pct: sql<number>`coalesce(${inv.platformFeePct}, ${schema.hostels.platformFeePct})` })
+      .select({ gross: sql<number>`sum(${inv.totalAmount})::int`, pct: frozenFeePct() })
       .from(inv)
       .innerJoin(schema.hostels, eq(schema.hostels.id, inv.hostelId))
       .where(and(realTenantMoney(), gte(inv.paidAt, from), lt(inv.paidAt, to)))
-      .groupBy(inv.hostelId, sql`coalesce(${inv.platformFeePct}, ${schema.hostels.platformFeePct})`),
+      .groupBy(inv.hostelId, frozenFeePct()),
     db
       .select({ mode: oin.paymentMode, amount: sql<number>`sum(${oin.amount})::int` })
       .from(oin)
