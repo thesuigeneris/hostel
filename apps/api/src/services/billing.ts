@@ -4,6 +4,7 @@ import {
   billingPeriod,
   type BillingPeriod,
   computeBill,
+  FOOD_PLANS,
   invoiceGenerationDate,
   isOverdue,
   newId,
@@ -96,8 +97,11 @@ export async function createInvoiceForPeriod(tx: Tx, sub: SubRow, period: Billin
     return skipCredits(tx, sub.id, w.from, w.to);
   })();
   // A food plan change counts from the first period it covers.
-  const { mealPlan } = planOn(sub, await scheduledFoodChange(tx, sub.id), period.start);
-  const bill = computeBill({ rent: room.monthlyRent, mealPlan, skipCredits: credits });
+  const change = await scheduledFoodChange(tx, sub.id);
+  const { mealPlan } = planOn(sub, change, period.start);
+  // Those credits were earned on the previous period's plan, so that is what caps them.
+  const earnedOn = period.index === 0 ? mealPlan : planOn(sub, change, billingPeriod(sub.startDate, period.index - 1).start).mealPlan;
+  const bill = computeBill({ rent: room.monthlyRent, mealPlan, skipCredits: credits, creditCap: FOOD_PLANS[earnedOn].price });
   const rows = await tx
     .insert(schema.invoices)
     .values({

@@ -81,6 +81,25 @@ describe('changing the food plan from the next bill', () => {
     expect((await bills(u.token)).find((b) => b.periodStart === '2026-12-09')).toMatchObject({ status: 'paid', foodAmount: 6000 });
   });
 
+  test('credit earned on the old plan survives dropping food', async () => {
+    const t = await newTenant();
+    await activeSubscriber(t.token, hostel.id, room.id, 'full');
+    // Three November dinners skipped, worth 80 each on the full plan.
+    for (const date of ['2026-11-20', '2026-11-21', '2026-11-22']) {
+      expect((await call('/me/skips', { token: t.token, body: { date, meal: 'dinner' } })).status).toBe(201);
+    }
+
+    setClock('2026-12-01T06:00:00Z');
+    expect((await change(t.token, 'none')).status).toBe(201);
+
+    // The December bill carries no food, but the 240 they earned in November is still theirs.
+    setClock('2026-12-05T06:00:00Z');
+    await runJobs();
+    const dec = (await bills(t.token)).find((b) => b.periodStart === '2026-12-09')!;
+    expect(dec).toMatchObject({ foodAmount: 0, totalAmount: 9760 });
+    expect(dec as unknown as { creditAmount: number }).toMatchObject({ creditAmount: 240 });
+  });
+
   test('skips and the kitchen follow the plan in force on each date', async () => {
     const t = await newTenant();
     await activeSubscriber(t.token, hostel.id, room.id, 'full', 'veg');

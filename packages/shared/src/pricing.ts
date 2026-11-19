@@ -57,10 +57,13 @@ export type BillAmounts = {
   totalAmount: number;
 };
 
-/** Monthly bill = rent + food − skip credits, with credits capped at the food price. */
-export function computeBill(input: { rent: number; mealPlan: MealPlan; skipCredits: number }): BillAmounts {
+/** Monthly bill = rent + food − skip credits. `creditCap` is the food charged in the period the
+ *  skips belong to; without it, dropping the food plan would wipe credit already earned. */
+export function computeBill(input: { rent: number; mealPlan: MealPlan; skipCredits: number; creditCap?: number }): BillAmounts {
   const foodAmount = FOOD_PLANS[input.mealPlan].price;
-  const creditAmount = Math.min(Math.max(0, input.skipCredits), foodAmount);
+  // Never more than the bill itself, so a bill can't go negative.
+  const cap = Math.min(input.creditCap ?? foodAmount, input.rent + foodAmount);
+  const creditAmount = Math.min(Math.max(0, input.skipCredits), cap);
   return {
     rentAmount: input.rent,
     foodAmount,
