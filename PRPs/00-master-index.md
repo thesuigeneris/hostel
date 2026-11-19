@@ -18,6 +18,7 @@ Execute in this order. A PRP starts only after the ones it depends on are `done`
 | 10 | Backup and recovery: `pg_dump` and upload backup scripts, restore drill on a disposable DB, runbook | M13 | 09 | planned |
 | 11 | Remaining hardening and spec items: general rate limiting, nonce-based CSP, review weighting for owner-added residents (open question) | M4 (general), M14 | 01–10 | planned |
 | 12 | [Frontend design system and visual upgrade](12-frontend-design-system-and-visual-upgrade.md): tokens, primitives, homepage with lazy 3D hero, search, property, owner onboarding, workspaces (requested separately; runs alongside 02–11 because it changes no API contracts) | UI, part of M11 | 01 | done (summary: `docs/design/CHANGES.md`) |
+| 13 | [A staff role for field reps](13-staff-role.md): listings and partner visits without fees, money or moderation; deny by default | the staff part of 02's staff/org question | 01 | in progress |
 
 ## Blocked items (owner approval or credentials)
 

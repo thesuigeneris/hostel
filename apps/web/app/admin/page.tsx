@@ -1,3 +1,4 @@
+import type { StaffStats } from '@hostels/shared';
 import Link from 'next/link';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Card, Flash, PageHeader, Stat } from '@/components/ui';
@@ -8,6 +9,8 @@ import { runJobsAction } from './actions';
 export default async function AdminHome({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
   const q = await searchParams;
   const s = await (await api()).admin.stats();
+  // Staff get the work-queue counts only.
+  if (!('revenue' in s)) return <StaffHome s={s} q={q} />;
   const r = s.revenue;
   const leftOut = notCountedLabel({
     simulated: r.notCounted.tenant.simulated + r.notCounted.owner.simulated,
@@ -50,6 +53,23 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
         </div>
         <form action={runJobsAction}><SubmitButton variant="secondary">Run jobs now</SubmitButton></form>
       </Card>
+    </>
+  );
+}
+
+/** A field rep's overview: listings to review and hostels to visit, with nothing about money (PRP-13). */
+function StaffHome({ s, q }: { s: StaffStats; q: { error?: string; ok?: string } }) {
+  return (
+    <>
+      <PageHeader title="Overview" subtitle="Listings to review and hostels to visit." />
+      <Flash error={q.error} ok={q.ok} />
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Listings to review" value={<Link href="/admin/listings">{s.listingsPending}</Link>} />
+        <Stat label="Partner applications" value={<Link href="/admin/partners">{s.partnersApplied}</Link>} />
+        <Stat label="Partners to check again" value={<Link href="/admin/partners">{s.partnerRechecks}</Link>} hint="Moved address or map pin" />
+        <Stat label="Listing changes, 7 days" value={<Link href="/admin/changes">{s.listingChanges7d}</Link>} />
+        <Stat label="Live hostels" value={s.liveHostels} />
+      </div>
     </>
   );
 }

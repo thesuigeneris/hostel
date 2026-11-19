@@ -1,7 +1,9 @@
 import type { Role, User } from '@hostels/shared';
 import { createMiddleware } from 'hono/factory';
+import { matchedRoutes } from 'hono/route';
 import { AppError } from '../lib/errors';
 import { getSessionUser } from '../services/auth';
+import { STAFF_ROUTES } from '../services/staff';
 
 export type AppEnv = { Variables: { user: User; token: string } };
 
@@ -23,3 +25,15 @@ export const requireAuth = (...roles: Role[]) =>
     c.set('token', token);
     await next();
   });
+
+/** After `requireAuth`: staff may call only the routes in `STAFF_ROUTES`. Every other route, new ones too, is refused. */
+export const staffAllowlist = createMiddleware<AppEnv>(async (c, next) => {
+  if (c.get('user').role === 'staff') {
+    // The last match with this method is the route's own handler.
+    const route = matchedRoutes(c)
+      .filter((r) => r.method === c.req.method)
+      .pop();
+    if (!route || !STAFF_ROUTES.has(`${route.method} ${route.path}`)) throw new AppError('forbidden', 'Your account cannot do this');
+  }
+  await next();
+});

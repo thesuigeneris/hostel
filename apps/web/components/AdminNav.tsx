@@ -4,25 +4,26 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { cx } from './ui';
 
+/** Each section, and whether staff (field reps) may open it. */
 const NAV = [
-  ['/admin', 'Overview'],
-  ['/admin/listings', 'Listings'],
-  ['/admin/changes', 'Recently changed'],
-  ['/admin/partners', 'Partners'],
-  ['/admin/billing', 'Subscriptions & bills'],
-  ['/admin/payouts', 'Payouts'],
-  ['/admin/issues', 'Escalated issues'],
-  ['/admin/moderation', 'Moderation'],
-  ['/admin/food', 'Food partners'],
-  ['/admin/audit', 'Audit log'],
+  ['/admin', 'Overview', true],
+  ['/admin/listings', 'Listings', true],
+  ['/admin/changes', 'Recently changed', true],
+  ['/admin/partners', 'Partners', true],
+  ['/admin/billing', 'Subscriptions & bills', false],
+  ['/admin/payouts', 'Payouts', false],
+  ['/admin/issues', 'Escalated issues', false],
+  ['/admin/moderation', 'Moderation', false],
+  ['/admin/food', 'Food partners', false],
+  ['/admin/audit', 'Audit log', false],
 ] as const;
 
-/** The admin sections, with the current one marked for sighted and screen-reader users alike. */
-export function AdminNav() {
+/** The console sections, with the current one marked for sighted and screen-reader users alike. */
+export function AdminNav({ staff = false }: { staff?: boolean }) {
   const path = usePathname();
   return (
     <nav aria-label="Admin" className="flex gap-1 overflow-x-auto lg:flex-col">
-      {NAV.map(([href, label]) => {
+      {NAV.filter(([, , forStaff]) => forStaff || !staff).map(([href, label]) => {
         const current = path === href || (href !== '/admin' && path.startsWith(`${href}/`));
         return (
           <Link

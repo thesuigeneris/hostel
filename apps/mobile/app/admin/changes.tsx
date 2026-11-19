@@ -11,7 +11,7 @@ import { useLoad } from '@/lib/useLoad';
 
 export default function AdminChangesScreen() {
   return (
-    <RoleGate need="admin">
+    <RoleGate need="team">
       <Stack.Screen options={{ title: 'Recently changed' }} />
       <AdminChanges />
     </RoleGate>

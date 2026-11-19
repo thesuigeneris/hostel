@@ -75,6 +75,7 @@ import type {
   SharingType,
   RoomType,
   SearchResult,
+  StaffStats,
   Subscriber,
   Subscription,
   User,
@@ -86,6 +87,7 @@ import type {
   AdminHiddenContent,
   AdminHiddenReview,
   AdminHostel,
+  AdminListing,
   AdminOwnerInvoice,
   AdminOwnerPlan,
   AdminPartnerApplication,
@@ -97,6 +99,7 @@ import type {
   OwnerPartnerInfo,
   PartnerApplication,
   PartnerStandardId,
+  TeamHostel,
 } from './owner-admin';
 import type { Meal } from './pricing';
 import type { Suggestions } from './seeker';
@@ -283,13 +286,17 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       brandKit: (id: string) => request<BrandKit>(`/owner/hostels/${seg(id)}/brand-kit`),
     },
     admin: {
-      stats: () => request<AdminStats>('/admin/stats'),
+      /** Staff get the work-queue counts only; `'revenue' in stats` tells the two apart. */
+      stats: () => request<AdminStats | StaffStats>('/admin/stats'),
       escalatedIssues: () => request<EscalatedIssue[]>('/admin/issues/escalated'),
       hostels: (filter: { status?: string; partnerStatus?: string; q?: string; recheck?: boolean; limit?: number; offset?: number } = {}) =>
         request<AdminHostel[]>('/admin/hostels', { query: filter }),
-      hostel: (id: string) => request<HostelDetail>(`/admin/hostels/${id}`),
-      approve: (id: string) => request<Hostel>(`/admin/hostels/${id}/approve`, { method: 'POST' }),
-      reject: (id: string, reason: string) => request<Hostel>(`/admin/hostels/${id}/reject`, { body: { reason } }),
+      /** Like `hostels`, with each one's photos and rooms: the review queue in one call. */
+      listingQueue: (filter: { status?: string; q?: string; limit?: number; offset?: number } = {}) =>
+        request<AdminListing[]>('/admin/listing-queue', { query: filter }),
+      hostel: (id: string) => request<TeamHostel<HostelDetail>>(`/admin/hostels/${id}`),
+      approve: (id: string) => request<TeamHostel>(`/admin/hostels/${id}/approve`, { method: 'POST' }),
+      reject: (id: string, reason: string) => request<TeamHostel>(`/admin/hostels/${id}/reject`, { body: { reason } }),
       verifyPartner: (id: string, platformFeePct: number, inspection?: { checklist: PartnerStandardId[]; note?: string }) =>
         request<Hostel>(`/admin/hostels/${id}/partner/verify`, { body: { platformFeePct, ...inspection } }),
       partnerApplications: (status?: 'applied' | 'verified' | 'rejected') =>

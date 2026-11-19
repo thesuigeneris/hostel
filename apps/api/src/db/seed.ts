@@ -74,6 +74,7 @@ async function seedData(db: DB, today: string) {
     { id: adminId, phone: DEMO_PHONES.admin, name: 'Demo Admin', role: 'admin', adminGrantedAt: new Date() },
     { id: ownerId, phone: DEMO_PHONES.owner, name: 'Demo Owner', role: 'owner', email: 'owner@example.com' },
     { id: tenantId, phone: DEMO_PHONES.tenant, name: 'Demo Tenant', role: 'tenant' },
+    { id: newId('usr'), phone: DEMO_PHONES.staff, name: 'Demo Field Rep', role: 'staff' },
   ]);
   const extraOwnerIds = EXTRA_OWNERS.map(() => newId('usr'));
   await db.insert(schema.users).values(EXTRA_OWNERS.map((o, i) => ({ id: extraOwnerIds[i]!, phone: o.phone, name: o.name, role: 'owner' as const })));
@@ -418,7 +419,7 @@ if (import.meta.main) {
     }
     await seed(db);
     console.log('seeded: 12 hostels (6 verified partners), owner plans, menus, residents, reviews, issues');
-    console.log(`demo logins (dev or APP_MODE=demo; OTP 123456 in dev): admin ${DEMO_PHONES.admin}, owner ${DEMO_PHONES.owner}, tenant ${DEMO_PHONES.tenant}`);
+    console.log(`demo logins (dev or APP_MODE=demo; OTP 123456 in dev): admin ${DEMO_PHONES.admin}, staff ${DEMO_PHONES.staff}, owner ${DEMO_PHONES.owner}, tenant ${DEMO_PHONES.tenant}`);
     console.log('more tenants: 9000000100 to 9000000113');
   }
   await closeDb();

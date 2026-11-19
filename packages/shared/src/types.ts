@@ -2,7 +2,8 @@ import type { Diet, Meal, MealPlan } from './pricing';
 import type { PartnerCheck } from './seeker';
 import type { ISODate } from './time';
 
-export const ROLES = ['tenant', 'owner', 'admin'] as const;
+/** `staff` is a field rep: listings and partner visits, never fees or money (PRP-13). */
+export const ROLES = ['tenant', 'owner', 'admin', 'staff'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const SHARING_TYPES = ['private', '2-sharing', '3-sharing', '4-sharing'] as const;
@@ -706,6 +707,9 @@ export type AdminStats = {
     trialHostels: number;
   };
 };
+
+/** A field rep's overview: the work queues, with no money, bills or moderation. */
+export type StaffStats = Pick<AdminStats, 'listingsPending' | 'partnersApplied' | 'liveHostels' | 'listingChanges7d' | 'partnerRechecks'>;
 
 /** Issues that need an admin nudge: unacknowledged for 48 hours, or unresolved for 7 days. */
 export type EscalatedIssue = IssueView & { hostelName: string; hostelSlug: string; ageHours: number; reason: 'unacknowledged' | 'unresolved' };

@@ -97,9 +97,14 @@ export default function Profile() {
       </Card>
 
       <Card tone="brand">
-        {user.role === 'tenant' ? <P>Own or run a hostel? List it free.</P> : <P>Run your hostel from here.</P>}
-        <Button small title={user.role === 'tenant' ? 'For hostel owners' : 'Owner dashboard'} onPress={() => router.push(user.role === 'tenant' ? '/owner/join' : '/owner')} />
-        {user.role === 'admin' && <Button small variant="secondary" title="Admin console" onPress={() => router.push('/admin')} />}
+        {/* Staff (field reps) don't own hostels: they get the console only. */}
+        {user.role !== 'staff' && (
+          <>
+            {user.role === 'tenant' ? <P>Own or run a hostel? List it free.</P> : <P>Run your hostel from here.</P>}
+            <Button small title={user.role === 'tenant' ? 'For hostel owners' : 'Owner dashboard'} onPress={() => router.push(user.role === 'tenant' ? '/owner/join' : '/owner')} />
+          </>
+        )}
+        {(user.role === 'admin' || user.role === 'staff') && <Button small variant="secondary" title="Admin console" onPress={() => router.push('/admin')} />}
       </Card>
 
       <H2>Visit requests</H2>

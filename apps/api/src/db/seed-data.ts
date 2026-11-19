@@ -1,6 +1,6 @@
 import type { GenderType, Meal, SharingType } from '@hostels/shared';
 
-export const DEMO_PHONES = { admin: '9000000001', owner: '9000000002', tenant: '9000000003' } as const;
+export const DEMO_PHONES = { admin: '9000000001', owner: '9000000002', tenant: '9000000003', staff: '9000000006' } as const;
 
 export const FOOD_PARTNERS = [
   { name: 'California Burrito', cuisine: 'Mexican' },

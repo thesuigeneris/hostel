@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { Badge, Empty, PageHeader, StatusBadge } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireAdmin } from '@/lib/api';
 import { timeAgo, titleCase } from '@/lib/format';
 
 function age(hours: number) {
@@ -8,6 +8,7 @@ function age(hours: number) {
 }
 
 export default async function EscalatedIssues() {
+  await requireAdmin('/admin/issues');
   const issues = await (await api()).admin.escalatedIssues();
   return (
     <>

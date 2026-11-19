@@ -1,4 +1,4 @@
-import { dateLabel, GENDER_LABEL, type HostelDetail, HOSTEL_STATUSES, type HostelStatus, titleCase } from '@hostels/shared';
+import { type AdminListing, dateLabel, GENDER_LABEL, HOSTEL_STATUSES, type HostelStatus, titleCase } from '@hostels/shared';
 import { router, Stack } from 'expo-router';
 import { useState } from 'react';
 import { Image, ScrollView, Text } from 'react-native';
@@ -12,7 +12,7 @@ import { useLoad } from '@/lib/useLoad';
 
 export default function AdminListingsScreen() {
   return (
-    <RoleGate need="admin">
+    <RoleGate need="team">
       <Stack.Screen options={{ title: 'Listings' }} />
       <AdminListings />
     </RoleGate>
@@ -21,10 +21,8 @@ export default function AdminListingsScreen() {
 
 function AdminListings() {
   const [status, setStatus] = useState<HostelStatus>('pending');
-  const s = useLoad(async () => {
-    const hostels = await api.admin.hostels({ status });
-    return Promise.all(hostels.map((h) => api.admin.hostel(h.id)));
-  }, [status]);
+  // One call: each listing with its photos and rooms.
+  const s = useLoad(() => api.admin.listingQueue({ status }), [status]);
   const a = useAction();
   const gate = whileLoading(s);
   if (gate) return gate;
@@ -40,7 +38,7 @@ function AdminListings() {
   );
 }
 
-function ListingCard({ h, a, onDone }: { h: HostelDetail; a: ReturnType<typeof useAction>; onDone: () => void }) {
+function ListingCard({ h, a, onDone }: { h: AdminListing; a: ReturnType<typeof useAction>; onDone: () => void }) {
   const [reason, setReason] = useState('');
   return (
     <Card>

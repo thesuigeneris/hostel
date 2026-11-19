@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ISODate } from './time';
-import type { Hostel, OwnerInvoice, OwnerPlanTier, PartnerStatus } from './types';
+import type { Hostel, HostelPhoto, OwnerInvoice, OwnerPlanTier, PartnerStatus, RoomType } from './types';
 
 // ---------------------------------------------------------------------------
 // Partner brand standards: what our team checks in person before a hostel carries the brand.
@@ -215,8 +215,14 @@ export const MATERIAL_LISTING_FIELDS = {
 } as const;
 export type MaterialListingField = keyof typeof MATERIAL_LISTING_FIELDS;
 
-/** A hostel as admins see it: with the partner re-check flag (set when a verified partner moved). */
-export type AdminHostel = Hostel & { partnerRecheckSince: string | null };
+/** A hostel in the team console. The fee is null for staff, who never see what we charge (PRP-13). */
+export type TeamHostel<T extends Hostel = Hostel> = Omit<T, 'platformFeePct'> & { platformFeePct: number | null };
+
+/** A hostel as the team sees it: with the partner re-check flag (set when a verified partner moved). */
+export type AdminHostel = TeamHostel & { partnerRecheckSince: string | null };
+
+/** A hostel in the review queue, with what a reviewer looks at. */
+export type AdminListing = AdminHostel & { photos: HostelPhoto[]; roomTypes: RoomType[] };
 
 export type ListingChange = {
   id: string;
