@@ -134,12 +134,19 @@ async function findOrCreateUser(
   if (existing) {
     const role = resolveRole(phone, existing.role, true, requested, !!existing.adminGrantedAt);
     if (role === existing.role && existing.phoneVerifiedAt) return toUser(existing);
-    const [updated] = await db
-      .update(u)
-      .set({ role, phoneVerifiedAt: existing.phoneVerifiedAt ?? opts.verifiedAt })
-      .where(eq(u.id, existing.id))
-      .returning();
-    return toUser(updated!);
+    // A password set before the phone was proven belongs to whoever typed it, not to the phone's
+    // holder. Proving the number by OTP takes the account back and drops that password.
+    const unprovenPassword = !existing.phoneVerifiedAt && existing.passwordHash !== null;
+    const updated = await db.transaction(async (tx) => {
+      const [row] = await tx
+        .update(u)
+        .set({ role, phoneVerifiedAt: existing.phoneVerifiedAt ?? opts.verifiedAt, ...(unprovenPassword ? { passwordHash: null } : {}) })
+        .where(eq(u.id, existing.id))
+        .returning();
+      if (unprovenPassword) await tx.delete(schema.sessions).where(eq(schema.sessions.userId, existing.id));
+      return row!;
+    });
+    return toUser(updated);
   }
   await db
     .insert(u)
