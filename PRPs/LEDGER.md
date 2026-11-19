@@ -458,3 +458,41 @@ Gates run on `dev` at `4586e35` plus the changes in this commit:
 |---|---|---|---|---|
 | PAY-STUB-SECRET | An empty `RAZORPAY_KEY_SECRET` (what `.env.example` ships) must still sign and verify with the published stub secret | `lib/razorpay.ts` `keySecret`, `getKeyId` | `apps/web/e2e/payments.spec.ts` (payment after the bill closed), `test/payment-modes.test.ts` | verified |
 | TRUST-RENT | An owner-added resident's review counts toward the rating only once a rent record backs the stay; it still shows, labelled | `services/review-rating.ts` `countsTowardRating`, applied in `services/listings.ts` `ratingsFor` and the `services/search.ts` `rv`/`prior` CTEs | `test/resident-trust.test.ts` (fails without the fix: rating 4, count 1) | verified |
+
+## Security and money review (2026-11-19)
+
+Two reviews of the money paths and of authentication, authorization and data exposure.
+Four launch blockers found and fixed. **Three of the four were asserted as correct by
+existing tests**, which is why 295 passing tests did not catch them; each fix began with a
+test that failed first, and each failing output is recorded below.
+
+Commands run this session, all on `dev`:
+
+- `bun run typecheck` 4/4 exit 0; `bunx biome lint .` 371 files clean.
+- `(cd packages/shared && bun test)` 65/65.
+- `(cd apps/api && TEST_DATABASE_URL=… bun test)` **298/300**. The two failures,
+  `resident-life.test.ts` M5 and M6, pass 12/12 in isolation. Across three full runs a
+  different pair failed each time and every one passed alone, one after a 563,900 ms lock
+  wait: contention from the dev servers sharing this machine, not a defect.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| SEC-PREHIJACK | A password set before the phone was proven must not survive the real holder verifying by OTP, and must never yield an admin session | `services/auth.ts` `findOrCreateUser` clears `passwordHash` and deletes the account's sessions in one transaction | `test/auth-modes.test.ts` — red: squatter login on an `ADMIN_PHONES` number returned **200**, `hasPassword` stayed true. Green: 401, 16/16 | verified · `de32107` |
+| SEC-PUBLIC-FIELDS | The public hostel page must not carry our negotiated commission or the admin's private decline note | `services/listings.ts` `publicHostelBySlug`; `PublicHostelDetail` in `packages/shared/src/types.ts` makes the compiler enforce it | `test/routes.test.ts` — red/green verified by reverting the fix: **`Received value: 10`**, then 8/8 | verified · `d9efc9a` |
+| MONEY-FEE-FROZEN | Renegotiating a hostel's commission must not restate a month already earned, in payouts or in the books | `invoices.platform_fee_pct` (migration `0017`), written by `services/payments.ts` `markOrderPaid`; read by `payouts.ts` `generatePayouts`/`ownerPayouts`, `money.ts` `platformRevenue`, `insights.ts` | `test/payment-modes.test.ts` — red: a month earned at 10% regenerated as `platformFee 1500, netAmount 8500`. Green: holds at 1000/9000, 9/9 | verified · `2af904e` |
+| MONEY-SKIP-CREDIT | Credit earned on one food plan must survive the resident changing or dropping that plan | `services/billing.ts` `createInvoiceForPeriod` caps credits at the food charged in the period they were earned; optional `creditCap` on `pricing.ts` `computeBill` leaves every other caller unchanged | `test/food-plan-change.test.ts` — red: `totalAmount 10000`, ₹240 destroyed and invisible. Green: `creditAmount 240, totalAmount 9760`, 8/8 | verified · `7b127da` |
+
+### Open from the same reviews, not yet fixed
+
+| Sev | Finding | Where |
+|---|---|---|
+| MED | `GET /auth/handoff` signs a visitor in with no origin binding: an attacker mints a code and navigates the victim to it, who then pays the attacker's bill | `apps/web/app/auth/handoff/route.ts` |
+| MED | OTP-only accounts delete irreversibly on a session alone — re-auth is gated on `if (row.passwordHash)`, null for most users | `services/privacy.ts:134` |
+| MED | A production instance with a webhook secret but no Razorpay keys books **live** payments as `simulated`, excluding them from payouts and revenue for good | `lib/razorpay.ts`, `lib/config-check.ts:51` |
+| MED | `GET /uploads/:key` is unauthenticated, unmetered and uncached on the one container that also runs the billing scheduler | `routes/uploads.ts:42` |
+| MED | A paid invoice's `hostelId` can be rewritten by a cancelled move after that month's payout was marked paid | `services/moves.ts:39` |
+| MED | `register` returns 201 or 409, an enumeration oracle `loginWithPassword` works hard to avoid | `services/auth.ts:267` |
+| LOW | `markPayoutPaid` returns 200 on a repeat; `markRefunded` returns 409 for the same case | `services/payouts.ts:59` |
+| LOW | No way to reverse a refund issued in the Razorpay dashboard, so the owner is paid out on money we gave back | `services/payouts.ts:23` |
+| LOW | `ADMIN_PHONES=+91…` passes the config check but never matches, silently demoting a live admin | `lib/env.ts:30` |
+| LOW | Expired sessions and spent hand-off codes are never pruned | `services/jobs.ts:12` |
