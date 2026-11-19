@@ -482,17 +482,30 @@ Commands run this session, all on `dev`:
 | MONEY-FEE-FROZEN | Renegotiating a hostel's commission must not restate a month already earned, in payouts or in the books | `invoices.platform_fee_pct` (migration `0017`), written by `services/payments.ts` `markOrderPaid`; read by `payouts.ts` `generatePayouts`/`ownerPayouts`, `money.ts` `platformRevenue`, `insights.ts` | `test/payment-modes.test.ts` — red: a month earned at 10% regenerated as `platformFee 1500, netAmount 8500`. Green: holds at 1000/9000, 9/9 | verified · `2af904e` |
 | MONEY-SKIP-CREDIT | Credit earned on one food plan must survive the resident changing or dropping that plan | `services/billing.ts` `createInvoiceForPeriod` caps credits at the food charged in the period they were earned; optional `creditCap` on `pricing.ts` `computeBill` leaves every other caller unchanged | `test/food-plan-change.test.ts` — red: `totalAmount 10000`, ₹240 destroyed and invisible. Green: `creditAmount 240, totalAmount 9760`, 8/8 | verified · `7b127da` |
 
-### Open from the same reviews, not yet fixed
+### Fixed after the first four (2026-11-19)
 
-| Sev | Finding | Where |
-|---|---|---|
-| MED | `GET /auth/handoff` signs a visitor in with no origin binding: an attacker mints a code and navigates the victim to it, who then pays the attacker's bill | `apps/web/app/auth/handoff/route.ts` |
-| MED | OTP-only accounts delete irreversibly on a session alone — re-auth is gated on `if (row.passwordHash)`, null for most users | `services/privacy.ts:134` |
-| MED | A production instance with a webhook secret but no Razorpay keys books **live** payments as `simulated`, excluding them from payouts and revenue for good | `lib/razorpay.ts`, `lib/config-check.ts:51` |
-| MED | `GET /uploads/:key` is unauthenticated, unmetered and uncached on the one container that also runs the billing scheduler | `routes/uploads.ts:42` |
-| MED | A paid invoice's `hostelId` can be rewritten by a cancelled move after that month's payout was marked paid | `services/moves.ts:39` |
-| MED | `register` returns 201 or 409, an enumeration oracle `loginWithPassword` works hard to avoid | `services/auth.ts:267` |
-| LOW | `markPayoutPaid` returns 200 on a repeat; `markRefunded` returns 409 for the same case | `services/payouts.ts:59` |
-| LOW | No way to reverse a refund issued in the Razorpay dashboard, so the owner is paid out on money we gave back | `services/payouts.ts:23` |
-| LOW | `ADMIN_PHONES=+91…` passes the config check but never matches, silently demoting a live admin | `lib/env.ts:30` |
-| LOW | Expired sessions and spent hand-off codes are never pruned | `services/jobs.ts:12` |
+Each began with a failing test. Full API suite after all of them: **304/304**; browser e2e **88/88**
+(`E2E_DATABASE_URL=…:5442/hostels_e2e bun run e2e:fresh`); typecheck 4/4; lint 373 files.
+
+| Req | Finding | Fix | Red → green | Commit |
+|---|---|---|---|---|
+| SEC-MAPPER-LEAK | `toInvoice` spread the row, so the frozen commission reached every resident's bill | `toInvoice` and `toHostel` list their fields; new columns are private by default | `billing.test.ts` key set: `+ "platformFeePct"` → exact match | `edf8828` |
+| MONEY-FEE-REVIVE | A revived expired plan's bill was paid without a frozen fee | `reviveExpiredPlan` freezes it too | covered by `payment-modes`, `late-payments` | `b14001f` |
+| PERF-PAYOUT-N1 | `generatePayouts` ran 2N+3 queries | `ownerId` from the grouped query: N+3 | `payment-modes`, `food-moves` | `b14001f` |
+| SEC-WEBHOOK-NOKEYS | Webhook secret with no keys booked live money as simulated | Production start refused | `config-check.test.ts`: `Received: []` → problem reported | `e129d3f` |
+| SEC-HANDOFF-CSRF | `GET /auth/handoff` signed a visitor in on page load | Confirmation page; only its POST redeems; visitor-scoped rate limit | `e2e/handoff.spec.ts`: no cookie on load, cookie after the button | `21feabe` |
+| MONEY-PAYOUT-TWICE | `markPayoutPaid` returned 200 on a repeat | 409, as `markRefunded` | `food-moves.test.ts`: `Expected 409, Received 200` | `f33b396` |
+| SEC-ADMIN-PHONES | `ADMIN_PHONES=+91…` never matched | `env.adminPhones` normalised with `phoneSchema` | `auth-modes.test.ts`: `role: "tenant"` → `"admin"` | `77e30b5` |
+| SEC-PRUNE | Expired sessions and spent codes never deleted | `runJobs` prunes on wall-clock time | `housekeeping.test.ts`: expired session survived → gone | `8f22908` |
+| TEST-BUDGET | M5 and the login throttle test sat on bun's 5 s default | 20 s each | full suite 303 → 304 | `6e7d6b0` |
+
+### Still open
+
+| Sev | Finding | Where | Note |
+|---|---|---|---|
+| MED | OTP-only accounts delete irreversibly on a session alone; a stolen session can also set a first password | `services/privacy.ts:134`, `services/auth.ts` `changePassword` | Needs re-verification by OTP on delete and first-password: schema, API, web and app screens |
+| MED | `GET /uploads/:key` is unmetered, and `storage.get` copies each file twice | `routes/uploads.ts`, `lib/storage.ts` | |
+| MED | A cancelled move can rewrite a paid invoice after that month's payout was marked paid | `services/moves.ts` | Money policy: owner to confirm how to settle it |
+| MED | `register` returns 201 or 409, an enumeration oracle | `services/auth.ts` `register` | May be accept-and-rate-limit: sign-up must log the new person in |
+| LOW | No way to reverse a refund issued in the Razorpay dashboard | `services/payouts.ts` | New admin capability |
+| LOW | `ownerPayouts` shows a hostel twice in a month its fee changed | `services/payouts.ts` | |
