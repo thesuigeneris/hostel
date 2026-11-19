@@ -1,6 +1,7 @@
 import type {
   HostelDetail,
   HostelUpdateInput,
+  PublicHostelDetail,
   RatingBreakdown,
   RoomTypeUpdateInput,
   TransparencyStats,
@@ -429,13 +430,15 @@ export async function hostelDetail(hostel: typeof schema.hostels.$inferSelect): 
   };
 }
 
-export async function publicHostelBySlug(slug: string) {
+export async function publicHostelBySlug(slug: string): Promise<PublicHostelDetail> {
   const [h] = await getDb()
     .select()
     .from(schema.hostels)
     .where(and(eq(schema.hostels.slug, slug), eq(schema.hostels.status, 'live')));
   if (!h) throw notFound('Hostel');
-  return hostelDetail(h);
+  // The commission we negotiated and the admin's decline note are not the public's business.
+  const { platformFeePct: _fee, rejectionReason: _note, ...publicFields } = await hostelDetail(h);
+  return publicFields;
 }
 
 export async function ownerHostelDetail(user: User, hostelId: string) {

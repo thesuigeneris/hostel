@@ -40,6 +40,15 @@ describe('seed', () => {
     expect(res.body.roomTypes.every((r: { advanceAmount: number }) => r.advanceAmount === 0)).toBe(true);
     expect((await call('/hostels/nope')).status).toBe(404);
   });
+
+  test('the public hostel page keeps our commission and the admin note to itself', async () => {
+    const res = await call('/hostels/sunrise-residency-gachibowli');
+    expect(res.status).toBe(200);
+    // A rival owner reading this page must not learn what we charge, and nobody should see
+    // the admin's private reason for declining a partner inspection.
+    expect(res.body).not.toHaveProperty('platformFeePct');
+    expect(res.body).not.toHaveProperty('rejectionReason');
+  });
 });
 
 describe('role guards', () => {

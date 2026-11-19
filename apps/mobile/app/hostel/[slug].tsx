@@ -3,7 +3,7 @@ import {
   EDITED_AFTER_REPLY,
   FOOD_PLANS,
   GENDER_LABEL,
-  type HostelDetail,
+  type PublicHostelDetail,
   hoursLabel,
   istDate,
   MEALS,
@@ -40,7 +40,7 @@ import { dateProblem } from '@/lib/dates';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
 
-type Data = { h: HostelDetail; reviews: Review[]; menu: MenuWeek | null; stay: MyResidency | null; openVisit: MyVisit | null };
+type Data = { h: PublicHostelDetail; reviews: Review[]; menu: MenuWeek | null; stay: MyResidency | null; openVisit: MyVisit | null };
 const REVIEW_PAGE = 20;
 
 function Stat({ value, label }: { value: string | number; label: string }) {

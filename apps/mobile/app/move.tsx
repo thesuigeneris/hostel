@@ -1,4 +1,4 @@
-import { addDays, type HostelDetail, istDate, rupees, SHARING_LABEL } from '@hostels/shared';
+import { addDays, istDate, type PublicHostelDetail, rupees, SHARING_LABEL } from '@hostels/shared';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text } from 'react-native';
@@ -15,7 +15,7 @@ export default function Move() {
     return { mine, verified: verified.items };
   });
   const [slug, setSlug] = useState<string | null>(null);
-  const [dest, setDest] = useState<HostelDetail | null>(null);
+  const [dest, setDest] = useState<PublicHostelDetail | null>(null);
   const [roomId, setRoomId] = useState<string | null>(null);
   const today = istDate();
   const earliest = addDays(today, 1);

@@ -217,6 +217,10 @@ export type HostelDetail = Hostel & {
   partnerCheck?: PartnerCheck | null;
 };
 
+/** The hostel page as a visitor sees it. The commission we negotiated and the admin's decline
+ *  note are ours and the owner's; `ownerId` stays so a visitor can be told it's their own hostel. */
+export type PublicHostelDetail = Omit<HostelDetail, 'platformFeePct' | 'rejectionReason'>;
+
 export type VisitRequest = {
   id: string;
   hostelId: string;

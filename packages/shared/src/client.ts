@@ -48,6 +48,7 @@ import type {
   IssueStatus,
   IssueView,
   MenuWeek,
+  PublicHostelDetail,
   DeletionStatus,
   FoodPlanChange,
   MoveRequest,
@@ -194,7 +195,7 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
     hostels: {
       search: (input: SearchInput = {}) => request<SearchResult>('/hostels', { query: input as Query }),
       // Slugs and ids come from URLs and form fields, so each is one encoded path segment.
-      get: (slug: string) => request<HostelDetail>(`/hostels/${seg(slug)}`),
+      get: (slug: string) => request<PublicHostelDetail>(`/hostels/${seg(slug)}`),
       reviews: (slug: string, page = 1) => request<Review[]>(`/hostels/${seg(slug)}/reviews`, { query: { page } }),
       menu: (slug: string, date?: string) => request<MenuWeek | null>(`/hostels/${seg(slug)}/menu`, { query: { date } }),
       /** Areas and hostel names matching what a seeker has typed so far. */
