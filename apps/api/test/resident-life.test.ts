@@ -190,7 +190,8 @@ describe('M5: plans starting on the 29th, 30th or 31st', () => {
       if (start === '2027-01-31') expect(all.slice(0, 3)).toEqual([['2027-01-31', '2027-02-27'], ['2027-02-28', '2027-03-30'], ['2027-03-31', '2027-04-29']]);
       if (start === '2028-01-31') expect(all[1]).toEqual(['2028-02-29', '2028-03-30']);
     }
-  });
+    // Four plans, a year of nightly jobs each: about 6 s, so the 5 s default made it pass or fail by machine speed.
+  }, 20_000);
 });
 
 describe('M6: skip cut-offs to the minute, with the server clock in UTC', () => {
