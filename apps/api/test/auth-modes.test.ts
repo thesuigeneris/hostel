@@ -240,11 +240,41 @@ describe('auth modes', () => {
     expect((await call('/me/residencies', { token: reg.body.token })).body).toEqual([]);
 
     // The phone's holder verifies by OTP: same account, now verified, and the invite appears.
+    // The sign-up password is dropped, because whoever set it never proved they hold the number.
     const otpToken = await login(phone);
     const me = await call('/me', { token: otpToken });
-    expect(me.body).toMatchObject({ id: reg.body.user.id, phoneVerified: true, hasPassword: true });
+    expect(me.body).toMatchObject({ id: reg.body.user.id, phoneVerified: true, hasPassword: false });
     const stays = await call('/me/residencies', { token: otpToken });
     expect(stays.body[0]).toMatchObject({ status: 'invited', hostel: { id: hostel.id } });
+  });
+
+  test('a password set before the phone was proven does not survive OTP verification', async () => {
+    const phone = nextPhone();
+    // A stranger signs up with someone else's number and picks a password.
+    const squatter = await register(phone);
+    expect(squatter.status).toBe(201);
+    expect(squatter.body.user).toMatchObject({ phoneVerified: false, hasPassword: true });
+
+    // The real holder proves the number by OTP, which takes the account back.
+    const ownerToken = await login(phone);
+    expect((await call('/me', { token: ownerToken })).body).toMatchObject({ phoneVerified: true, hasPassword: false });
+
+    // The stranger's password no longer opens it, and their session is gone.
+    expect((await call('/auth/login', { body: { phone, password: GOOD } })).status).toBe(401);
+    expect((await call('/me', { token: squatter.body.token })).status).toBe(401);
+  });
+
+  test('squatting an ADMIN_PHONES number does not hand over admin', async () => {
+    const squatter = await register('9000000001');
+    expect(squatter.body.user).toMatchObject({ role: 'tenant', phoneVerified: false });
+
+    // The real admin verifies by OTP and becomes admin.
+    const adminToken = await login('9000000001');
+    expect((await call('/me', { token: adminToken })).body).toMatchObject({ role: 'admin', phoneVerified: true });
+
+    // The squatter must not reach admin through the password they chose.
+    expect((await call('/auth/login', { body: { phone: '9000000001', password: GOOD } })).status).toBe(401);
+    expect((await call('/admin/stats', { token: squatter.body.token })).status).toBe(401);
   });
 
   test('admin needs a verified phone or the server script', async () => {
