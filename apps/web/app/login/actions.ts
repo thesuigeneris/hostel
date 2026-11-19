@@ -1,10 +1,10 @@
 'use server';
 
-import { ApiError, type AuthSession } from '@hostels/shared';
+import { ApiError } from '@hostels/shared';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { safePath, str } from '@/lib/actions';
-import { api, SESSION_COOKIE, visitorOnlyApi } from '@/lib/api';
+import { api, SESSION_COOKIE, startSession, visitorOnlyApi } from '@/lib/api';
 import { errorText, UNREACHABLE } from '@/lib/errors';
 
 function back(params: Record<string, string | undefined>) {
@@ -30,18 +30,6 @@ export async function requestOtpAction(form: FormData) {
 function rawPassword(form: FormData, key: string): string {
   const v = form.get(key);
   return typeof v === 'string' ? v : '';
-}
-
-async function startSession(session: AuthSession, next: string): Promise<string> {
-  (await cookies()).set(SESSION_COOKIE, session.token, {
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: process.env.NODE_ENV === 'production',
-    path: '/',
-    expires: new Date(session.expiresAt),
-  });
-  const home = session.user.role === 'admin' ? '/admin' : session.user.role === 'owner' ? '/owner' : '/account';
-  return next || home;
 }
 
 /** The first field problem or the API's message; a network failure in plain words; null for real bugs. */
