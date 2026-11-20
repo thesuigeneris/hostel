@@ -532,7 +532,7 @@ admin specs re-run on the final code, **19/19**, both staff tests included.
 | STAFF-STATS | Staff overview has the five work-queue counts and nothing about money, bills or moderation | `staff.ts` `staffStats` (one pass over hostels); admin stats reuse it and run side by side | `staff.test.ts › stats`. Red: `{error, message}` | verified |
 | STAFF-GRANT | Granted and revoked only on the server; refused for admins and hostel owners; login keeps staff; no self-deletion | `staff.ts` `grantStaff` (one conditional UPDATE), `revokeStaff`; `auth.ts` `resolveRole`; `privacy.ts` `blocker`; `staff:grant`/`staff:revoke` scripts; migration `0018` | `staff.test.ts › granting`. Red: **login demoted staff to tenant** | verified |
 | STAFF-WEB | Staff see four console sections; no fees, revenue, Verify or Decline; admin-only pages send them to the overview | `admin/layout.tsx`, `AdminNav`, `admin/page.tsx` `StaffHome`, `partners/page.tsx`, `lib/api.ts` `requireAdmin` on six pages | `e2e/staff.spec.ts` 2/2, with axe on the four staff pages | verified |
-| STAFF-MOBILE | The app console shows staff only their screens and hides verify, decline and fees | `components/owner/Gate.tsx` `team`; `app/admin/{index,partners,listings,changes}.tsx`; profile button | typecheck only | **unverified**: no device or emulator run |
+| STAFF-MOBILE | The app console shows staff only their screens and hides verify, decline and fees | `components/owner/Gate.tsx` `team`; `app/admin/{index,partners,listings,changes}.tsx`; profile button | `apps/mobile/e2e/team.spec.ts` on the web build | verified on the app's web build; native device unverified |
 | PERF-LISTING-QUEUE | The listings review page loads in one request, not one per hostel | `services/listing-review.ts` `listingQueue` (3 queries per page), `GET /admin/listing-queue`; web and app listings screens | `listing-queue.test.ts`: same photos and rooms as each detail, paging, staff fee. Red: **404** | verified |
 
 ## Code structure checks (2026-11-20)
@@ -542,4 +542,21 @@ admin specs re-run on the final code, **19/19**, both staff tests included.
 | ARCH-IMPORTS | The API's folders import only the layers below them (`lib` < `db` < `services` < `middleware` < `routes`); no new import loops; no new route querying the database directly | `apps/api/test/architecture.test.ts`: import graph (type-only imports skipped), Tarjan's loops, layer rules; known exceptions listed with reasons (`listings ↔ plans`; `admin`, `auth`, `owner`, `public` routes) | Self-test on a made-up tree; red: removing the `listings ↔ plans` exception fails on the real source. Green 3/3 | verified |
 | ARCH-THIN-ROUTES | No import loops and no route queries the database: the `listings ↔ plans` loop is gone (`switchPlan` moved, unchanged, to `services/plan-switch.ts`), and admin stats, the admin hostel detail, food partners, `/me`, the owner hostel list, public lookups and health go through services | `services/{plan-switch,admin-stats,health}.ts`; `listings.ts` `liveHostelRow`, `ownerHostels`; `listing-review.ts` `adminHostelDetail`; `food.ts` `addFoodPartner`, `updateFoodPartner`; `auth.ts` `updateMe` | `architecture.test.ts` failed while the exceptions were still listed, then passed with none (3/3). API **316/316**; owner, admin, staff, plans and auth browser specs **26/26** | verified |
 | HYDRATE-AREA | Area pages hydrate without errors at every width, with the filter sheet opened and closed. A `style` mismatch was seen once in `next dev` while `FilterDrawer` was being edited (hot reload); it never reproduced in a build, and the component reads the browser only in effects | `components/FilterDrawer.tsx` (unchanged) | `e2e/search.spec.ts › area pages hydrate…`: listens for page errors, where the #418 surfaced before. 10/10 on `e2e:fresh` | verified (guard; no red, since the bug never reproduced) |
+
+## The app, run (2026-11-20)
+
+Until now the app was checked by typecheck and unit tests only. `apps/mobile/e2e` now runs its web export
+(`expo export --platform web`) in Chromium at phone size against the API on a fresh seeded database:
+`(cd apps/mobile && E2E_DATABASE_URL=…:5442/hostels_e2e bun run e2e)`, **6/6** in 25 s. Every test also fails on
+any uncaught page error. A native Android or iOS device is still unverified (no device here).
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| APP-SEEKER | Browse hostels, open a partner hostel, Subscribe asks a signed-out person to log in | `app/(tabs)/index.tsx`, `app/hostel/[slug].tsx` | `e2e/seeker.spec.ts` | verified on the web build |
+| APP-RESIDENT | Log in with a texted code; My Stay shows the plan's actions; a demo account has no data section | `app/login.tsx`, `app/(tabs)/{stay,profile}.tsx` | `e2e/resident.spec.ts` › 1 | verified on the web build |
+| APP-DELETE-CODE | B2 in the app: no deletion without a fresh code; with it, the account is deleted and signed out | `app/delete-account.tsx`, `lib/privacy.ts` | `e2e/resident.spec.ts` › 2 | verified on the web build |
+| APP-OWNER | Owner home lists the hostels; Manage opens one | `app/owner/index.tsx`, `app/owner/hostels/[id]/index.tsx` | `e2e/owner.spec.ts` | verified on the web build |
+| APP-ADMIN | Admin console shows every section and the fee field on partners | `app/admin/{index,partners}.tsx` | `e2e/team.spec.ts` › 1 | verified on the web build |
+| APP-HEADINGS | Screen readers announce `H1`/`H2` as headings (they were plain text) | `components/ui.tsx` `accessibilityRole="header"` | every spec finds headings by role | verified on the web build; TalkBack/VoiceOver unverified |
+| APP-UNIT-SCOPE | The app's unit run doesn't pick up the Playwright specs | `apps/mobile/bunfig.toml`, `test` script `bun test ./test` | `bun test` 58/58, 0 fail | verified |
 
