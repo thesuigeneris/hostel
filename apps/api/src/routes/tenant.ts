@@ -18,6 +18,7 @@ import { cancelSubscription, myInvoices, mySubscription, subscribe } from '../se
 import { myMenu, skipMeal, unskipMeal } from '../services/food';
 import { cancelFoodChange, scheduleFoodChange } from '../services/food-plan';
 import { cancelMove, myMoves, scheduleMove } from '../services/moves';
+import { myReceipt } from '../services/receipts';
 import {
   flagReview,
   moveOut,
@@ -46,6 +47,7 @@ export const tenantRoutes = new Hono<AppEnv>()
   .get('/me/subscription', signedIn, async (c) => c.json(await mySubscription(c.get('user'))))
   .post('/me/subscription/cancel', signedIn, async (c) => c.json(await cancelSubscription(c.get('user'))))
   .get('/me/invoices', signedIn, async (c) => c.json(await myInvoices(c.get('user'))))
+  .get('/me/invoices/:id/receipt', signedIn, async (c) => c.json(await myReceipt(c.get('user'), c.req.param('id'))))
 
   // Food.
   .get('/me/menu', signedIn, async (c) => {

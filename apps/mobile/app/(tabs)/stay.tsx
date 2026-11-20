@@ -310,6 +310,9 @@ export default function MyStay() {
                   <P muted>{i.status === 'paid' ? `Paid${i.paidAt ? ` ${dateLabel(i.paidAt)}` : ''}` : 'Replaced by a newer bill'}</P>
                 )}
               </Row>
+              {i.status === 'paid' && (
+                <Button small variant="ghost" title="Receipt" label={`Receipt for ${dateLabel(i.periodStart)} – ${dateLabel(i.periodEnd)}`} onPress={() => router.push(`/receipt/${i.id}`)} />
+              )}
             </Card>
           ))}
         </View>

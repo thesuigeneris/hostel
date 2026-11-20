@@ -11,6 +11,12 @@ test('a resident logs in with a code and sees their plan and hostel', async ({ p
   await expect(page.getByRole('button', { name: 'Move hostel or room' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Hostel community' })).toBeVisible();
 
+  // Each paid bill has a receipt; the demo's bills were simulated, so it says no money changed hands.
+  await page.getByRole('button', { name: /^Receipt for / }).first().click();
+  await expect(page.getByRole('heading', { name: 'Payment receipt' })).toBeVisible();
+  await expect(page.getByText(/^Not a real payment/)).toBeVisible();
+  await expect(page.getByText('Total paid')).toBeVisible();
+
   // A demo account can't export or delete itself, so its profile has no data section.
   await page.goto('/profile');
   await expect(page.getByRole('heading', { name: 'Demo Tenant' })).toBeVisible();

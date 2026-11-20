@@ -34,7 +34,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
           Skip to content
         </a>
         {devNotes.length > 0 && (
-          <div className="bg-food-soft px-4 py-1 text-center text-xs text-food-ink">Dev mode: {devNotes.join(' · ')}</div>
+          <div className="bg-food-soft px-4 py-1 text-center text-xs text-food-ink print:hidden">Dev mode: {devNotes.join(' · ')}</div>
         )}
         {status === null && <div className="bg-danger-soft px-4 py-1 text-center text-xs text-danger">The API is not reachable. Start it with `bun run dev:api`.</div>}
         <SiteHeader user={user} signals={signals} />

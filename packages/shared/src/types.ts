@@ -292,6 +292,22 @@ export type Invoice = {
   isOverdue: boolean;
 };
 
+/** A payment receipt for one paid bill (PRP-14). Not a tax invoice. */
+export type Receipt = {
+  invoiceId: string;
+  /** Live Razorpay money. Simulated and test payments are marked, never passed off as real. */
+  real: boolean;
+  paymentMode: PaymentMode;
+  paymentRef: string | null;
+  paidAt: string;
+  period: { start: ISODate; end: ISODate };
+  payer: { name: string; phone: string };
+  hostel: { name: string; address: string; area: string; city: string };
+  /** Rent, food, and any meal credit as a minus line; they add up to `total`. */
+  lines: { label: string; amount: number }[];
+  total: number;
+};
+
 export type MealSkip = {
   id: string;
   subscriptionId: string;
