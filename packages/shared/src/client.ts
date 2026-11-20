@@ -116,6 +116,7 @@ import type {
 } from './household';
 import type { AdminOffer, Brand, BrandInput, OfferClaim, OfferInput, OfferView } from './offers';
 import type { Meal } from './pricing';
+import type { AdminRoommateReport, MyRoommateProfile, RoommateCard, RoommateProfileInput, RoommateRequestView } from './roommates';
 import type { Suggestions } from './seeker';
 import type { OwnerPlanTier } from './types';
 
@@ -306,6 +307,20 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       mine: () => request<OfferView[]>('/offers'),
       claim: (id: string) => request<OfferClaim>(`/offers/${seg(id)}/claim`, { method: 'POST' }),
     },
+    /** Finding a roommate (PRP-16): phones show only after both people accept. */
+    roommates: {
+      browse: () => request<RoommateCard[]>('/roommates'),
+      me: () => request<MyRoommateProfile>('/roommates/me'),
+      save: (input: RoommateProfileInput) => request<MyRoommateProfile>('/roommates/me', { method: 'PUT', body: input }),
+      remove: () => request<{ ok: true }>('/roommates/me', { method: 'DELETE' }),
+      pause: (paused: boolean) => request<MyRoommateProfile>('/roommates/me/pause', { body: { paused } }),
+      requests: () => request<RoommateRequestView[]>('/roommates/requests'),
+      ask: (profileId: string, note = '') => request<{ id: string }>(`/roommates/${seg(profileId)}/request`, { body: { note } }),
+      accept: (requestId: string) => request<{ ok: true }>(`/roommates/requests/${seg(requestId)}/accept`, { method: 'POST' }),
+      decline: (requestId: string) => request<{ ok: true }>(`/roommates/requests/${seg(requestId)}/decline`, { method: 'POST' }),
+      block: (profileId: string) => request<{ ok: true }>(`/roommates/${seg(profileId)}/block`, { method: 'POST' }),
+      report: (profileId: string, reason: string) => request<{ id: string }>(`/roommates/${seg(profileId)}/report`, { body: { reason } }),
+    },
     /** Shared homes (PRP-15): who paid, who owes whom. Records only; money moves in people's own UPI apps. */
     households: {
       mine: () => request<MyHouseholds>('/households'),
@@ -350,6 +365,9 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       offers: () => request<AdminOffer[]>('/admin/offers'),
       addOffer: (input: OfferInput) => request<AdminOffer>('/admin/offers', { body: input }),
       setOfferActive: (id: string, active: boolean) => request<AdminOffer>(`/admin/offers/${seg(id)}`, { method: 'PATCH', body: { active } }),
+      roommateReports: () => request<AdminRoommateReport[]>('/admin/roommate-reports'),
+      hideRoommate: (reportId: string) => request<{ ok: true }>(`/admin/roommate-reports/${seg(reportId)}/hide`, { method: 'POST' }),
+      dismissRoommateReport: (reportId: string) => request<{ ok: true }>(`/admin/roommate-reports/${seg(reportId)}/dismiss`, { method: 'POST' }),
       setFee: (id: string, platformFeePct: number) => request<Hostel>(`/admin/hostels/${id}/fee`, { method: 'PATCH', body: { platformFeePct } }),
       foodPartners: () => request<FoodPartner[]>('/admin/food-partners'),
       addFoodPartner: (input: { name: string; cuisine?: string; logoUrl?: string | null; active?: boolean }) =>

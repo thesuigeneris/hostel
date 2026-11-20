@@ -72,6 +72,11 @@ export default async function HouseholdsPage({ searchParams }: Props) {
         )}
       </section>
 
+      <Card className="mb-8 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm">Looking for someone to share with? Find people whose area, budget and habits fit yours.</p>
+        <Link href="/roommates" className="text-sm font-medium">Find a roommate</Link>
+      </Card>
+
       <Card>
         <h2 className="text-lg font-semibold">Start a shared home</h2>
         <p className="mt-1 text-sm text-ink-soft">A flat, a shared room, or your family. Hostels only keeps the record: you pay each other in your own UPI apps.</p>

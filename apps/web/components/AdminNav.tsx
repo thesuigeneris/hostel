@@ -16,6 +16,7 @@ const NAV = [
   ['/admin/moderation', 'Moderation', false],
   ['/admin/food', 'Food partners', false],
   ['/admin/offers', 'Offers', false],
+  ['/admin/roommates', 'Roommate reports', false],
   ['/admin/audit', 'Audit log', false],
 ] as const;
 

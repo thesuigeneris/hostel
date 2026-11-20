@@ -50,6 +50,7 @@ import { adminOwnerInvoices, adminOwnerPlans, voidOwnerInvoice } from '../servic
 import { listPaymentExceptions, markRefunded } from '../services/refunds';
 import { adminOffers, createBrand, createOffer, listBrands, setBrandActive, setOfferActive } from '../services/offers';
 import { moderateReview } from '../services/residents';
+import { resolveRoommateReport, roommateReports } from '../services/roommates';
 import { staffStats, withFeeFor } from '../services/staff';
 
 /** A page of an admin table: at most 200 rows, newest first in each service. */
@@ -183,6 +184,19 @@ export const adminRoutes = new Hono<AppEnv>()
     const row = await setOfferActive(c.req.param('id'), active);
     await audit(c.get('user').id, 'offer.update', { type: 'offer', id: row.id }, `${row.brand.name}: ${row.title} switched ${active ? 'on' : 'off'}`);
     return c.json(row);
+  })
+
+  // Roommate reports (PRP-16): hiding a profile removes it from everyone's list and closes its reports.
+  .get('/admin/roommate-reports', async (c) => c.json(await roommateReports()))
+  .post('/admin/roommate-reports/:id/hide', async (c) => {
+    await resolveRoommateReport(c.req.param('id'), true);
+    await audit(c.get('user').id, 'roommate.hide', { type: 'roommate_report', id: c.req.param('id') }, 'Roommate profile hidden after a report');
+    return c.json({ ok: true });
+  })
+  .post('/admin/roommate-reports/:id/dismiss', async (c) => {
+    await resolveRoommateReport(c.req.param('id'), false);
+    await audit(c.get('user').id, 'roommate.dismiss', { type: 'roommate_report', id: c.req.param('id') }, 'Roommate report dismissed');
+    return c.json({ ok: true });
   })
 
   // Subscriptions, moves, bills.

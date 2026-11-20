@@ -72,6 +72,12 @@ export async function exportMyData(user: User) {
       ])
     : [[], [], [], []];
   const offerClaims = await db.select().from(s.offerClaims).where(eq(s.offerClaims.userId, user.id));
+  const rr = s.roommateRequests;
+  const [[roommateProfile], roommateRequests, roommateBlocks] = await Promise.all([
+    db.select().from(s.roommateProfiles).where(eq(s.roommateProfiles.userId, user.id)),
+    db.select().from(rr).where(or(eq(rr.fromUser, user.id), eq(rr.toUser, user.id))),
+    db.select().from(s.roommateBlocks).where(eq(s.roommateBlocks.blocker, user.id)),
+  ]);
   // Rows go out as stored, minus secrets and internal payment references; photos as links that work for an hour or so.
   const photo = <T extends { photoUrl: string | null }>(r: T) => ({ ...r, photoUrl: r.photoUrl ? photoUrl(r.photoUrl) : null });
   return {
@@ -101,6 +107,9 @@ export async function exportMyData(user: User) {
     householdShares: homeShares,
     householdPayments: homePayments,
     offerClaims,
+    roommateProfile: roommateProfile ?? null,
+    roommateRequests,
+    roommateBlocks,
   };
 }
 
@@ -197,6 +206,12 @@ export async function deleteMyAccount(user: User, input: { confirm: string; pass
     await tx.update(hm).set({ name: '', phone: '', upiId: null }).where(eq(hm.userId, user.id));
     // Which offers they claimed goes; each offer's count of claims stays, for the brand's report.
     await tx.delete(s.offerClaims).where(eq(s.offerClaims.userId, user.id));
+    // Roommate profile (its reports go with it), requests and blocks, both ways.
+    const rr = s.roommateRequests;
+    const rb = s.roommateBlocks;
+    await tx.delete(rr).where(or(eq(rr.fromUser, user.id), eq(rr.toUser, user.id)));
+    await tx.delete(rb).where(or(eq(rb.blocker, user.id), eq(rb.blocked, user.id)));
+    await tx.delete(s.roommateProfiles).where(eq(s.roommateProfiles.userId, user.id));
     // Signed out everywhere; login codes and throttles for the phone go too.
     await tx.delete(s.sessions).where(eq(s.sessions.userId, user.id));
     await tx.delete(s.loginHandoffs).where(eq(s.loginHandoffs.userId, user.id));

@@ -128,6 +128,8 @@ export const AUDIT_ACTIONS = [
   'brand.update',
   'offer.add',
   'offer.update',
+  'roommate.hide',
+  'roommate.dismiss',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -158,6 +160,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'brand.update': 'Partner brand switched on or off',
   'offer.add': 'Offer added',
   'offer.update': 'Offer switched on or off',
+  'roommate.hide': 'Roommate profile hidden',
+  'roommate.dismiss': 'Roommate report dismissed',
 };
 
 // ---------------------------------------------------------------------------
