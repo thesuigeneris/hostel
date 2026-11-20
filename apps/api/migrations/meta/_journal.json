@@ -134,6 +134,13 @@
       "when": 1795105567397,
       "tag": "0018_public_xorn",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795160216912,
+      "tag": "0019_curvy_dark_beast",
+      "breakpoints": true
     }
   ]
 }

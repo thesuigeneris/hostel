@@ -102,6 +102,18 @@ import type {
   PartnerStandardId,
   TeamHostel,
 } from './owner-admin';
+import type {
+  ExpenseInput,
+  HouseholdCreateInput,
+  HouseholdDetail,
+  HouseholdExpense,
+  HouseholdInviteInput,
+  HouseholdMember,
+  HouseholdMonth,
+  HouseholdPayment,
+  HouseholdPaymentInput,
+  MyHouseholds,
+} from './household';
 import type { Meal } from './pricing';
 import type { Suggestions } from './seeker';
 import type { OwnerPlanTier } from './types';
@@ -287,6 +299,21 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       insights: (id: string, month?: string) => request<OwnerInsights>(`/owner/hostels/${seg(id)}/insights`, { query: { month } }),
       partnerInfo: (id: string) => request<OwnerPartnerInfo>(`/owner/hostels/${seg(id)}/partner`),
       brandKit: (id: string) => request<BrandKit>(`/owner/hostels/${seg(id)}/brand-kit`),
+    },
+    /** Shared homes (PRP-15): who paid, who owes whom. Records only; money moves in people's own UPI apps. */
+    households: {
+      mine: () => request<MyHouseholds>('/households'),
+      create: (input: HouseholdCreateInput) => request<HouseholdDetail>('/households', { body: input }),
+      get: (id: string) => request<HouseholdDetail>(`/households/${seg(id)}`),
+      invite: (id: string, input: HouseholdInviteInput) => request<HouseholdMember>(`/households/${seg(id)}/members`, { body: input }),
+      accept: (memberId: string) => request<HouseholdDetail>(`/households/invites/${seg(memberId)}/accept`, { method: 'POST' }),
+      decline: (memberId: string) => request<{ ok: true }>(`/households/invites/${seg(memberId)}/decline`, { method: 'POST' }),
+      leave: (id: string) => request<{ ok: true }>(`/households/${seg(id)}/leave`, { method: 'POST' }),
+      setUpi: (id: string, upiId: string | null) => request<HouseholdMember>(`/households/${seg(id)}/upi`, { method: 'PUT', body: { upiId } }),
+      addExpense: (id: string, input: ExpenseInput) => request<HouseholdExpense>(`/households/${seg(id)}/expenses`, { body: input }),
+      removeExpense: (id: string, expenseId: string) => request<{ ok: true }>(`/households/${seg(id)}/expenses/${seg(expenseId)}`, { method: 'DELETE' }),
+      recordPayment: (id: string, input: HouseholdPaymentInput) => request<HouseholdPayment>(`/households/${seg(id)}/payments`, { body: input }),
+      month: (id: string, month?: string) => request<HouseholdMonth>(`/households/${seg(id)}/month`, { query: { month } }),
     },
     admin: {
       /** Staff get the work-queue counts only; `'revenue' in stats` tells the two apart. */

@@ -17,7 +17,11 @@ import {
 } from 'drizzle-orm/pg-core';
 import {
   DIETS,
+  EXPENSE_CATEGORIES,
   GENDER_TYPES,
+  HOUSEHOLD_KINDS,
+  LEDGER_BUCKETS,
+  MEMBER_STATUSES,
   HOSTEL_STATUSES,
   INVOICE_STATUSES,
   ISSUE_CATEGORIES,
@@ -867,3 +871,112 @@ export const listingChanges = pgTable(
   },
   (t) => [index('listing_changes_created_idx').on(t.createdAt), index('listing_changes_hostel_idx').on(t.hostelId, t.createdAt)],
 );
+
+// --- PRP-15: household ledger. Records who paid and who owes; money never moves through Hostels. ---
+
+export const householdKindEnum = pgEnum('household_kind', HOUSEHOLD_KINDS);
+export const householdMemberStatusEnum = pgEnum('household_member_status', MEMBER_STATUSES);
+export const expenseCategoryEnum = pgEnum('expense_category', EXPENSE_CATEGORIES);
+export const ledgerBucketEnum = pgEnum('ledger_bucket', LEDGER_BUCKETS);
+
+export const households = pgTable('households', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  kind: householdKindEnum('kind').notNull(),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: createdAt(),
+});
+
+export const householdMembers = pgTable(
+  'household_members',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    /** Empty until the invited phone accepts. */
+    userId: text('user_id').references(() => users.id),
+    /** The phone an invite was sent to; erased when the person deletes their account. */
+    phone: text('phone').notNull(),
+    name: text('name').notNull(),
+    status: householdMemberStatusEnum('status').notNull().default('invited'),
+    /** Shared by the member so the others can pay them in their own UPI app. */
+    upiId: text('upi_id'),
+    invitedBy: text('invited_by'),
+    joinedAt: timestamp('joined_at', { withTimezone: true }),
+    leftAt: timestamp('left_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('household_members_household_idx').on(t.householdId),
+    index('household_members_user_idx').on(t.userId),
+    index('household_members_phone_idx').on(t.phone),
+    uniqueIndex('household_members_one_open').on(t.householdId, t.phone).where(sql`${t.status} in ('invited', 'active')`),
+  ],
+);
+
+export const householdExpenses = pgTable(
+  'household_expenses',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    description: text('description').notNull(),
+    amount: integer('amount').notNull(),
+    category: expenseCategoryEnum('category').notNull(),
+    spentOn: day('spent_on').notNull(),
+    paidBy: text('paid_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    addedBy: text('added_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    /** Set when whoever added it removes it; balances leave it out. */
+    removedAt: timestamp('removed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('household_expenses_household_idx').on(t.householdId, t.spentOn), check('household_expenses_amount_positive', sql`${t.amount} > 0`)],
+);
+
+export const householdExpenseShares = pgTable(
+  'household_expense_shares',
+  {
+    expenseId: text('expense_id')
+      .notNull()
+      .references(() => householdExpenses.id, { onDelete: 'cascade' }),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => householdMembers.id),
+    amount: integer('amount').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.expenseId, t.memberId] }), index('household_expense_shares_member_idx').on(t.memberId)],
+);
+
+export const householdPayments = pgTable(
+  'household_payments',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    fromMember: text('from_member')
+      .notNull()
+      .references(() => householdMembers.id),
+    toMember: text('to_member')
+      .notNull()
+      .references(() => householdMembers.id),
+    amount: integer('amount').notNull(),
+    bucket: ledgerBucketEnum('bucket').notNull(),
+    paidOn: day('paid_on').notNull(),
+    note: text('note').notNull().default(''),
+    addedBy: text('added_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('household_payments_household_idx').on(t.householdId), check('household_payments_amount_positive', sql`${t.amount} > 0`)],
+);
+

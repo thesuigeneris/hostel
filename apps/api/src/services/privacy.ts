@@ -1,5 +1,5 @@
 import type { User } from '@hostels/shared';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { AppError } from '../lib/errors';
@@ -59,6 +59,18 @@ export async function exportMyData(user: User) {
     db.select().from(s.contentReports).where(eq(s.contentReports.userId, user.id)),
     db.select().from(s.issueUpvotes).where(eq(s.issueUpvotes.userId, user.id)),
   ]);
+  // Shared homes (PRP-15): my memberships, what I paid, my shares, and payments I'm part of.
+  const memberships = await db.select().from(s.householdMembers).where(eq(s.householdMembers.userId, user.id));
+  const memberIds = memberships.map((x) => x.id);
+  const hp = s.householdPayments;
+  const [homes, homePaid, homeShares, homePayments] = memberIds.length
+    ? await Promise.all([
+        db.select().from(s.households).where(inArray(s.households.id, [...new Set(memberships.map((x) => x.householdId))])),
+        db.select().from(s.householdExpenses).where(inArray(s.householdExpenses.paidBy, memberIds)),
+        db.select().from(s.householdExpenseShares).where(inArray(s.householdExpenseShares.memberId, memberIds)),
+        db.select().from(hp).where(or(inArray(hp.fromMember, memberIds), inArray(hp.toMember, memberIds))),
+      ])
+    : [[], [], [], []];
   // Rows go out as stored, minus secrets and internal payment references; photos as links that work for an hour or so.
   const photo = <T extends { photoUrl: string | null }>(r: T) => ({ ...r, photoUrl: r.photoUrl ? photoUrl(r.photoUrl) : null });
   return {
@@ -83,6 +95,10 @@ export async function exportMyData(user: User) {
     refunds: refunds.map(({ razorpayOrderId: _o, ...r }) => r),
     reviewFlags: flags,
     contentReports: reports,
+    households: homes.map((h) => ({ ...h, membership: memberships.find((x) => x.householdId === h.id) })),
+    householdExpensesPaid: homePaid,
+    householdShares: homeShares,
+    householdPayments: homePayments,
   };
 }
 
@@ -171,6 +187,12 @@ export async function deleteMyAccount(user: User, input: { confirm: string; pass
       .update(s.residencies)
       .set({ name: '', phone: '', directoryOptIn: false })
       .where(eq(s.residencies.userId, user.id));
+    // Shared homes: an open invite to this phone is declined; memberships end and lose their name, phone and UPI ID.
+    // The records stay, so the others' balances still add up (they see "Former member").
+    const hm = s.householdMembers;
+    await tx.update(hm).set({ status: 'declined' }).where(and(eq(hm.phone, row.phone), eq(hm.status, 'invited'), isNull(hm.userId)));
+    await tx.update(hm).set({ status: 'left', leftAt: clock.now() }).where(and(eq(hm.userId, user.id), eq(hm.status, 'active')));
+    await tx.update(hm).set({ name: '', phone: '', upiId: null }).where(eq(hm.userId, user.id));
     // Signed out everywhere; login codes and throttles for the phone go too.
     await tx.delete(s.sessions).where(eq(s.sessions.userId, user.id));
     await tx.delete(s.loginHandoffs).where(eq(s.loginHandoffs.userId, user.id));
