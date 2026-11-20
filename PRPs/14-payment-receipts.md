@@ -1,5 +1,5 @@
 name: "PRP-14: Payment receipts for residents"
-status: in progress (see LEDGER.md)
+status: done (see LEDGER.md)
 confidence: 8/10. Everything a receipt shows is already on the paid bill. The risk is wording: it must not claim to be a tax invoice, or pass a test payment off as real money.
 
 ## Goal

@@ -1,5 +1,10 @@
 export type IdPrefix =
   | 'usr'
+  // Shared homes (PRP-15): household, member, expense, payment between members.
+  | 'hh'
+  | 'mem'
+  | 'exp'
+  | 'hpay'
   | 'hst'
   | 'pho'
   | 'att'

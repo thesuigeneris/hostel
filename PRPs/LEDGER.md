@@ -510,7 +510,7 @@ which B2 does not touch. The two affected spec files, run alone: **13/13**, no h
 
 | Sev | Finding | Where | What it needs |
 |---|---|---|---|
-| LOW | A React hydration error (#418) on `/admin/billing` appeared once, in a slow full browser run. It did not come back when run alone, nor in the next full run (89/90, admin sweep passed) | `apps/web/app/admin/billing/page.tsx` (server-rendered; its only client part is `SubmitButton`) | Watch the next full runs. If it returns, capture the unminified message with `next dev` and the same data. Note: starting Playwright from a Git Bash `/e/…` path builds Next twice under `E:\` and `e:\`, which breaks hydration on its own; always use `bun run e2e:fresh` |
+| LOW | A React hydration error (#418) appears intermittently in full browser runs: on `/admin/billing` (2026-11-19) and on `/owner/hostels/:id/menu` (2026-11-20, run 92/93). Each time the same spec passed alone, and full runs in between were clean | `apps/web/app/admin/billing/page.tsx` (server-rendered; its only client part is `SubmitButton`) | Watch the next full runs. If it returns, capture the unminified message with `next dev` and the same data. Note: starting Playwright from a Git Bash `/e/…` path builds Next twice under `E:\` and `e:\`, which breaks hydration on its own; always use `bun run e2e:fresh` |
 | MED | A cancelled move can rewrite a paid invoice after that month's payout was marked paid, so the destination hostel keeps money that belongs to the origin | `services/moves.ts` `settlePaidBillsOfCancelledMove` | **Owner decision (money):** (a) refuse the rewrite and record it for an admin to settle by hand, or (b) carry the difference into the next payout of each hostel. Safest default if no answer: (a) |
 | MED | `register` answers 201 or 409, telling a caller whether a phone has an account | `services/auth.ts` `register` | **Owner decision (product):** sign-up must sign the new person in, so the status cannot be hidden without moving sign-up behind an OTP. With OTP off in production there is no other channel. Today's mitigation is the sign-up limit, 10 an hour per address |
 | LOW | The owner home loads each hostel's detail and insights separately: 2 requests per hostel | `apps/web/app/owner/page.tsx`, `apps/mobile/app/owner/index.tsx` | Owners have 1–3 hostels, so it stays small; batching means rewriting the revenue-bearing `insights.ts`. Do it if multi-hostel owners grow |
@@ -572,4 +572,20 @@ Spec: `PRPs/14-payment-receipts.md`. API **319/319**; shared 72/72; web `receipt
 | RCPT-WEB | `/account/receipts/[id]`: printable (header, footer and dev banner hidden in print), "not a tax invoice", linked from each paid bill; another person's address is a 404 | `app/account/receipts/[id]/page.tsx`, `components/PrintButton.tsx`, `app/account/page.tsx` | `e2e/receipts.spec.ts` with axe | verified |
 | RCPT-APP | The app's receipt screen, linked from each paid bill on My Stay | `apps/mobile/app/receipt/[id].tsx`, `app/(tabs)/stay.tsx` | `apps/mobile/e2e/resident.spec.ts` › 1 | verified on the web build |
 | RCPT-NO-PROMISE | The profile no longer promises email receipts that are never sent | web `account/page.tsx`, app `profile.tsx` | read-through | verified |
+
+## PRP-15: household ledger (2026-11-20)
+
+Spec: `PRPs/15-household-ledger.md`. A record of who paid and who owes whom; money never moves through Hostels.
+Gates: typecheck 4/4; lint 411 files; shared **72/72**; web unit 21/21; app unit 58/58; API **325/325**; full web
+`e2e:fresh` **92/93** (the one failure is the intermittent #418 above, on a page this work doesn't touch; that spec then
+passed alone, 5/5 with `households.spec.ts`); app suite **7/7**.
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| HH-MATH | Equal splits add up to the rupee; exact shares must add up; balances per bucket sum to zero; settle-up clears every balance in at most people − 1 payments | `packages/shared/src/household.ts` `equalShares`, `exactSharesProblem`, `balances`, `settleUp` (O(n log n)) | `household.test.ts` 7/7, incl. 500 random households. Red: module missing | verified |
+| HH-MEMBERS | Create; invite by phone; accept or decline only from a proven phone; one open invite per phone; leaving needs a zero balance; outsiders get 404 | `services/households.ts`, `household-access.ts`; migration `0019` | `households.test.ts` › members (2). Red: 6/6 failed with 404 before the routes | verified |
+| HH-LEDGER | Expenses (equal or exact), removal by whoever added it, payments recorded only by their two people, rent kept apart from the rest, a month by category and person | `services/household-ledger.ts` (balances from 3 grouped queries) | `households.test.ts` › expenses and balances (3) | verified |
+| HH-PRIVACY | Export includes my households; deleting my account keeps the others' balances and erases my name, phone and UPI ID | `services/privacy.ts` | `households.test.ts` › privacy | verified |
+| HH-WEB | Create, invite, join, add, see who owes whom, pay in UPI (link with payee, amount, note), record, settled; header link | `app/households/*`, `components/SiteHeader.tsx` | `e2e/households.spec.ts` with axe | verified |
+| HH-APP | The same in the app, from Profile | `apps/mobile/app/households/*`, `(tabs)/profile.tsx` | `apps/mobile/e2e/households.spec.ts` | verified on the web build |
 

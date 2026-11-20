@@ -1,0 +1,166 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { setClock } from '../src/lib/clock';
+import { newTenant, nextPhone } from './fixtures';
+import { call, login, resetDb } from './helpers';
+
+// PRP-15: a household's shared rent and expenses: who paid, who owes whom. A record only; money never moves here.
+
+beforeEach(async () => {
+  await resetDb();
+  setClock('2026-11-20T06:00:00Z');
+});
+
+afterEach(() => setClock(null));
+
+type Member = { id: string; name: string; isMe: boolean; status: string };
+type Detail = { id: string; me: string; members: Member[]; balances: Record<'rent' | 'expenses', { memberId: string; amount: number }[]>; settle: Record<'rent' | 'expenses', { from: string; to: string; amount: number }[]> };
+
+const get = async (token: string, id: string) => (await call(`/households/${id}`, { token })).body as Detail;
+const balanceOf = (d: Detail, bucket: 'rent' | 'expenses', memberId: string) => d.balances[bucket].find((b) => b.memberId === memberId)?.amount ?? 0;
+
+/** Asha's flat with Ravi and Kiran in it, all joined. */
+async function flat() {
+  const asha = await newTenant('Asha Rao');
+  const ravi = await newTenant('Ravi Kumar');
+  const kiran = await newTenant('Kiran S');
+  const created = await call('/households', { token: asha.token, body: { name: 'Flat 302', kind: 'flat' } });
+  expect(created.status).toBe(201);
+  const id = created.body.id as string;
+  for (const [p, name] of [[ravi, 'Ravi Kumar'], [kiran, 'Kiran S']] as const) {
+    const invited = await call(`/households/${id}/members`, { token: asha.token, body: { phone: p.phone, name } });
+    expect(invited.status).toBe(201);
+    const { invites } = (await call('/households', { token: p.token })).body;
+    expect((await call(`/households/invites/${invites[0].memberId}/accept`, { token: p.token, method: 'POST' })).status).toBe(200);
+  }
+  const d = await get(asha.token, id);
+  const idOf = (name: string) => d.members.find((m) => m.name === name)!.id;
+  return { id, asha, ravi, kiran, m: { asha: idOf('Asha Rao'), ravi: idOf('Ravi Kumar'), kiran: idOf('Kiran S') } };
+}
+
+const expense = (token: string, id: string, body: Record<string, unknown>) =>
+  call(`/households/${id}/expenses`, { token, body: { category: 'groceries', spentOn: '2026-11-20', ...body } });
+
+describe('members', () => {
+  test('create, invite by phone, accept or decline; an unproven phone never sees the invite', async () => {
+    const f = await flat();
+    expect((await get(f.asha.token, f.id)).members.map((m) => [m.name, m.status])).toEqual([
+      ['Asha Rao', 'active'],
+      ['Ravi Kumar', 'active'],
+      ['Kiran S', 'active'],
+    ]);
+    // A password sign-up hasn't proven its phone: the invite stays hidden until a code proves it.
+    const phone = nextPhone();
+    const reg = await call('/auth/register', { body: { phone, password: 'a quiet room near the lake', name: 'Meena' } });
+    await call(`/households/${f.id}/members`, { token: f.asha.token, body: { phone, name: 'Meena' } });
+    expect((await call('/households', { token: reg.body.token })).body.invites).toEqual([]);
+    const proven = await login(phone);
+    const [invite] = (await call('/households', { token: proven })).body.invites;
+    expect(invite).toMatchObject({ householdId: f.id, name: 'Flat 302', kind: 'flat', invitedBy: 'Asha Rao' });
+    expect((await call(`/households/invites/${invite.memberId}/decline`, { token: proven, method: 'POST' })).status).toBe(200);
+    expect((await get(f.asha.token, f.id)).members.map((m) => m.name)).not.toContain('Meena');
+    // The same phone can't be invited twice while the first invite is open.
+    expect((await call(`/households/${f.id}/members`, { token: f.asha.token, body: { phone: f.ravi.phone, name: 'Ravi' } })).status).toBe(409);
+  });
+
+  test('outsiders get 404 on everything', async () => {
+    const f = await flat();
+    const outsider = await newTenant();
+    for (const [path, body] of [
+      [`/households/${f.id}`, undefined],
+      [`/households/${f.id}/month?month=2026-11`, undefined],
+      [`/households/${f.id}/members`, { phone: nextPhone(), name: 'X' }],
+      [`/households/${f.id}/expenses`, { description: 'x', amount: 10, category: 'other', spentOn: '2026-11-20', paidBy: f.m.asha, split: { type: 'equal', members: [f.m.asha] } }],
+      [`/households/${f.id}/payments`, { from: f.m.asha, to: f.m.ravi, amount: 10, bucket: 'rent', paidOn: '2026-11-20' }],
+    ] as const) {
+      expect({ path, status: (await call(path, { token: outsider.token, body })).status }).toEqual({ path, status: 404 });
+    }
+  });
+});
+
+describe('expenses and balances', () => {
+  test('an equal split stores 334/333/333; exact shares must add up; balances add to zero; rent stays apart', async () => {
+    const f = await flat();
+    const groceries = await expense(f.ravi.token, f.id, { description: 'Groceries', amount: 1000, paidBy: f.m.ravi, split: { type: 'equal', members: [f.m.asha, f.m.ravi, f.m.kiran] } });
+    expect(groceries.status).toBe(201);
+    expect(groceries.body.shares).toEqual([
+      { memberId: f.m.asha, amount: 334 },
+      { memberId: f.m.ravi, amount: 333 },
+      { memberId: f.m.kiran, amount: 333 },
+    ]);
+    const wrong = await expense(f.ravi.token, f.id, { description: 'Pizza', amount: 500, paidBy: f.m.ravi, split: { type: 'exact', shares: [{ memberId: f.m.ravi, amount: 300 }, { memberId: f.m.kiran, amount: 100 }] } });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.message).toBe('The shares add up to ₹400, not ₹500.');
+    // A payer or sharer must be in the household.
+    const stranger = await expense(f.ravi.token, f.id, { description: 'X', amount: 100, paidBy: 'mem_none', split: { type: 'equal', members: [f.m.ravi] } });
+    expect(stranger.status).toBe(400);
+
+    await expense(f.asha.token, f.id, { description: 'November rent', amount: 30000, category: 'rent', paidBy: f.m.asha, split: { type: 'equal', members: [f.m.asha, f.m.ravi, f.m.kiran] } });
+    const d = await get(f.kiran.token, f.id);
+    expect(balanceOf(d, 'rent', f.m.asha)).toBe(20000);
+    expect(balanceOf(d, 'rent', f.m.kiran)).toBe(-10000);
+    expect(balanceOf(d, 'expenses', f.m.ravi)).toBe(667);
+    expect(balanceOf(d, 'expenses', f.m.asha)).toBe(-334);
+    for (const bucket of ['rent', 'expenses'] as const) expect(d.balances[bucket].reduce((n, b) => n + b.amount, 0)).toBe(0);
+    expect([...d.settle.rent].sort((a, b) => a.from.localeCompare(b.from))).toEqual(
+      [
+        { from: f.m.kiran, to: f.m.asha, amount: 10000 },
+        { from: f.m.ravi, to: f.m.asha, amount: 10000 },
+      ].sort((a, b) => a.from.localeCompare(b.from)),
+    );
+  });
+
+  test('a payment moves only its bucket; only its two people record it; leaving needs a zero balance', async () => {
+    const f = await flat();
+    await expense(f.asha.token, f.id, { description: 'Rent', amount: 30000, category: 'rent', paidBy: f.m.asha, split: { type: 'equal', members: [f.m.asha, f.m.ravi, f.m.kiran] } });
+    await expense(f.ravi.token, f.id, { description: 'Milk', amount: 90, paidBy: f.m.ravi, split: { type: 'equal', members: [f.m.ravi, f.m.kiran] } });
+    // Kiran can't record a payment between Ravi and Asha.
+    expect((await call(`/households/${f.id}/payments`, { token: f.kiran.token, body: { from: f.m.ravi, to: f.m.asha, amount: 10000, bucket: 'rent', paidOn: '2026-11-20' } })).status).toBe(403);
+    const paid = await call(`/households/${f.id}/payments`, { token: f.ravi.token, body: { from: f.m.ravi, to: f.m.asha, amount: 10000, bucket: 'rent', paidOn: '2026-11-20', note: 'Rent, Nov' } });
+    expect(paid.status).toBe(201);
+    const d = await get(f.ravi.token, f.id);
+    expect(balanceOf(d, 'rent', f.m.ravi)).toBe(0);
+    expect(balanceOf(d, 'expenses', f.m.ravi)).toBe(45);
+
+    expect((await call(`/households/${f.id}/leave`, { token: f.ravi.token, method: 'POST' })).status).toBe(409);
+    await call(`/households/${f.id}/payments`, { token: f.kiran.token, body: { from: f.m.kiran, to: f.m.ravi, amount: 45, bucket: 'expenses', paidOn: '2026-11-20' } });
+    expect((await call(`/households/${f.id}/leave`, { token: f.ravi.token, method: 'POST' })).status).toBe(200);
+    expect((await call(`/households/${f.id}`, { token: f.ravi.token })).status).toBe(404);
+  });
+
+  test('only who added an expense removes it; balances drop it; the month sums by category and person', async () => {
+    const f = await flat();
+    const milk = await expense(f.ravi.token, f.id, { description: 'Milk', amount: 90, paidBy: f.m.ravi, split: { type: 'equal', members: [f.m.ravi, f.m.kiran] } });
+    await expense(f.asha.token, f.id, { description: 'Power bill', amount: 1500, category: 'utilities', paidBy: f.m.asha, split: { type: 'equal', members: [f.m.asha, f.m.ravi, f.m.kiran] } });
+    expect((await call(`/households/${f.id}/expenses/${milk.body.id}`, { token: f.asha.token, method: 'DELETE' })).status).toBe(403);
+
+    const month = (await call(`/households/${f.id}/month?month=2026-11`, { token: f.kiran.token })).body;
+    expect(month).toMatchObject({ month: '2026-11', total: 1590 });
+    expect(month.byCategory).toEqual([
+      { category: 'utilities', amount: 1500 },
+      { category: 'groceries', amount: 90 },
+    ]);
+    expect(month.byMember.find((m: { memberId: string }) => m.memberId === f.m.kiran).amount).toBe(545);
+
+    expect((await call(`/households/${f.id}/expenses/${milk.body.id}`, { token: f.ravi.token, method: 'DELETE' })).status).toBe(200);
+    const d = await get(f.ravi.token, f.id);
+    expect(balanceOf(d, 'expenses', f.m.ravi)).toBe(-500);
+    expect(d.balances.expenses.reduce((n, b) => n + b.amount, 0)).toBe(0);
+    expect((await call(`/households/${f.id}/month?month=2026-11`, { token: f.kiran.token })).body.total).toBe(1500);
+  });
+});
+
+describe('privacy', () => {
+  test('my export has my households; deleting my account keeps the others’ balances and removes my name', async () => {
+    const f = await flat();
+    await expense(f.asha.token, f.id, { description: 'Rent', amount: 30000, category: 'rent', paidBy: f.m.asha, split: { type: 'equal', members: [f.m.asha, f.m.ravi, f.m.kiran] } });
+    const exported = (await call('/me/export', { token: f.kiran.token })).body;
+    expect(exported.households.map((h: { name: string }) => h.name)).toEqual(['Flat 302']);
+
+    await call('/auth/otp', { body: { phone: f.kiran.phone } });
+    expect((await call('/me/delete', { token: f.kiran.token, body: { confirm: 'DELETE', otp: '123456' } })).body).toEqual({ ok: true });
+    const d = await get(f.asha.token, f.id);
+    expect(d.members.find((m) => m.id === f.m.kiran)).toMatchObject({ name: 'Former member', status: 'left' });
+    expect(balanceOf(d, 'rent', f.m.kiran)).toBe(-10000);
+    expect(JSON.stringify(d)).not.toContain('Kiran');
+  });
+});

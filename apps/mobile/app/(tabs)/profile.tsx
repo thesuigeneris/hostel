@@ -107,6 +107,11 @@ export default function Profile() {
         {(user.role === 'admin' || user.role === 'staff') && <Button small variant="secondary" title="Admin console" onPress={() => router.push('/admin')} />}
       </Card>
 
+      <Card>
+        <P>Share rent and bills with the people you live with: who paid, and who owes whom.</P>
+        <Button small variant="secondary" title="Shared home" onPress={() => router.push('/households')} />
+      </Card>
+
       <H2>Visit requests</H2>
       <ErrorText>{visitMsg.error ?? (visits ? null : visitsError)}</ErrorText>
       <Notice>{visitMsg.ok}</Notice>
