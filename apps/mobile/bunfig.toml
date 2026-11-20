@@ -1,0 +1,3 @@
+# Unit tests live in ./test; e2e/*.spec.ts are Playwright tests (bun run e2e).
+[test]
+root = "./test"

@@ -69,11 +69,12 @@ export function Button({ title, onPress, variant = 'primary', disabled, busy, sm
   );
 }
 
+// Headings are announced as headings, so screen-reader users can jump between sections.
 export function H1({ children }: { children: ReactNode }) {
-  return <Text style={styles.h1}>{children}</Text>;
+  return <Text accessibilityRole="header" style={styles.h1}>{children}</Text>;
 }
 export function H2({ children }: { children: ReactNode }) {
-  return <Text style={styles.h2}>{children}</Text>;
+  return <Text accessibilityRole="header" style={styles.h2}>{children}</Text>;
 }
 export function P({ children, muted, style, numberOfLines }: { children: ReactNode; muted?: boolean; style?: TextStyle; numberOfLines?: number }) {
   return <Text numberOfLines={numberOfLines} style={[styles.p, muted && { color: c.muted, fontSize: 13 }, style]}>{children}</Text>;

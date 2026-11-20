@@ -1,0 +1,42 @@
+import { expect, test } from '@playwright/test';
+import { logIn, OTP, PHONE, pageErrors } from './helpers';
+
+// The resident in the app: their plan and hostel, their data, and deleting an account that has no password.
+
+test('a resident logs in with a code and sees their plan and hostel', async ({ page }) => {
+  const errors = pageErrors(page);
+  await logIn(page, PHONE.tenant);
+  await page.goto('/stay');
+  await expect(page.getByRole('button', { name: 'Change food plan' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Move hostel or room' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Hostel community' })).toBeVisible();
+
+  // A demo account can't export or delete itself, so its profile has no data section.
+  await page.goto('/profile');
+  await expect(page.getByRole('heading', { name: 'Demo Tenant' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Your data' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('an account without a password is deleted only with a fresh texted code', async ({ page }) => {
+  const errors = pageErrors(page);
+  await logIn(page, '9555500101');
+  await page.goto('/profile');
+  await expect(page.getByRole('button', { name: 'Download my data' })).toBeVisible();
+  await page.goto('/delete-account');
+  await page.getByLabel('Type DELETE to confirm').fill('DELETE');
+
+  // No code yet: the app says what is missing instead of deleting.
+  await page.getByRole('button', { name: 'Delete my account' }).click();
+  await expect(page.getByText('Send a code to your phone and enter it.')).toBeVisible();
+
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await expect(page.getByText(/Dev code: \d{6}/)).toBeVisible();
+  await page.getByLabel('Code from the text message').fill(OTP);
+  await page.getByRole('button', { name: 'Delete my account' }).click();
+
+  // Signed out: the profile asks to log in again.
+  await page.goto('/profile');
+  await expect(page.getByText('Not logged in')).toBeVisible();
+  expect(errors).toEqual([]);
+});

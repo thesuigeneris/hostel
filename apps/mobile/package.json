@@ -17,7 +17,8 @@
     "eas:preview": "eas build --platform android --profile preview",
     "eas:production": "eas build --platform android --profile production",
     "typecheck": "tsc --noEmit",
-    "test": "bun test"
+    "test": "bun test ./test",
+    "e2e": "playwright test"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.15",
@@ -47,6 +48,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.24.0",
+    "@playwright/test": "1.63.0",
     "@types/react": "~19.3.0",
     "typescript": "^5.4.0"
   }
