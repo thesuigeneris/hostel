@@ -15,6 +15,7 @@ import { ownerRoutes } from './routes/owner';
 import { paymentRoutes, webhookRoutes } from './routes/payments';
 import { residentRoutes } from './routes/resident';
 import { householdRoutes } from './routes/households';
+import { offerRoutes } from './routes/offers';
 import { uploadRoutes } from './routes/uploads';
 import { publicRoutes } from './routes/public';
 import { tenantRoutes } from './routes/tenant';
@@ -43,6 +44,7 @@ export function createApp(opts: { log?: boolean } = {}) {
   app.route('/', adminRoutes);
   app.route('/', residentRoutes);
   app.route('/', householdRoutes);
+  app.route('/', offerRoutes);
   app.route('/', paymentRoutes);
   app.route('/', webhookRoutes);
   app.route('/', uploadRoutes);

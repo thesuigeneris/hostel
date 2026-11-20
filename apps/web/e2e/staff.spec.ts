@@ -31,7 +31,7 @@ test('staff see only their sections, with no fees, revenue or partner decisions'
 
 test('admin-only pages send staff back to their overview', async ({ browser }) => {
   const page = await signIn(browser, STAFF, { next: '/admin' });
-  for (const path of ['/admin/billing', '/admin/payouts', '/admin/issues', '/admin/moderation', '/admin/food', '/admin/audit']) {
+  for (const path of ['/admin/billing', '/admin/payouts', '/admin/issues', '/admin/moderation', '/admin/food', '/admin/offers', '/admin/audit']) {
     await page.goto(path);
     await expect(page, path).toHaveURL(/\/admin$/);
   }

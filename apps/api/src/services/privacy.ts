@@ -71,6 +71,7 @@ export async function exportMyData(user: User) {
         db.select().from(hp).where(or(inArray(hp.fromMember, memberIds), inArray(hp.toMember, memberIds))),
       ])
     : [[], [], [], []];
+  const offerClaims = await db.select().from(s.offerClaims).where(eq(s.offerClaims.userId, user.id));
   // Rows go out as stored, minus secrets and internal payment references; photos as links that work for an hour or so.
   const photo = <T extends { photoUrl: string | null }>(r: T) => ({ ...r, photoUrl: r.photoUrl ? photoUrl(r.photoUrl) : null });
   return {
@@ -99,6 +100,7 @@ export async function exportMyData(user: User) {
     householdExpensesPaid: homePaid,
     householdShares: homeShares,
     householdPayments: homePayments,
+    offerClaims,
   };
 }
 
@@ -193,6 +195,8 @@ export async function deleteMyAccount(user: User, input: { confirm: string; pass
     await tx.update(hm).set({ status: 'declined' }).where(and(eq(hm.phone, row.phone), eq(hm.status, 'invited'), isNull(hm.userId)));
     await tx.update(hm).set({ status: 'left', leftAt: clock.now() }).where(and(eq(hm.userId, user.id), eq(hm.status, 'active')));
     await tx.update(hm).set({ name: '', phone: '', upiId: null }).where(eq(hm.userId, user.id));
+    // Which offers they claimed goes; each offer's count of claims stays, for the brand's report.
+    await tx.delete(s.offerClaims).where(eq(s.offerClaims.userId, user.id));
     // Signed out everywhere; login codes and throttles for the phone go too.
     await tx.delete(s.sessions).where(eq(s.sessions.userId, user.id));
     await tx.delete(s.loginHandoffs).where(eq(s.loginHandoffs.userId, user.id));

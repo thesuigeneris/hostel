@@ -22,6 +22,7 @@ import {
   HOUSEHOLD_KINDS,
   LEDGER_BUCKETS,
   MEMBER_STATUSES,
+  OFFER_AUDIENCES,
   HOSTEL_STATUSES,
   INVOICE_STATUSES,
   ISSUE_CATEGORIES,
@@ -978,5 +979,63 @@ export const householdPayments = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('household_payments_household_idx').on(t.householdId), check('household_payments_amount_positive', sql`${t.amount} > 0`)],
+);
+
+// --- PRP-18: partner offers. Brands are added by an admin once a deal is signed; no money or points are held. ---
+
+export const offerAudienceEnum = pgEnum('offer_audience', OFFER_AUDIENCES);
+
+export const brands = pgTable('brands', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  link: text('link').notNull(),
+  /** A photo the admin uploaded (same pipeline as listing photos), never an outside image link. */
+  logoKey: text('logo_key'),
+  active: boolean('active').notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const offers = pgTable(
+  'offers',
+  {
+    id: text('id').primaryKey(),
+    brandId: text('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    details: text('details').notNull().default(''),
+    terms: text('terms').notNull().default(''),
+    code: text('code'),
+    link: text('link'),
+    startsOn: day('starts_on').notNull(),
+    endsOn: day('ends_on').notNull(),
+    audience: offerAudienceEnum('audience').notNull(),
+    /** Empty for no limit. Claims count up with one conditional update, so the limit holds under a race. */
+    totalLimit: integer('total_limit'),
+    claimsCount: integer('claims_count').notNull().default(0),
+    active: boolean('active').notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('offers_live_idx').on(t.active, t.endsOn),
+    check('offers_claims_nonneg', sql`${t.claimsCount} >= 0`),
+    check('offers_dates_ordered', sql`${t.endsOn} >= ${t.startsOn}`),
+  ],
+);
+
+/** One claim per person per offer: the primary key holds it, even on a double tap. */
+export const offerClaims = pgTable(
+  'offer_claims',
+  {
+    offerId: text('offer_id')
+      .notNull()
+      .references(() => offers.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.offerId, t.userId] }), index('offer_claims_user_idx').on(t.userId)],
 );
 

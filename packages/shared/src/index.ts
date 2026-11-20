@@ -1,6 +1,7 @@
 export * from './client';
 export * from './format';
 export * from './household';
+export * from './offers';
 export * from './ids';
 export * from './passwords';
 export * from './owner-admin';

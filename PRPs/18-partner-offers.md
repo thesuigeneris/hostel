@@ -1,5 +1,5 @@
 name: "PRP-18: Partner offers and coupons (the system, without partners yet)"
-status: planned (see LEDGER.md)
+status: done (see LEDGER.md)
 confidence: 8/10. Plain catalogue and claim records; no money moves. The risk is honesty: no brand appears until a real deal is signed.
 
 ## Goal

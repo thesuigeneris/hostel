@@ -18,7 +18,7 @@ function navFor(user: User | null, signals: MySignals | null): NavItem[] {
   // Owners and admins can hold a plan, and report issues, at someone else's hostel too.
   else if (user) links.push({ href: '/account', label: 'My plan' }, ...(updates > 0 ? [myHostel] : []));
   // Anyone signed in can share a home's rent and bills (PRP-15).
-  if (user) links.push({ href: '/households', label: 'Shared home' });
+  if (user) links.push({ href: '/households', label: 'Shared home' }, { href: '/offers', label: 'Offers' });
   if (user?.role === 'owner' || user?.role === 'admin') links.push({ href: '/owner', label: 'Owner dashboard' });
   if (user?.role === 'admin' || user?.role === 'staff') links.push({ href: '/admin', label: 'Admin' });
   return links;
