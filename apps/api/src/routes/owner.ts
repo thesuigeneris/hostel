@@ -16,10 +16,8 @@ import {
   VISIT_STATUSES,
   visitStatusSchema,
 } from '@hostels/shared';
-import { asc, eq } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { parseBody, parseQuery } from '../lib/validate';
 import { type AppEnv, requireAuth } from '../middleware/auth';
@@ -36,12 +34,12 @@ import {
   deletePhoto,
   deleteRoomType,
   ownerHostelDetail,
+  ownerHostels,
   reorderPhotos,
   submitHostel,
   updateHostel,
   updateRoomType,
 } from '../services/listings';
-import { toHostel } from '../services/mappers';
 import { brandKit, ownerPartnerInfo } from '../services/partners';
 import { ownerPayouts } from '../services/payouts';
 import { changePlan, getPlan } from '../services/plans';
@@ -52,14 +50,7 @@ const dateQuery = z.object({ date: z.string().refine(isValidDate).optional() });
 
 export const ownerRoutes = new Hono<AppEnv>()
   .use('/owner/*', requireAuth('owner'))
-  .get('/owner/hostels', async (c) => {
-    const rows = await getDb()
-      .select()
-      .from(schema.hostels)
-      .where(eq(schema.hostels.ownerId, c.get('user').id))
-      .orderBy(asc(schema.hostels.createdAt));
-    return c.json(rows.map(toHostel));
-  })
+  .get('/owner/hostels', async (c) => c.json(await ownerHostels(c.get('user'))))
   .post('/owner/hostels', async (c) => c.json(await createHostel(c.get('user'), await parseBody(c, hostelInputSchema)), 201))
   .get('/owner/hostels/:id', async (c) => c.json(await ownerHostelDetail(c.get('user'), c.req.param('id'))))
   .patch('/owner/hostels/:id', async (c) =>

@@ -3,6 +3,8 @@ import {
   addDays,
   canChangeSkip,
   FOOD_PLANS,
+  type foodPartnerInputSchema,
+  type foodPartnerUpdateSchema,
   isMonday,
   MEALS,
   type menuWeekInputSchema,
@@ -305,4 +307,18 @@ export async function subscribers(user: User, hostelId: string) {
 export async function listFoodPartners(activeOnly = false) {
   const q = getDb().select().from(schema.foodPartners).orderBy(asc(schema.foodPartners.name)).$dynamic();
   return activeOnly ? q.where(eq(schema.foodPartners.active, true)) : q;
+}
+
+export async function addFoodPartner(input: z.output<typeof foodPartnerInputSchema>) {
+  const [row] = await getDb()
+    .insert(schema.foodPartners)
+    .values({ ...input, logoUrl: input.logoUrl ?? null, id: newId('fdp') })
+    .returning();
+  return row!;
+}
+
+export async function updateFoodPartner(id: string, patch: z.output<typeof foodPartnerUpdateSchema>) {
+  const [row] = await getDb().update(schema.foodPartners).set(patch).where(eq(schema.foodPartners.id, id)).returning();
+  if (!row) throw notFound('Food partner');
+  return row;
 }

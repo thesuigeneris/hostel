@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
 
-// The API's import rules, checked on every run. Known exceptions are listed with a reason;
-// fixing one means deleting its line, and a new one fails the test.
+// The API's import rules, checked on every run. A known exception would be listed with its reason;
+// fixing it means deleting its line, and a new one fails the test.
 
 /** What each folder may import besides itself. Lower layers never reach up. */
 const MAY_IMPORT: Record<string, string[]> = {
@@ -16,18 +16,8 @@ const MAY_IMPORT: Record<string, string[]> = {
   '(root)': ['db', 'lib', 'middleware', 'routes', 'services'],
 };
 
-/** Import loops we know about. */
-const ALLOWED_CYCLES: Record<string, string> = {
-  'services/listings.ts <-> services/plans.ts': 'Owner tier and partner application are one context; merge them into one module',
-};
-
-/** Routes that still query the database themselves instead of calling a service. */
-const ROUTES_USING_DB: Record<string, string> = {
-  'routes/admin.ts': 'Overview counts, hostel lookup and food-partner writes; move into services',
-  'routes/auth.ts': 'PATCH /me updates the name inline',
-  'routes/owner.ts': 'GET /owner/hostels lists inline',
-  'routes/public.ts': 'liveHostel lookup by slug',
-};
+/** Import loops we know about. None today: listings and plans now share `plan-switch.ts`. */
+const ALLOWED_CYCLES: Record<string, string> = {};
 
 /** Every .ts file under a folder, keyed by its path relative to that folder. */
 function sources(root: string, dir = ''): Map<string, string> {
@@ -137,10 +127,7 @@ describe('the API source', () => {
     expect(cycles(graph)).toEqual(Object.keys(ALLOWED_CYCLES).sort());
   });
 
-  test('each folder imports only the layers below it; only the listed routes still query the database', () => {
-    const routeDb = (b: string) => /^routes\/[^/]+ -> db\//.test(b);
-    expect(layerBreaks(graph).filter((b) => !routeDb(b))).toEqual([]);
-    const routesUsingDb = [...new Set(layerBreaks(graph).filter(routeDb).map((b) => b.split(' -> ')[0]!))].sort();
-    expect(routesUsingDb).toEqual(Object.keys(ROUTES_USING_DB).sort());
+  test('each folder imports only the layers below it, so routes reach the database through services', () => {
+    expect(layerBreaks(graph)).toEqual([]);
   });
 });

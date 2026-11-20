@@ -1,6 +1,8 @@
 import type { AdminHostel, AdminListing, HostelStatus, PartnerStatus } from '@hostels/shared';
 import { and, asc, eq, ilike, inArray, isNotNull, or } from 'drizzle-orm';
 import { getDb, schema } from '../db';
+import { notFound } from '../lib/errors';
+import { hostelDetail } from './listings';
 import { toAdminHostel, toPhoto, toRoomType } from './mappers';
 import { escapeLike } from './search';
 
@@ -33,6 +35,13 @@ export async function adminHostels(f: AdminHostelFilter): Promise<AdminHostel[]>
     .limit(f.limit)
     .offset(f.offset);
   return rows.map(toAdminHostel);
+}
+
+/** One hostel with everything a reviewer looks at, in any state. */
+export async function adminHostelDetail(id: string) {
+  const [h] = await getDb().select().from(schema.hostels).where(eq(schema.hostels.id, id));
+  if (!h) throw notFound('Hostel');
+  return hostelDetail(h);
 }
 
 /** Rows grouped by hostel, keeping their order. */

@@ -9,9 +9,7 @@ import {
   updateMeSchema,
   verifyOtpSchema,
 } from '@hostels/shared';
-import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { getDb, schema } from '../db';
 import { parseBody } from '../lib/validate';
 import { type AppEnv, requireAuth } from '../middleware/auth';
 import {
@@ -24,9 +22,9 @@ import {
   redeemHandoff,
   register,
   requestOtp,
+  updateMe,
   verifyOtp,
 } from '../services/auth';
-import { toUser } from '../services/mappers';
 import { deleteMyAccount, deletionStatus, exportMyData } from '../services/privacy';
 
 export const authRoutes = new Hono<AppEnv>()
@@ -67,12 +65,4 @@ export const authRoutes = new Hono<AppEnv>()
     return c.json(await redeemHandoff(code));
   })
   .get('/me', requireAuth(), (c) => c.json(c.get('user')))
-  .patch('/me', requireAuth(), async (c) => {
-    const patch = await parseBody(c, updateMeSchema);
-    const db = getDb();
-    const [row] = Object.keys(patch).length
-      ? await db.update(schema.users).set(patch).where(eq(schema.users.id, c.get('user').id)).returning()
-      : await db.select().from(schema.users).where(eq(schema.users.id, c.get('user').id));
-    // Keep the role the session resolved (an admin no longer in ADMIN_PHONES acts as owner).
-    return c.json({ ...toUser(row!), role: c.get('user').role });
-  });
+  .patch('/me', requireAuth(), async (c) => c.json(await updateMe(c.get('user'), await parseBody(c, updateMeSchema))));
