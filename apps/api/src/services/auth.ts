@@ -1,4 +1,4 @@
-import type { AuthMethods, AuthSession, OtpSent, Role, User } from '@hostels/shared';
+import type { AuthMethods, AuthSession, OtpSent, Role, UpdateMeInput, User } from '@hostels/shared';
 import { newId, passwordProblem } from '@hostels/shared';
 import { and, asc, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
@@ -197,6 +197,17 @@ export async function getSessionUser(token: string, now = new Date()): Promise<U
     .limit(1);
   // Sessions issued before a mode change stop working too.
   return row && loginAllowed(row.user) ? withLiveRole(row.user) : null;
+}
+
+/** Saves the signed-in person's own name and email. The role stays what the session resolved. */
+export async function updateMe(user: User, patch: UpdateMeInput): Promise<User> {
+  const db = getDb();
+  const u = schema.users;
+  const [row] = Object.keys(patch).length
+    ? await db.update(u).set(patch).where(eq(u.id, user.id)).returning()
+    : await db.select().from(u).where(eq(u.id, user.id));
+  // An admin no longer in ADMIN_PHONES acts as owner; keep that.
+  return { ...toUser(row!), role: user.role };
 }
 
 export async function deleteSession(token: string) {

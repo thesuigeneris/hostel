@@ -7,7 +7,6 @@ import {
   INVOICE_STATUSES,
   moderationSchema,
   monthSchema,
-  newId,
   OWNER_PLAN_TIERS,
   ownerInvoiceVoidSchema,
   partnerChecklistSchema,
@@ -23,30 +22,28 @@ import {
   SUBSCRIPTION_STATUSES,
   verifyPartnerSchema,
 } from '@hostels/shared';
-import { eq, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
-import { notFound } from '../lib/errors';
 import { parseBody, parseQuery } from '../lib/validate';
 import { type AppEnv, requireAuth, staffAllowlist } from '../middleware/auth';
+import { adminStats } from '../services/admin-stats';
 import { audit, listAudit } from '../services/audit';
 import { adminSubscriptions, overdueInvoices } from '../services/billing';
 import { escalatedIssues } from '../services/community';
-import { listFoodPartners } from '../services/food';
+import { addFoodPartner, listFoodPartners, updateFoodPartner } from '../services/food';
 import { runJobs } from '../services/jobs';
-import { decidePartner, hostelDetail, reviewListing, setPlatformFee } from '../services/listings';
+import { decidePartner, reviewListing, setPlatformFee } from '../services/listings';
 import { listingChanges, recheckPartner } from '../services/listing-changes';
-import { adminHostels, listingQueue } from '../services/listing-review';
+import { adminHostelDetail, adminHostels, listingQueue } from '../services/listing-review';
 import { toAdminHostel } from '../services/mappers';
 import { flaggedQueue, hiddenContent, hiddenReviews, keepReview, moderateContent, reportQueue } from '../services/moderation';
-import { adminRevenue, platformRevenue } from '../services/money';
+import { platformRevenue } from '../services/money';
 import { adminMoves } from '../services/moves';
 import { generatePayouts, listPayouts, markPayoutPaid } from '../services/payouts';
 import { adminApplications, saveChecklist } from '../services/partners';
 import { adminOwnerInvoices, adminOwnerPlans, voidOwnerInvoice } from '../services/plans';
-import { countRefundsDue, listPaymentExceptions, markRefunded } from '../services/refunds';
+import { listPaymentExceptions, markRefunded } from '../services/refunds';
 import { moderateReview } from '../services/residents';
 import { staffStats, withFeeFor } from '../services/staff';
 
@@ -70,35 +67,7 @@ export const adminRoutes = new Hono<AppEnv>()
   .use('/admin/*', requireAuth('admin', 'staff'), staffAllowlist)
   .get('/admin/stats', async (c) => {
     const user = c.get('user');
-    if (user.role === 'staff') return c.json(await staffStats());
-    const db = getDb();
-    const count = async (q: Promise<{ n: number }[]>) => (await q)[0]!.n;
-    const n = sql<number>`count(*)::int`;
-    // Independent reads, so they run side by side.
-    const [queues, activeSubscriptions, flagged, reports, overdue, escalated, refundsDue, revenue, ownerOverdue, suspendedHostels] = await Promise.all([
-      staffStats(),
-      count(db.select({ n }).from(schema.subscriptions).where(eq(schema.subscriptions.status, 'active'))),
-      flaggedQueue(),
-      reportQueue(),
-      overdueInvoices(),
-      escalatedIssues(user),
-      countRefundsDue(),
-      adminRevenue(),
-      adminOwnerInvoices({ overdue: true }),
-      count(db.select({ n }).from(schema.ownerPlans).where(eq(schema.ownerPlans.suspended, true))),
-    ]);
-    return c.json({
-      ...queues,
-      activeSubscriptions,
-      flaggedReviews: flagged.length,
-      openReports: reports.length,
-      overdueBills: overdue.length,
-      escalatedIssues: escalated.length,
-      refundsDue,
-      revenue,
-      overdueOwnerBills: ownerOverdue.length,
-      suspendedHostels,
-    });
+    return c.json(user.role === 'staff' ? await staffStats() : await adminStats(user));
   })
   .get('/admin/hostels', async (c) => {
     const rows = await adminHostels(parseQuery(c, hostelFilter));
@@ -109,11 +78,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const rows = await listingQueue(parseQuery(c, hostelFilter));
     return c.json(rows.map((h) => withFeeFor(c.get('user'), h)));
   })
-  .get('/admin/hostels/:id', async (c) => {
-    const [h] = await getDb().select().from(schema.hostels).where(eq(schema.hostels.id, c.req.param('id')));
-    if (!h) throw notFound('Hostel');
-    return c.json(withFeeFor(c.get('user'), await hostelDetail(h)));
-  })
+  .get('/admin/hostels/:id', async (c) => c.json(withFeeFor(c.get('user'), await adminHostelDetail(c.req.param('id')))))
   .post('/admin/hostels/:id/approve', async (c) => {
     const row = await reviewListing(c.req.param('id'), { approve: true });
     await audit(c.get('user').id, 'listing.approve', { type: 'hostel', id: row.id }, `Approved ${row.name}`);
@@ -178,18 +143,13 @@ export const adminRoutes = new Hono<AppEnv>()
   // Food partners.
   .get('/admin/food-partners', async (c) => c.json(await listFoodPartners()))
   .post('/admin/food-partners', async (c) => {
-    const input = await parseBody(c, foodPartnerInputSchema);
-    const [row] = await getDb()
-      .insert(schema.foodPartners)
-      .values({ ...input, logoUrl: input.logoUrl ?? null, id: newId('fdp') })
-      .returning();
-    await audit(c.get('user').id, 'food_partner.add', { type: 'food_partner', id: row!.id }, `Added ${row!.name}`);
+    const row = await addFoodPartner(await parseBody(c, foodPartnerInputSchema));
+    await audit(c.get('user').id, 'food_partner.add', { type: 'food_partner', id: row.id }, `Added ${row.name}`);
     return c.json(row, 201);
   })
   .patch('/admin/food-partners/:id', async (c) => {
     const patch = await parseBody(c, foodPartnerUpdateSchema);
-    const [row] = await getDb().update(schema.foodPartners).set(patch).where(eq(schema.foodPartners.id, c.req.param('id'))).returning();
-    if (!row) throw notFound('Food partner');
+    const row = await updateFoodPartner(c.req.param('id'), patch);
     await audit(c.get('user').id, 'food_partner.update', { type: 'food_partner', id: row.id }, `Updated ${row.name}${patch.active === false ? ' (deactivated)' : patch.active ? ' (activated)' : ''}`);
     return c.json(row);
   })

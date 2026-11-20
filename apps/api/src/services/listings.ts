@@ -1,4 +1,5 @@
 import type {
+  Hostel,
   HostelDetail,
   HostelUpdateInput,
   PublicHostelDetail,
@@ -31,7 +32,7 @@ import { isBookable, ownedHostel, planFor } from './access';
 import { toHostel, toPhoto, toRoomType } from './mappers';
 import { recordMaterialEdit } from './listing-changes';
 import { closeApplication, openApplication } from './partners';
-import { switchPlan } from './plans';
+import { switchPlan } from './plan-switch';
 
 export function slugify(value: string): string {
   return value
@@ -430,15 +431,26 @@ export async function hostelDetail(hostel: typeof schema.hostels.$inferSelect): 
   };
 }
 
-export async function publicHostelBySlug(slug: string): Promise<PublicHostelDetail> {
+/** A live hostel's row by its slug; anything else is not found. */
+export async function liveHostelRow(slug: string) {
   const [h] = await getDb()
     .select()
     .from(schema.hostels)
     .where(and(eq(schema.hostels.slug, slug), eq(schema.hostels.status, 'live')));
   if (!h) throw notFound('Hostel');
+  return h;
+}
+
+export async function publicHostelBySlug(slug: string): Promise<PublicHostelDetail> {
   // The commission we negotiated and the admin's decline note are not the public's business.
-  const { platformFeePct: _fee, rejectionReason: _note, ...publicFields } = await hostelDetail(h);
+  const { platformFeePct: _fee, rejectionReason: _note, ...publicFields } = await hostelDetail(await liveHostelRow(slug));
   return publicFields;
+}
+
+/** The signed-in owner's hostels, oldest first. */
+export async function ownerHostels(user: User): Promise<Hostel[]> {
+  const rows = await getDb().select().from(schema.hostels).where(eq(schema.hostels.ownerId, user.id)).orderBy(asc(schema.hostels.createdAt));
+  return rows.map(toHostel);
 }
 
 export async function ownerHostelDetail(user: User, hostelId: string) {
