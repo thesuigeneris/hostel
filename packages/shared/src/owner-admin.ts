@@ -124,6 +124,10 @@ export const AUDIT_ACTIONS = [
   'payment.refunded',
   'jobs.run',
   'owner.admin_action',
+  'brand.add',
+  'brand.update',
+  'offer.add',
+  'offer.update',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -150,6 +154,10 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'payment.refunded': 'Payment refunded',
   'jobs.run': 'Jobs run',
   'owner.admin_action': "Acted in an owner's workspace",
+  'brand.add': 'Partner brand added',
+  'brand.update': 'Partner brand switched on or off',
+  'offer.add': 'Offer added',
+  'offer.update': 'Offer switched on or off',
 };
 
 // ---------------------------------------------------------------------------

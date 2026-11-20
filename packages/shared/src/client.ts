@@ -114,6 +114,7 @@ import type {
   HouseholdPaymentInput,
   MyHouseholds,
 } from './household';
+import type { AdminOffer, Brand, BrandInput, OfferClaim, OfferInput, OfferView } from './offers';
 import type { Meal } from './pricing';
 import type { Suggestions } from './seeker';
 import type { OwnerPlanTier } from './types';
@@ -300,6 +301,11 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       partnerInfo: (id: string) => request<OwnerPartnerInfo>(`/owner/hostels/${seg(id)}/partner`),
       brandKit: (id: string) => request<BrandKit>(`/owner/hostels/${seg(id)}/brand-kit`),
     },
+    /** Partner offers (PRP-18): brands appear only once a deal is signed. */
+    offers: {
+      mine: () => request<OfferView[]>('/offers'),
+      claim: (id: string) => request<OfferClaim>(`/offers/${seg(id)}/claim`, { method: 'POST' }),
+    },
     /** Shared homes (PRP-15): who paid, who owes whom. Records only; money moves in people's own UPI apps. */
     households: {
       mine: () => request<MyHouseholds>('/households'),
@@ -338,6 +344,12 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
         request<ListingChange[]>('/admin/listing-changes', { query: filter }),
       recheckPartner: (id: string, checklist: PartnerStandardId[], note: string) =>
         request<AdminHostel>(`/admin/hostels/${seg(id)}/partner/recheck`, { body: { checklist, note } }),
+      brands: () => request<Brand[]>('/admin/brands'),
+      addBrand: (input: BrandInput) => request<Brand>('/admin/brands', { body: input }),
+      setBrandActive: (id: string, active: boolean) => request<Brand>(`/admin/brands/${seg(id)}`, { method: 'PATCH', body: { active } }),
+      offers: () => request<AdminOffer[]>('/admin/offers'),
+      addOffer: (input: OfferInput) => request<AdminOffer>('/admin/offers', { body: input }),
+      setOfferActive: (id: string, active: boolean) => request<AdminOffer>(`/admin/offers/${seg(id)}`, { method: 'PATCH', body: { active } }),
       setFee: (id: string, platformFeePct: number) => request<Hostel>(`/admin/hostels/${id}/fee`, { method: 'PATCH', body: { platformFeePct } }),
       foodPartners: () => request<FoodPartner[]>('/admin/food-partners'),
       addFoodPartner: (input: { name: string; cuisine?: string; logoUrl?: string | null; active?: boolean }) =>

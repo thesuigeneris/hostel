@@ -23,7 +23,7 @@ Execute in this order. A PRP starts only after the ones it depends on are `done`
 | 15 | [Household ledger](15-household-ledger.md): shared rent and expenses, who owes whom, rent-only or expenses-only settling, family spending; records only, never moves money | owner request 2026-11-19/20 | 01 | done |
 | 16 | [Roommate finding](16-roommate-finding.md): opt-in profiles, safe gender rules, phone shown only after both accept, block and report | owner request; v1 spec listed it out of scope | 15 | planned |
 | 17 | [Flats and rooms](17-flats-and-rooms.md): a second kind of listing, reviewed before it goes live, expiring unless renewed; request to see it | owner request | 16 | planned |
-| 18 | [Partner offers and coupons](18-partner-offers.md): the whole system (brands, offers, codes, limits, claims, reports), filled in by an admin once each deal is signed; no invented partners, no cashback | owner request 2026-11-20 | 13 | planned |
+| 18 | [Partner offers and coupons](18-partner-offers.md): the whole system (brands, offers, codes, limits, claims, reports), filled in by an admin once each deal is signed; no invented partners, no cashback | owner request 2026-11-20 | 13 | done (see LEDGER) |
 
 ## Blocked items (owner approval or credentials)
 

@@ -1,5 +1,7 @@
 import {
   AUDIT_ACTIONS,
+  brandInputSchema,
+  brandUpdateSchema,
   contentTargetSchema,
   foodPartnerInputSchema,
   foodPartnerUpdateSchema,
@@ -7,6 +9,8 @@ import {
   INVOICE_STATUSES,
   moderationSchema,
   monthSchema,
+  offerInputSchema,
+  offerUpdateSchema,
   OWNER_PLAN_TIERS,
   ownerInvoiceVoidSchema,
   partnerChecklistSchema,
@@ -44,6 +48,7 @@ import { generatePayouts, listPayouts, markPayoutPaid } from '../services/payout
 import { adminApplications, saveChecklist } from '../services/partners';
 import { adminOwnerInvoices, adminOwnerPlans, voidOwnerInvoice } from '../services/plans';
 import { listPaymentExceptions, markRefunded } from '../services/refunds';
+import { adminOffers, createBrand, createOffer, listBrands, setBrandActive, setOfferActive } from '../services/offers';
 import { moderateReview } from '../services/residents';
 import { staffStats, withFeeFor } from '../services/staff';
 
@@ -151,6 +156,32 @@ export const adminRoutes = new Hono<AppEnv>()
     const patch = await parseBody(c, foodPartnerUpdateSchema);
     const row = await updateFoodPartner(c.req.param('id'), patch);
     await audit(c.get('user').id, 'food_partner.update', { type: 'food_partner', id: row.id }, `Updated ${row.name}${patch.active === false ? ' (deactivated)' : patch.active ? ' (activated)' : ''}`);
+    return c.json(row);
+  })
+
+  // Partner offers (PRP-18): a brand is added once its deal is signed. Admin only: commercial terms.
+  .get('/admin/brands', async (c) => c.json(await listBrands()))
+  .post('/admin/brands', async (c) => {
+    const row = await createBrand(c.get('user'), await parseBody(c, brandInputSchema));
+    await audit(c.get('user').id, 'brand.add', { type: 'brand', id: row.id }, `Added ${row.name}`);
+    return c.json(row, 201);
+  })
+  .patch('/admin/brands/:id', async (c) => {
+    const { active } = await parseBody(c, brandUpdateSchema);
+    const row = await setBrandActive(c.req.param('id'), active);
+    await audit(c.get('user').id, 'brand.update', { type: 'brand', id: row.id }, `${row.name} switched ${active ? 'on' : 'off'}`);
+    return c.json(row);
+  })
+  .get('/admin/offers', async (c) => c.json(await adminOffers()))
+  .post('/admin/offers', async (c) => {
+    const row = await createOffer(await parseBody(c, offerInputSchema));
+    await audit(c.get('user').id, 'offer.add', { type: 'offer', id: row.id }, `${row.brand.name}: ${row.title}`);
+    return c.json(row, 201);
+  })
+  .patch('/admin/offers/:id', async (c) => {
+    const { active } = await parseBody(c, offerUpdateSchema);
+    const row = await setOfferActive(c.req.param('id'), active);
+    await audit(c.get('user').id, 'offer.update', { type: 'offer', id: row.id }, `${row.brand.name}: ${row.title} switched ${active ? 'on' : 'off'}`);
     return c.json(row);
   })
 

@@ -589,3 +589,18 @@ passed alone, 5/5 with `households.spec.ts`); app suite **7/7**.
 | HH-WEB | Create, invite, join, add, see who owes whom, pay in UPI (link with payee, amount, note), record, settled; header link | `app/households/*`, `components/SiteHeader.tsx` | `e2e/households.spec.ts` with axe | verified |
 | HH-APP | The same in the app, from Profile | `apps/mobile/app/households/*`, `(tabs)/profile.tsx` | `apps/mobile/e2e/households.spec.ts` | verified on the web build |
 
+## PRP-18: partner offers (2026-11-20)
+
+Spec: `PRPs/18-partner-offers.md`. The whole system with no partner seeded; an admin fills in each brand once its deal is signed.
+Gates: typecheck 4/4; lint 424 files; shared 76/76 (4 are the uncommitted PRP-16 rules); web unit 21/21; app unit 58/58;
+API **329/329**, then `offers.test.ts` 5/5 after the privacy test was added; full web `e2e:fresh` **94/94**; app suite **8/8**.
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| OFR-ADMIN | Admins add brands (logo is their own upload) and offers (code or link, end on or after start); field staff and residents get 403 | `services/offers.ts` `createBrand`, `createOffer`, `setBrandActive`, `setOfferActive`; `routes/admin.ts` `/admin/brands`, `/admin/offers`; audit `brand.*`, `offer.*`; migration `0020` | `offers.test.ts` › only admins manage… (not run red: the existing admin guard already refuses staff and residents) | verified |
+| OFR-SEE | People see only active, in-date offers of active brands, meant for them (everyone, residents with a running plan, owners), not used up | `visibleOffers`, `audiencesFor`, `myOffers` | `offers.test.ts` › only active, in-date offers…. Red: failed with the offer routes unmounted | verified |
+| OFR-CLAIM | The code shows only after a claim; a second claim returns the same code; a total limit holds when two people claim the last coupon at once (409 "This offer has run out"); the winner keeps their code | `claimOffer` (claim insert `onConflictDoNothing`, then one conditional counter update in the same transaction) | `offers.test.ts` › nothing until…, › a total limit holds…. Red: routes unmounted; and 404 instead of 409 before the counter decided | verified |
+| OFR-PRIVACY | Export includes my claims; deleting my account removes them, and each offer keeps its claim count for the brand's report | `services/privacy.ts` | `offers.test.ts` › my export has my claims…. Red: failed with the claim delete removed | verified |
+| OFR-WEB | `/offers`: "No offers yet" until an admin adds one; "Get code" reveals it. `/admin/offers`: brand and offer forms, claims per offer; admin only (staff sent back) | `app/offers/*`, `app/admin/offers/*`, `SiteHeader`, `AdminNav` | `e2e/offers.spec.ts` with axe; `staff.spec.ts`, `workspaces.spec.ts` include `/admin/offers` | verified |
+| OFR-APP | The app's offers screen, from Profile | `apps/mobile/app/offers.tsx`, `(tabs)/profile.tsx` | `apps/mobile/e2e/offers.spec.ts` | verified on the web build |
+

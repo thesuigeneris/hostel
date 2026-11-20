@@ -5,6 +5,9 @@ export type IdPrefix =
   | 'mem'
   | 'exp'
   | 'hpay'
+  // Partner offers (PRP-18): brand, offer.
+  | 'brd'
+  | 'ofr'
   | 'hst'
   | 'pho'
   | 'att'

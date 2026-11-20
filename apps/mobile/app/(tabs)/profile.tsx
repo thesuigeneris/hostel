@@ -110,6 +110,7 @@ export default function Profile() {
       <Card>
         <P>Share rent and bills with the people you live with: who paid, and who owes whom.</P>
         <Button small variant="secondary" title="Shared home" onPress={() => router.push('/households')} />
+        <Button small variant="ghost" title="Offers from partner brands" onPress={() => router.push('/offers')} />
       </Card>
 
       <H2>Visit requests</H2>
