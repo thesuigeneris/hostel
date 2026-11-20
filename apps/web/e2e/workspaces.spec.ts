@@ -41,6 +41,7 @@ test('resident workspace: accessible and fits every width', async ({ browser }) 
     `/stay/${home}?tab=issues`,
     `/stay/${home}?tab=neighbours`,
     `/stay/${home}?tab=review`,
+    '/roommates',
     ...issues.map((i) => `/issues/${i.id}`),
   ];
   expect(await sweep(page, paths)).toEqual([]);
@@ -56,7 +57,7 @@ test('owner workspace: accessible and fits every width', async ({ browser }) => 
 
 test('admin workspace: accessible and fits every width', async ({ browser }) => {
   const page = await signIn(browser, ADMIN);
-  const paths = ['/admin', '/admin/listings', '/admin/changes', '/admin/partners', '/admin/billing', '/admin/payouts', '/admin/issues', '/admin/moderation', '/admin/food', '/admin/offers', '/admin/audit'];
+  const paths = ['/admin', '/admin/listings', '/admin/changes', '/admin/partners', '/admin/billing', '/admin/payouts', '/admin/issues', '/admin/moderation', '/admin/food', '/admin/offers', '/admin/roommates', '/admin/audit'];
   expect(await sweep(page, paths)).toEqual([]);
 });
 

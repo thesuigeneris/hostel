@@ -1,5 +1,5 @@
 name: "PRP-16: Finding a roommate, safely"
-status: planned (see LEDGER.md)
+status: done (see LEDGER.md)
 confidence: 7/10. The matching is simple and testable. The risk is safety: strangers deciding where to live together, so contact details stay hidden until both people say yes.
 
 ## Goal

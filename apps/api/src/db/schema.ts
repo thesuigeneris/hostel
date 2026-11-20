@@ -23,6 +23,11 @@ import {
   LEDGER_BUCKETS,
   MEMBER_STATUSES,
   OFFER_AUDIENCES,
+  FOOD_HABITS,
+  OCCUPATIONS,
+  PERSON_GENDERS,
+  SLEEP_HABITS,
+  SMOKING_HABITS,
   HOSTEL_STATUSES,
   INVOICE_STATUSES,
   ISSUE_CATEGORIES,
@@ -1037,5 +1042,94 @@ export const offerClaims = pgTable(
     claimedAt: timestamp('claimed_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.offerId, t.userId] }), index('offer_claims_user_idx').on(t.userId)],
+);
+
+// --- PRP-16: finding a roommate. Phones stay hidden until both people accept. ---
+
+export const personGenderEnum = pgEnum('person_gender', PERSON_GENDERS);
+export const foodHabitEnum = pgEnum('food_habit', FOOD_HABITS);
+export const smokingHabitEnum = pgEnum('smoking_habit', SMOKING_HABITS);
+export const sleepHabitEnum = pgEnum('sleep_habit', SLEEP_HABITS);
+export const occupationEnum = pgEnum('occupation', OCCUPATIONS);
+export const roommateRequestStatusEnum = pgEnum('roommate_request_status', ['pending', 'accepted', 'declined']);
+
+export const roommateProfiles = pgTable(
+  'roommate_profiles',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .unique()
+      .references(() => users.id),
+    gender: personGenderEnum('gender').notNull(),
+    sameGenderOnly: boolean('same_gender_only').notNull(),
+    areas: text('areas').array().notNull(),
+    /** Their share of the rent, in whole rupees. */
+    budget: integer('budget').notNull(),
+    /** Calendar month, YYYY-MM. */
+    moveIn: text('move_in').notNull(),
+    food: foodHabitEnum('food').notNull(),
+    smoking: smokingHabitEnum('smoking').notNull(),
+    sleep: sleepHabitEnum('sleep').notNull(),
+    occupation: occupationEnum('occupation').notNull(),
+    languages: text('languages').array().notNull(),
+    note: text('note').notNull().default(''),
+    paused: boolean('paused').notNull().default(false),
+    /** Set when an admin hides the profile after a report. */
+    hiddenAt: timestamp('hidden_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('roommate_profiles_areas_idx').using('gin', t.areas), index('roommate_profiles_move_in_idx').on(t.moveIn), check('roommate_profiles_budget_positive', sql`${t.budget} > 0`)],
+);
+
+/** One request per pair and direction, ever: a decline can't be asked again. */
+export const roommateRequests = pgTable(
+  'roommate_requests',
+  {
+    id: text('id').primaryKey(),
+    fromUser: text('from_user')
+      .notNull()
+      .references(() => users.id),
+    toUser: text('to_user')
+      .notNull()
+      .references(() => users.id),
+    note: text('note').notNull().default(''),
+    status: roommateRequestStatusEnum('status').notNull().default('pending'),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('roommate_requests_pair').on(t.fromUser, t.toUser), index('roommate_requests_from_idx').on(t.fromUser, t.createdAt), index('roommate_requests_to_idx').on(t.toUser, t.createdAt)],
+);
+
+export const roommateBlocks = pgTable(
+  'roommate_blocks',
+  {
+    blocker: text('blocker')
+      .notNull()
+      .references(() => users.id),
+    blocked: text('blocked')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.blocker, t.blocked] }), index('roommate_blocks_blocked_idx').on(t.blocked)],
+);
+
+export const roommateReports = pgTable(
+  'roommate_reports',
+  {
+    id: text('id').primaryKey(),
+    reporterId: text('reporter_id')
+      .notNull()
+      .references(() => users.id),
+    profileId: text('profile_id')
+      .notNull()
+      .references(() => roommateProfiles.id, { onDelete: 'cascade' }),
+    reason: text('reason').notNull(),
+    resolved: boolean('resolved').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('roommate_reports_open_idx').on(t.resolved, t.createdAt), index('roommate_reports_profile_idx').on(t.profileId)],
 );
 

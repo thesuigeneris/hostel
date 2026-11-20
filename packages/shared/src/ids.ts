@@ -8,6 +8,10 @@ export type IdPrefix =
   // Partner offers (PRP-18): brand, offer.
   | 'brd'
   | 'ofr'
+  // Roommates (PRP-16): profile, request, report.
+  | 'rmp'
+  | 'rmq'
+  | 'rmr'
   | 'hst'
   | 'pho'
   | 'att'

@@ -604,3 +604,22 @@ API **329/329**, then `offers.test.ts` 5/5 after the privacy test was added; ful
 | OFR-WEB | `/offers`: "No offers yet" until an admin adds one; "Get code" reveals it. `/admin/offers`: brand and offer forms, claims per offer; admin only (staff sent back) | `app/offers/*`, `app/admin/offers/*`, `SiteHeader`, `AdminNav` | `e2e/offers.spec.ts` with axe; `staff.spec.ts`, `workspaces.spec.ts` include `/admin/offers` | verified |
 | OFR-APP | The app's offers screen, from Profile | `apps/mobile/app/offers.tsx`, `(tabs)/profile.tsx` | `apps/mobile/e2e/offers.spec.ts` | verified on the web build |
 
+## PRP-16: finding a roommate (2026-11-20)
+
+Spec: `PRPs/16-roommate-finding.md`. Open questions taken at their defaults: students and working people see each other
+(occupation only scores); an unanswered request closes quietly after 14 days.
+Gates: typecheck 4/4; lint 436 files; shared **76/76**; web unit 21/21; app unit 58/58; API **337/337** on a re-run (the
+first run had one 5-second timeout in `admin-decisions.test.ts`, untouched by this work, which also passed 3/3 alone);
+full web `e2e:fresh` **96/96**; app suite **9/9**.
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| RM-RULES | Same-gender-only needs both genders stated and equal ("prefer not to say" never matches it); an area in common; budgets within 25%; move-in within two months; score food 3, smoking 3, sleep 2, occupation 1, language 1 | `packages/shared/src/roommates.ts` `canMatch`, `matchScore` | `packages/shared/test/roommates.test.ts` 4/4. Red: 2 failed with the gender rule and food score broken | verified |
+| RM-BROWSE | Only people with a profile and a proven phone browse; cards show first name and initial, never a phone or surname; hard filters hold both ways; best fit first; paused and hidden profiles disappear | `services/roommates.ts` `saveRoommateProfile`, `browseRoommates`, `candidates` (GIN index on areas); migration `0021` | `roommates.test.ts` › profiles and browsing (2). Red: 7/7 failed before the routes were mounted | verified |
+| RM-CONNECT | Phones show only after the other person accepts; asking twice, or asking back someone who asked you, is refused; a decline looks like no answer; at most 10 new requests a day; an unanswered request closes after 14 days | `requestRoommate`, `myRoommateRequests`, `answerRoommateRequest`; unique index on the pair | `roommates.test.ts` › connecting (3). Red: as above, and the ask-back check failed before it was added | verified |
+| RM-SAFETY | Block hides both people from each other and drops their requests; a report reaches admins, who can hide the profile (audited) or dismiss the report; admin only | `blockRoommate`, `reportRoommate`, `roommateReports`, `resolveRoommateReport`; `routes/admin.ts` `/admin/roommate-reports` | `roommates.test.ts` › a block hides…; `e2e/roommates.spec.ts` › a report reaches the admin; `staff.spec.ts` | verified |
+| RM-PRIVACY | Export includes my profile, requests and blocks; deleting my account removes them | `services/privacy.ts` | `roommates.test.ts` › my export has my profile… | verified |
+| RM-WEB | `/roommates` (linked from Shared home): make a profile, see who fits, ask, accept, then the number, WhatsApp and "start a shared home"; block and report; `/admin/roommates` | `app/roommates/*`, `app/admin/roommates/*`, `AdminNav` | `e2e/roommates.spec.ts` (2) with axe; `/roommates` in the resident sweep at every width | verified |
+| RM-APP | The same in the app, from Profile | `apps/mobile/app/roommates.tsx`, `components/RoommateProfileForm.tsx` | `apps/mobile/e2e/roommates.spec.ts` | verified on the web build |
+| RM-HEADER | Not in the website's header: one more link there made every page overflow at 768 px | `components/SiteHeader.tsx` unchanged | `workspaces.spec.ts` failed with the link, passed without it | verified |
+

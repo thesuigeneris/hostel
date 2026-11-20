@@ -60,6 +60,10 @@ export const LIMITED: [method: 'GET' | 'POST' | 'PUT', path: string, rule: RateL
   ['POST', '/households/:id/expenses', 'write', 'person'],
   ['POST', '/households/:id/payments', 'write', 'person'],
   ['POST', '/offers/:id/claim', 'write', 'person'],
+  ['PUT', '/roommates/me', 'write', 'person'],
+  ['POST', '/roommates/:profileId/request', 'write', 'person'],
+  ['POST', '/roommates/:profileId/report', 'write', 'person'],
+  ['POST', '/roommates/:profileId/block', 'write', 'person'],
   ['GET', '/uploads/:key', 'photo', 'ip'],
 ];
 
