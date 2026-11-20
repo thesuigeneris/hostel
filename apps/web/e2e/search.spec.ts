@@ -171,3 +171,27 @@ test('no serious or critical accessibility violations on property, area and map 
     await noSeriousAxe(page, path);
   }
 });
+
+test('area pages hydrate without errors at every width, with the filter sheet opened and closed', async ({ page }) => {
+  // Guards a hydration mismatch seen once in `next dev` (a style attribute); it never reproduced in a build.
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`${page.url()}: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && /hydrat|did ?n.t match|#41[89]|#42[35]/i.test(m.text())) errors.push(`${page.url()}: ${m.text()}`);
+  });
+  const areas = await publicGet<{ slug: string }[]>('/areas');
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/hostels-in/${areas[0]!.slug}`, { waitUntil: 'networkidle' });
+    if (width < 1024) {
+      await page.getByRole('button', { name: /^Filters/ }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+  }
+  // Back and forward render the page again from the client side.
+  await page.goBack({ waitUntil: 'networkidle' });
+  await page.goForward({ waitUntil: 'networkidle' });
+  expect(errors).toEqual([]);
+});
