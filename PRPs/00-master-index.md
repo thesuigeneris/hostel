@@ -13,12 +13,17 @@ Execute in this order. A PRP starts only after the ones it depends on are `done`
 | 05 | Workflow completeness: booking, stay, complaint and review flows checked line by line against the spec, gaps filled | spec §3–6, addendum §2–6 | 02, 03, 04 | planned |
 | 06 | Uploads: relative keys, private attachments behind auth, metadata stripping, fallback images, local demo photos | M8, M9, M10, photo loading | 02 | planned |
 | 07 | Responsive and accessible web: automated accessibility checks in Playwright, mobile-width checks per page, fixes | M11 | 05, 06 | planned |
-| 08 | Mobile runtime verification: Expo web build driven in Chromium against the API, smoke flows; native device checklist | mobile unverified items | 01, 06 | planned |
+| 08 | Mobile runtime verification: Expo web build driven in Chromium against the API, smoke flows; native device checklist | mobile unverified items | 01, 06 | done for the web build (`apps/mobile/e2e`, every persona); native device blocked |
 | 09 | Zero-cost deployment configuration: Dockerfiles, production compose with TLS proxy, env hardening, free-tier research (no deploy) | M12 | 06 | planned |
 | 10 | Backup and recovery: `pg_dump` and upload backup scripts, restore drill on a disposable DB, runbook | M13 | 09 | planned |
 | 11 | Remaining hardening and spec items: general rate limiting, nonce-based CSP, review weighting for owner-added residents (open question) | M4 (general), M14 | 01–10 | planned |
 | 12 | [Frontend design system and visual upgrade](12-frontend-design-system-and-visual-upgrade.md): tokens, primitives, homepage with lazy 3D hero, search, property, owner onboarding, workspaces (requested separately; runs alongside 02–11 because it changes no API contracts) | UI, part of M11 | 01 | done (summary: `docs/design/CHANGES.md`) |
 | 13 | [A staff role for field reps](13-staff-role.md): listings and partner visits without fees, money or moderation; deny by default | the staff part of 02's staff/org question | 01 | done (mobile unverified on a device) |
+| 14 | [Payment receipts for residents](14-payment-receipts.md): a printable receipt per paid bill, web and app; never passes test money off as real; not a tax invoice | owner request 2026-11-20 | 04 | in progress |
+| 15 | [Household ledger](15-household-ledger.md): shared rent and expenses, who owes whom, rent-only or expenses-only settling, family spending; records only, never moves money | owner request 2026-11-19/20 | 01 | in progress |
+| 16 | Roommate finding: opt-in profiles, contact only after both accept, report and block (to be written) | owner request; v1 spec listed it out of scope | 15 | planned |
+| 17 | Flats and rooms: a new kind of listing, verified, for renters and people sharing a flat (to be written) | owner request | 16 | planned |
+| 18 | [Partner offers and coupons](18-partner-offers.md): the whole system (brands, offers, codes, limits, claims, reports), filled in by an admin once each deal is signed; no invented partners, no cashback | owner request 2026-11-20 | 13 | planned |
 
 ## Blocked items (owner approval or credentials)
 

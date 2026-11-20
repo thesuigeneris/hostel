@@ -225,7 +225,14 @@ export default async function AccountPage({ searchParams }: Props) {
                           Pay
                         </Link>
                       )}
-                      {i.status === 'paid' && <span className="text-xs text-ink-muted">Paid {dateLabel(i.paidAt)}</span>}
+                      {i.status === 'paid' && (
+                        <span className="flex flex-wrap items-center gap-x-3 text-xs text-ink-muted">
+                          Paid {dateLabel(i.paidAt)}
+                          <Link href={`/account/receipts/${i.id}`} aria-label={`Receipt for ${dateLabel(i.periodStart)} – ${dateLabel(i.periodEnd)}`}>
+                            Receipt
+                          </Link>
+                        </span>
+                      )}
                     </Td>
                   </tr>
                 ))}
@@ -269,7 +276,7 @@ export default async function AccountPage({ searchParams }: Props) {
             <h2 className="font-semibold">Profile</h2>
             <form action={updateProfileAction} className="mt-3 space-y-3">
               <Field label="Name"><Input name="name" defaultValue={user.name} required maxLength={80} /></Field>
-              <Field label="Email" hint="For bill receipts. Optional."><Input type="email" name="email" defaultValue={user.email ?? ''} /></Field>
+              <Field label="Email" hint="Optional."><Input type="email" name="email" defaultValue={user.email ?? ''} /></Field>
               <SubmitButton variant="secondary" className="w-full">Save</SubmitButton>
             </form>
           </Card>

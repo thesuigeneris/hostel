@@ -50,7 +50,7 @@ export function SiteHeader({ user, signals = null }: { user: User | null; signal
     </Link>
   );
   return (
-    <header className="sticky top-0 z-header border-b border-line bg-bg/90 backdrop-blur supports-[backdrop-filter]:bg-bg/80">
+    <header className="sticky top-0 z-header border-b print:hidden border-line bg-bg/90 backdrop-blur supports-[backdrop-filter]:bg-bg/80">
       <div className="mx-auto flex h-16 max-w-content items-center gap-4 px-4">
         <Logo />
         <nav aria-label="Main" className="ml-4 hidden flex-1 md:block">
@@ -76,7 +76,7 @@ export function SiteHeader({ user, signals = null }: { user: User | null; signal
 
 export function SiteFooter() {
   return (
-    <footer className="mt-20 border-t border-line bg-surface">
+    <footer className="mt-20 border-t border-line bg-surface print:hidden">
       <div className="mx-auto grid max-w-content gap-8 px-4 py-12 text-sm text-ink-soft sm:grid-cols-2 lg:grid-cols-4">
         <div>
           <Logo />

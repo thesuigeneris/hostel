@@ -560,3 +560,16 @@ any uncaught page error. A native Android or iOS device is still unverified (no 
 | APP-HEADINGS | Screen readers announce `H1`/`H2` as headings (they were plain text) | `components/ui.tsx` `accessibilityRole="header"` | every spec finds headings by role | verified on the web build; TalkBack/VoiceOver unverified |
 | APP-UNIT-SCOPE | The app's unit run doesn't pick up the Playwright specs | `apps/mobile/bunfig.toml`, `test` script `bun test ./test` | `bun test` 58/58, 0 fail | verified |
 
+## PRP-14: payment receipts (2026-11-20)
+
+Spec: `PRPs/14-payment-receipts.md`. API **319/319**; shared 72/72; web `receipts`, `account-data`, `workspaces`, `csp`
+**10/10** (`e2e:fresh`, no casing warnings); app suite **6/6**.
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| RCPT-API | The payer gets a receipt for a paid bill: lines (rent, food, meal credit as a minus) add up to the total; anyone else, an unpaid bill or an unknown id gets 404 | `services/receipts.ts` `myReceipt`; `GET /me/invoices/:id/receipt` | `receipts.test.ts` 3/3. Red: `Expected 200, Received 404` | verified |
+| RCPT-REAL | Live Razorpay is `real: true`; simulated and test payments say no money changed hands | `myReceipt` `real`; notices on both screens | `receipts.test.ts` › 2; web and app specs check the notice | verified |
+| RCPT-WEB | `/account/receipts/[id]`: printable (header, footer and dev banner hidden in print), "not a tax invoice", linked from each paid bill; another person's address is a 404 | `app/account/receipts/[id]/page.tsx`, `components/PrintButton.tsx`, `app/account/page.tsx` | `e2e/receipts.spec.ts` with axe | verified |
+| RCPT-APP | The app's receipt screen, linked from each paid bill on My Stay | `apps/mobile/app/receipt/[id].tsx`, `app/(tabs)/stay.tsx` | `apps/mobile/e2e/resident.spec.ts` › 1 | verified on the web build |
+| RCPT-NO-PROMISE | The profile no longer promises email receipts that are never sent | web `account/page.tsx`, app `profile.tsx` | read-through | verified |
+

@@ -74,6 +74,7 @@ import type {
   Review,
   SharingType,
   RoomType,
+  Receipt,
   SearchResult,
   StaffStats,
   Subscriber,
@@ -177,6 +178,8 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       subscription: () => request<MySubscription | null>('/me/subscription'),
       cancelSubscription: () => request<Subscription>('/me/subscription/cancel', { method: 'POST' }),
       invoices: () => request<Invoice[]>('/me/invoices'),
+      /** The receipt for one of my paid bills; 404 for any other bill. */
+      receipt: (invoiceId: string) => request<Receipt>(`/me/invoices/${seg(invoiceId)}/receipt`),
       menu: (days = 7) => request<MyMenu>('/me/menu', { query: { days } }),
       skip: (input: SkipInput) => request('/me/skips', { body: input }),
       unskip: (date: string, meal: Meal) => request<{ ok: true }>(`/me/skips/${date}/${meal}`, { method: 'DELETE' }),
