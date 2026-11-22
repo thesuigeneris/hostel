@@ -1,4 +1,4 @@
-import { ApiError, type CommunityPost, dateLabel, EDITED_AFTER_REPLY, type IssueView, type MyResidency, reviewEdits, SHARING_LABEL } from '@hostels/shared';
+import { ApiError, type CommunityPost, dateLabel, depositSummary, EDITED_AFTER_REPLY, type IssueView, type MyResidency, reviewEdits, SHARING_LABEL } from '@hostels/shared';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -135,6 +135,13 @@ export default function HostelLife() {
           <Text style={{ color: theme.colors.brand, fontSize: 13, textDecorationLine: 'underline' }}>Public page</Text>
         </Pressable>
       </Row>
+      {stay.deposit ? (
+        <Card>
+          <H2>Your deposit</H2>
+          <P>{depositSummary(stay.deposit).received}</P>
+          <P muted>{depositSummary(stay.deposit).outcome}</P>
+        </Card>
+      ) : null}
       <Segmented value={current} onChange={setTab} options={tabsFor(active).map((t) => ({ value: t, label: TAB_LABEL[t] }))} />
       <ErrorText>{err}</ErrorText>
       <Notice>{msg}</Notice>

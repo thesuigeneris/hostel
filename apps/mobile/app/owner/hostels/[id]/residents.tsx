@@ -1,6 +1,7 @@
-import { dateLabel, istDate, phoneLabel, type Residency, residencyLabel, rupees, SHARING_LABEL } from '@hostels/shared';
+import { dateLabel, type Deposit, istDate, phoneLabel, type Residency, residencyLabel, rupees, SHARING_LABEL } from '@hostels/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
+import { DepositPanel } from '@/components/owner/DepositPanel';
 import { Text } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
 import { Choice, HostelHeader, Upsell, whileLoading } from '@/components/owner/parts';
@@ -25,7 +26,9 @@ function Residents() {
   const today = istDate();
   const s = useLoad(async () => {
     const [h, residents] = await Promise.all([api.owner.hostel(id), api.owner.residents(id)]);
-    return { h, residents };
+    // Deposits come with Pro and Partner, like the register itself.
+    const deposits = hasPlan(h.plan.effective, 'pro') ? await api.owner.deposits(id) : null;
+    return { h, residents, deposits: new Map((deposits?.deposits ?? []).map((d) => [d.residencyId, d as Deposit])), held: deposits?.held ?? null };
   }, [id]);
   const a = useAction();
   const [phone, setPhone] = useState('');
@@ -36,7 +39,7 @@ function Residents() {
   const [showPast, setShowPast] = useState(false);
   const gate = whileLoading(s);
   if (gate) return gate;
-  const { h, residents } = s.data!;
+  const { h, residents, deposits, held } = s.data!;
   const canAdd = hasPlan(h.plan.effective, 'pro');
   const room = (rid: string | null) => h.roomTypes.find((r) => r.id === rid);
   const current = residents.filter((r) => r.status === 'active' || r.status === 'invited');
@@ -81,8 +84,11 @@ function Residents() {
 
       <H2>Current residents</H2>
       <P muted>For a move-out date ahead, the resident keeps access to the board and issues until that day, then the stay ends on its own.</P>
+      {held !== null && <P muted>Deposits held now: {rupees(held)}. Each resident sees the same record.</P>}
       {current.length === 0 ? <Empty title="No residents yet" /> : current.map((r) => (
-        <ResidentCard key={r.id} r={r} roomLabel={room(r.roomTypeId) ? SHARING_LABEL[room(r.roomTypeId)!.sharing] : '—'} hostelId={id} a={a} onEnded={s.reload} today={today} />
+        <ResidentCard key={r.id} r={r} roomLabel={room(r.roomTypeId) ? SHARING_LABEL[room(r.roomTypeId)!.sharing] : '—'} hostelId={id} a={a} onEnded={s.reload} today={today}>
+          {held !== null && r.source === 'owner' && r.status === 'active' && <DepositPanel hostelId={id} r={r} d={deposits.get(r.id) ?? null} a={a} onSaved={s.reload} />}
+        </ResidentCard>
       ))}
 
       {past.length > 0 && (
@@ -95,6 +101,7 @@ function Residents() {
                 <Badge label={residencyLabel(r, today)} tone="gray" />
               </Row>
               <P muted>{dateLabel(r.startDate)}{r.endDate ? ` – ${dateLabel(r.endDate)}` : ''}</P>
+              {held !== null && r.source === 'owner' && r.status === 'ended' && <DepositPanel hostelId={id} r={r} d={deposits.get(r.id) ?? null} a={a} onSaved={s.reload} />}
             </Card>
           ))}
         </>
@@ -103,7 +110,7 @@ function Residents() {
   );
 }
 
-function ResidentCard({ r, roomLabel, hostelId, a, onEnded, today }: { r: Residency; roomLabel: string; hostelId: string; a: ReturnType<typeof useAction>; onEnded: () => void; today: string }) {
+function ResidentCard({ r, roomLabel, hostelId, a, onEnded, today, children }: { r: Residency; roomLabel: string; hostelId: string; a: ReturnType<typeof useAction>; onEnded: () => void; today: string; children?: ReactNode }) {
   const [end, setEnd] = useState(r.endDate ?? today);
   const [open, setOpen] = useState(false);
   const label = residencyLabel(r, today);
@@ -139,6 +146,7 @@ function ResidentCard({ r, roomLabel, hostelId, a, onEnded, today }: { r: Reside
       ) : (
         <Button small title={leaving ? 'Change move-out date' : 'Moving out'} variant="secondary" onPress={() => setOpen(true)} />
       ))}
+      {children}
     </Card>
   );
 }

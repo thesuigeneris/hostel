@@ -1,4 +1,4 @@
-import { ApiError, EDITED_AFTER_REPLY, type IssueView, type MyResidency, POST_KINDS, reviewEdits } from '@hostels/shared';
+import { ApiError, depositSummary, EDITED_AFTER_REPLY, type IssueView, type MyResidency, POST_KINDS, reviewEdits } from '@hostels/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -227,6 +227,13 @@ export default async function StayHostelPage({ params, searchParams }: Props) {
         subtitle={<>{stay.hostel.area} · {active ? `living here since ${dateLabel(stay.startDate)}` : `lived here ${dateLabel(stay.startDate)} – ${dateLabel(stay.endDate)}`} · <Link href={`/hostels/${stay.hostel.slug}`}>public page</Link></>}
       />
       <Flash error={q.error} ok={q.ok} />
+      {stay.deposit && (
+        <Card className="mb-6">
+          <h2 className="font-semibold">Your deposit</h2>
+          <p className="mt-1 text-sm">{depositSummary(stay.deposit).received}</p>
+          <p className="text-sm text-ink-soft">{depositSummary(stay.deposit).outcome}</p>
+        </Card>
+      )}
       <nav aria-label="Hostel life" className="mb-6 flex gap-1 overflow-x-auto rounded-2xl border border-line bg-surface p-1">
         {tabs.map((t) => (
           <Link

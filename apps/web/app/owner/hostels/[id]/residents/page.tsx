@@ -6,6 +6,7 @@ import { Badge, Card, Field, Flash, Input, Select, Table, Td } from '@/component
 import { api } from '@/lib/api';
 import { dateLabel, rupees, SHARING_LABEL } from '@/lib/format';
 import { hasPlan, ownerHostel } from '@/lib/owner';
+import { Deposits } from './Deposits';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string }> };
 
@@ -13,9 +14,10 @@ export default async function ResidentsPage({ params, searchParams }: Props) {
   const { id } = await params;
   const q = await searchParams;
   const h = await ownerHostel(id);
-  const residents = await (await api()).owner.residents(id);
-  const today = istDate();
   const canAdd = hasPlan(h.plan.effective, 'pro');
+  const client = await api();
+  const [residents, deposits] = await Promise.all([client.owner.residents(id), canAdd ? client.owner.deposits(id) : Promise.resolve(null)]);
+  const today = istDate();
   const room = (rid: string | null) => h.roomTypes.find((r) => r.id === rid);
   const current = residents.filter((r) => r.status === 'active' || r.status === 'invited');
   const past = residents.filter((r) => r.status === 'ended' || r.status === 'declined');
@@ -108,6 +110,8 @@ export default async function ResidentsPage({ params, searchParams }: Props) {
           )}
         </Table>
       </section>
+
+      {deposits && <Deposits hostelId={id} residents={residents} deposits={new Map(deposits.deposits.map((d) => [d.residencyId, d]))} held={deposits.held} />}
 
       {past.length > 0 && (
         <details>

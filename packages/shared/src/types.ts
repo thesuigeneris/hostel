@@ -1,3 +1,4 @@
+import type { Deposit } from './deposits';
 import type { Diet, Meal, MealPlan } from './pricing';
 import type { PartnerCheck } from './seeker';
 import type { ISODate } from './time';
@@ -452,6 +453,8 @@ export type MyResidency = Residency & {
   hasReview: boolean;
   /** The resident's own review of this hostel, if they wrote one. */
   review: (Review & { hiddenReason: string | null }) | null;
+  /** The deposit the owner recorded for this stay, and its refund (PRP-20). */
+  deposit: Deposit | null;
 };
 
 export type IssueView = {

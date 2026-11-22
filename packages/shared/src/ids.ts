@@ -16,6 +16,8 @@ export type IdPrefix =
   | 'flt'
   | 'frq'
   | 'frp'
+  // Deposits (PRP-20).
+  | 'dep'
   | 'hst'
   | 'pho'
   | 'att'

@@ -117,6 +117,7 @@ import type {
   HouseholdPaymentInput,
   MyHouseholds,
 } from './household';
+import type { Deposit, DepositInput, DepositRefundInput, OwnerDeposits } from './deposits';
 import type { AdminFlat, AdminFlatReport, FlatCard, FlatDetail, FlatInput, FlatSearch, FlatStatus, FlatUpdate, MyFlat, MyFlats } from './flats';
 import type { AdminOffer, Brand, BrandInput, OfferClaim, OfferInput, OfferView } from './offers';
 import type { Meal } from './pricing';
@@ -298,6 +299,12 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
         request<Residency>(`/owner/hostels/${seg(id)}/residents/${seg(rid)}/end`, { body: { endDate } }),
       rent: (id: string, month?: string) => request<RentSheet>(`/owner/hostels/${seg(id)}/rent`, { query: { month } }),
       recordRent: (id: string, rid: string, input: RentRecordInput) => request(`/owner/hostels/${seg(id)}/rent/${seg(rid)}`, { method: 'PUT', body: input }),
+      /** Deposits for residents the owner added (PRP-20); a refund is final. */
+      deposits: (id: string) => request<OwnerDeposits>(`/owner/hostels/${seg(id)}/deposits`),
+      recordDeposit: (id: string, rid: string, input: DepositInput) =>
+        request<Deposit>(`/owner/hostels/${seg(id)}/residents/${seg(rid)}/deposit`, { method: 'PUT', body: input }),
+      refundDeposit: (id: string, rid: string, input: DepositRefundInput) =>
+        request<Deposit>(`/owner/hostels/${seg(id)}/residents/${seg(rid)}/deposit/refund`, { body: input }),
       issues: () => request<IssueView[]>('/owner/issues'),
       issueSummary: () => request<OwnerIssueSummary>('/owner/issues/summary'),
       reports: () => request<{ id: string; targetType: string; targetId: string; reason: string; hostelName: string; createdAt: string }[]>('/owner/reports'),

@@ -78,6 +78,9 @@ export async function exportMyData(user: User) {
     db.select().from(rr).where(or(eq(rr.fromUser, user.id), eq(rr.toUser, user.id))),
     db.select().from(s.roommateBlocks).where(eq(s.roommateBlocks.blocker, user.id)),
   ]);
+  // Deposits on my stays (PRP-20), as the owner recorded them.
+  const stayIds = residencies.map((r) => r.id);
+  const deposits = stayIds.length ? await db.select().from(s.deposits).where(inArray(s.deposits.residencyId, stayIds)) : [];
   // Flats I listed (with the address), requests I sent, and listings I reported.
   const [flats, flatRequests, flatReports] = await Promise.all([
     db.select().from(s.flats).where(eq(s.flats.listerId, user.id)),
@@ -119,6 +122,7 @@ export async function exportMyData(user: User) {
     flats: flats.map((f) => ({ ...f, photos: f.photos.map((p) => photoUrl(p)) })),
     flatRequests,
     flatReports,
+    deposits,
   };
 }
 

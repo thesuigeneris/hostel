@@ -18,6 +18,7 @@ import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { ownedHostel, requirePlan } from './access';
+import { depositsFor } from './deposits';
 
 type ResidencyRow = typeof schema.residencies.$inferSelect;
 const toResidency = (r: ResidencyRow) => ({ ...r, createdAt: r.createdAt.toISOString() });
@@ -52,6 +53,7 @@ export async function myResidencies(user: User) {
     .where(eq(schema.residencies.userId, user.id))
     .orderBy(desc(schema.residencies.startDate));
   const today = clock.today();
+  const deposits = await depositsFor(rows.map((r) => r.residency.id));
   return Promise.all(
     rows.map(async (r) => {
       const eligibility = reviewEligibility(r.residency, today);
@@ -64,6 +66,7 @@ export async function myResidencies(user: User) {
         hasReview: !!review,
         // The resident's own review, so the form can be edited in place (including when it was hidden).
         review: review ? { ...toReview(review, { name: user.name, residency: r.residency }), hiddenReason: review.hiddenReason } : null,
+        deposit: deposits.get(r.residency.id) ?? null,
       };
     }),
   );

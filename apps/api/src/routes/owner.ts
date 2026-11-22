@@ -9,6 +9,8 @@ import {
   ownerReplySchema,
   photoInputSchema,
   photoOrderSchema,
+  depositInputSchema,
+  depositRefundSchemaOn,
   rentRecordSchema,
   residentInputSchema,
   roomTypeInputSchema,
@@ -46,6 +48,7 @@ import { ownerPayouts } from '../services/payouts';
 import { changePlan, getPlan } from '../services/plans';
 import { addResident, editReviewReply, endResident, ownerReviews, recordRent, rentSheet, replyToReview, roster } from '../services/residents';
 import { ownerVisits, setVisitFollowUp, setVisitStatus, visitSummary } from '../services/visits';
+import { ownerDeposits, recordDeposit, refundDeposit } from '../services/deposits';
 
 const dateQuery = z.object({ date: z.string().refine(isValidDate).optional() });
 
@@ -147,6 +150,14 @@ export const ownerRoutes = new Hono<AppEnv>()
   })
   .put('/owner/hostels/:id/rent/:rid', async (c) =>
     c.json(await recordRent(c.get('user'), c.req.param('id'), c.req.param('rid'), await parseBody(c, rentRecordSchema))),
+  )
+  // Deposits (PRP-20): recorded for residents the owner added; a refund is final.
+  .get('/owner/hostels/:id/deposits', async (c) => c.json(await ownerDeposits(c.get('user'), c.req.param('id'))))
+  .put('/owner/hostels/:id/residents/:rid/deposit', async (c) =>
+    c.json(await recordDeposit(c.get('user'), c.req.param('id'), c.req.param('rid'), await parseBody(c, depositInputSchema))),
+  )
+  .post('/owner/hostels/:id/residents/:rid/deposit/refund', async (c) =>
+    c.json(await refundDeposit(c.get('user'), c.req.param('id'), c.req.param('rid'), await parseBody(c, depositRefundSchemaOn(() => clock.today())))),
   )
 
   // Issues, reviews and reports across the owner's hostels.
