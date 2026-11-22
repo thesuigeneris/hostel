@@ -78,6 +78,12 @@ export async function exportMyData(user: User) {
     db.select().from(rr).where(or(eq(rr.fromUser, user.id), eq(rr.toUser, user.id))),
     db.select().from(s.roommateBlocks).where(eq(s.roommateBlocks.blocker, user.id)),
   ]);
+  // Flats I listed (with the address), requests I sent, and listings I reported.
+  const [flats, flatRequests, flatReports] = await Promise.all([
+    db.select().from(s.flats).where(eq(s.flats.listerId, user.id)),
+    db.select().from(s.flatRequests).where(eq(s.flatRequests.seekerId, user.id)),
+    db.select().from(s.flatReports).where(eq(s.flatReports.reporterId, user.id)),
+  ]);
   // Rows go out as stored, minus secrets and internal payment references; photos as links that work for an hour or so.
   const photo = <T extends { photoUrl: string | null }>(r: T) => ({ ...r, photoUrl: r.photoUrl ? photoUrl(r.photoUrl) : null });
   return {
@@ -110,6 +116,9 @@ export async function exportMyData(user: User) {
     roommateProfile: roommateProfile ?? null,
     roommateRequests,
     roommateBlocks,
+    flats: flats.map((f) => ({ ...f, photos: f.photos.map((p) => photoUrl(p)) })),
+    flatRequests,
+    flatReports,
   };
 }
 
@@ -212,6 +221,22 @@ export async function deleteMyAccount(user: User, input: { confirm: string; pass
     await tx.delete(rr).where(or(eq(rr.fromUser, user.id), eq(rr.toUser, user.id)));
     await tx.delete(rb).where(or(eq(rb.blocker, user.id), eq(rb.blocked, user.id)));
     await tx.delete(s.roommateProfiles).where(eq(s.roommateProfiles.userId, user.id));
+    // Flats: my requests go; my listings come down and lose the address, pin, photos and text; their open requests are declined.
+    const fl = s.flats;
+    await tx.delete(s.flatRequests).where(eq(s.flatRequests.seekerId, user.id));
+    const myFlats = await tx.select({ id: fl.id, photos: fl.photos }).from(fl).where(eq(fl.listerId, user.id));
+    for (const f of myFlats) photos.push(...f.photos);
+    if (myFlats.length) {
+      const ids = myFlats.map((f) => f.id);
+      await tx
+        .update(s.flatRequests)
+        .set({ status: 'declined', answeredAt: clock.now() })
+        .where(and(inArray(s.flatRequests.flatId, ids), eq(s.flatRequests.status, 'pending')));
+      await tx
+        .update(fl)
+        .set({ status: 'withdrawn', liveUntil: null, address: '', lat: null, lng: null, photos: [], description: '', rules: '' })
+        .where(eq(fl.listerId, user.id));
+    }
     // Signed out everywhere; login codes and throttles for the phone go too.
     await tx.delete(s.sessions).where(eq(s.sessions.userId, user.id));
     await tx.delete(s.loginHandoffs).where(eq(s.loginHandoffs.userId, user.id));

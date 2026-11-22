@@ -219,6 +219,9 @@ export default function Explore() {
         <Chip label={extra ? `More filters · ${extra}` : 'More filters'} active={more || extra > 0} onPress={() => setMore(!more)} />
         {count > 0 && <Chip label="Clear" onPress={clear} />}
       </ScrollView>
+      <Pressable accessibilityRole="link" onPress={() => router.push('/flats')} style={{ minHeight: 44, justifyContent: 'center' }}>
+        <Text style={{ color: theme.colors.brand, fontWeight: '600' }}>Want an apartment, or a room in a shared flat? See flats and rooms</Text>
+      </Pressable>
 
       {more && (
         <Card>

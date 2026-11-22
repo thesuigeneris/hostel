@@ -4,7 +4,7 @@ import { publicApi, SITE_URL } from '@/lib/api';
 export const revalidate = 3600;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
-  const fixed = ['', '/hostels', '/for-owners'].map((p) => ({ url: `${SITE_URL}${p}`, changeFrequency: 'daily' as const, priority: p ? 0.8 : 1 }));
+  const fixed = ['', '/hostels', '/flats', '/for-owners'].map((p) => ({ url: `${SITE_URL}${p}`, changeFrequency: 'daily' as const, priority: p ? 0.8 : 1 }));
   const data = await publicApi(3600).hostels.sitemap().catch(() => null);
   if (!data) return fixed;
   return [

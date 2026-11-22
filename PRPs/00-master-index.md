@@ -22,8 +22,21 @@ Execute in this order. A PRP starts only after the ones it depends on are `done`
 | 14 | [Payment receipts for residents](14-payment-receipts.md): a printable receipt per paid bill, web and app; never passes test money off as real; not a tax invoice | owner request 2026-11-20 | 04 | done |
 | 15 | [Household ledger](15-household-ledger.md): shared rent and expenses, who owes whom, rent-only or expenses-only settling, family spending; records only, never moves money | owner request 2026-11-19/20 | 01 | done |
 | 16 | [Roommate finding](16-roommate-finding.md): opt-in profiles, safe gender rules, phone shown only after both accept, block and report | owner request; v1 spec listed it out of scope | 15 | done (see LEDGER) |
-| 17 | [Flats and rooms](17-flats-and-rooms.md): a second kind of listing, reviewed before it goes live, expiring unless renewed; request to see it | owner request | 16 | planned |
+| 17 | [Flats and rooms](17-flats-and-rooms.md): a second kind of listing, reviewed before it goes live, expiring unless renewed; request to see it | owner request | 16 | done |
 | 18 | [Partner offers and coupons](18-partner-offers.md): the whole system (brands, offers, codes, limits, claims, reports), filled in by an admin once each deal is signed; no invented partners, no cashback | owner request 2026-11-20 | 13 | done (see LEDGER) |
+
+| 19 | [Enquiry follow-ups](19-enquiry-follow-ups.md): notes, call-back dates, a due list and outcomes on visit requests | owner request 2026-11-22 ("CRM … every feature for the owners") | 17 | planned |
+| 20 | Deposits: collected per resident, refunded with deductions at move-out (records only) | same request | 19 | planned |
+| 21 | Expenses and profit: an owner's monthly costs against rent collected | same request | 20 | planned |
+| 22 | Rent reminders inside the app for residents an owner added (no paid SMS) | same request | 21 | planned |
+
+## Decisions waiting on the owner
+
+- **Charging seekers** (2026-11-22, "where is the charge to the people who are searching"): the specs keep searching
+  free, with no advance and no booking fee; money comes from owner plans and the partner fee. Default: unchanged until
+  the owner picks a model and a price.
+- **Resident ID documents** (ID proof, police verification): storing ID copies has legal limits. Default: not built.
+- **Logins for an owner's own staff** (manager, warden): needs the access rules in PRP-02. Default: after PRP-22.
 
 ## Blocked items (owner approval or credentials)
 

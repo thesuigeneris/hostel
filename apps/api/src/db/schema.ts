@@ -24,6 +24,14 @@ import {
   MEMBER_STATUSES,
   OFFER_AUDIENCES,
   FOOD_HABITS,
+  FLAT_KINDS,
+  FLAT_LAYOUTS,
+  FLAT_REQUEST_STATUSES,
+  FLAT_STATUSES,
+  FLAT_SUITS,
+  FURNISHING,
+  ROOM_FOR,
+  ROOM_TYPES,
   OCCUPATIONS,
   PERSON_GENDERS,
   SLEEP_HABITS,
@@ -1131,5 +1139,101 @@ export const roommateReports = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('roommate_reports_open_idx').on(t.resolved, t.createdAt), index('roommate_reports_profile_idx').on(t.profileId)],
+);
+
+// --- PRP-17: flats and rooms to rent. Reviewed before going live; the address is never public. ---
+
+export const flatKindEnum = pgEnum('flat_kind', FLAT_KINDS);
+export const flatLayoutEnum = pgEnum('flat_layout', FLAT_LAYOUTS);
+export const roomTypeEnum = pgEnum('flat_room_type', ROOM_TYPES);
+export const roomForEnum = pgEnum('flat_room_for', ROOM_FOR);
+export const furnishingEnum = pgEnum('furnishing', FURNISHING);
+export const flatSuitsEnum = pgEnum('flat_suits', FLAT_SUITS);
+export const flatStatusEnum = pgEnum('flat_status', FLAT_STATUSES);
+export const flatRequestStatusEnum = pgEnum('flat_request_status', FLAT_REQUEST_STATUSES);
+
+export const flats = pgTable(
+  'flats',
+  {
+    id: text('id').primaryKey(),
+    listerId: text('lister_id')
+      .notNull()
+      .references(() => users.id),
+    kind: flatKindEnum('kind').notNull(),
+    layout: flatLayoutEnum('layout'),
+    roomType: roomTypeEnum('room_type'),
+    roomFor: roomForEnum('room_for'),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    area: text('area').notNull(),
+    /** Only the lister and reviewers see it; erased when the lister deletes their account. */
+    address: text('address').notNull(),
+    lat: doublePrecision('lat'),
+    lng: doublePrecision('lng'),
+    rent: integer('rent').notNull(),
+    deposit: integer('deposit').notNull().default(0),
+    maintenance: integer('maintenance').notNull().default(0),
+    furnishing: furnishingEnum('furnishing').notNull(),
+    availableFrom: day('available_from').notNull(),
+    suits: flatSuitsEnum('suits').notNull().default('anyone'),
+    amenities: text('amenities').array().notNull(),
+    rules: text('rules').notNull().default(''),
+    /** Stored photo paths, in order. */
+    photos: text('photos').array().notNull(),
+    status: flatStatusEnum('status').notNull().default('pending'),
+    rejectReason: text('reject_reason'),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    /** Last day it shows in search; renewing moves it 30 days on. */
+    liveUntil: day('live_until'),
+    visitedAt: timestamp('visited_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('flats_search_idx').on(t.status, t.liveUntil, t.area),
+    index('flats_lister_idx').on(t.listerId),
+    check('flats_money_nonneg', sql`${t.rent} > 0 and ${t.deposit} >= 0 and ${t.maintenance} >= 0`),
+  ],
+);
+
+/** One open request per seeker and place; the lister answers. */
+export const flatRequests = pgTable(
+  'flat_requests',
+  {
+    id: text('id').primaryKey(),
+    flatId: text('flat_id')
+      .notNull()
+      .references(() => flats.id, { onDelete: 'cascade' }),
+    seekerId: text('seeker_id')
+      .notNull()
+      .references(() => users.id),
+    preferredDate: day('preferred_date').notNull(),
+    message: text('message').notNull().default(''),
+    status: flatRequestStatusEnum('status').notNull().default('pending'),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('flat_requests_one_open').on(t.flatId, t.seekerId).where(sql`${t.status} = 'pending'`),
+    index('flat_requests_flat_idx').on(t.flatId),
+    index('flat_requests_seeker_idx').on(t.seekerId),
+  ],
+);
+
+export const flatReports = pgTable(
+  'flat_reports',
+  {
+    id: text('id').primaryKey(),
+    flatId: text('flat_id')
+      .notNull()
+      .references(() => flats.id, { onDelete: 'cascade' }),
+    reporterId: text('reporter_id')
+      .notNull()
+      .references(() => users.id),
+    reason: text('reason').notNull(),
+    resolved: boolean('resolved').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('flat_reports_open_idx').on(t.resolved, t.createdAt), index('flat_reports_flat_idx').on(t.flatId)],
 );
 

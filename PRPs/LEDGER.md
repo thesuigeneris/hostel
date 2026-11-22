@@ -623,3 +623,32 @@ full web `e2e:fresh` **96/96**; app suite **9/9**.
 | RM-APP | The same in the app, from Profile | `apps/mobile/app/roommates.tsx`, `components/RoommateProfileForm.tsx` | `apps/mobile/e2e/roommates.spec.ts` | verified on the web build |
 | RM-HEADER | Not in the website's header: one more link there made every page overflow at 768 px | `components/SiteHeader.tsx` unchanged | `workspaces.spec.ts` failed with the link, passed without it | verified |
 
+## PRP-17: flats and rooms (2026-11-22)
+
+Spec: `PRPs/17-flats-and-rooms.md`. Open questions taken at their defaults: a tenant may list a room in a flat they rent,
+and the form says to do so only with the landlord's permission; rent and maintenance show separately, both visible.
+Gates: typecheck 4/4; lint 460 files; shared **80/80**; web unit 21/21; app unit 58/58; API **344/344**; app suite
+**11/11**; full web `e2e:fresh` **97/98** in each of three runs. Every flats test passed every time; the one failure
+was a different page each run, all outside flats: a workspace sweep running out of time (now `test.slow()`, and all
+three sweeps passed in the last run), then React hydration error #418 on `/stay/[id]` and on `/hostels-in/ameerpet`.
+#418 was seen before this PRP and never reproduces on demand; it is the next fix, tracked below.
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| FLT-LIST | Only a proven phone lists; a whole flat needs its layout, a room its type and who it's for; photos are the lister's own uploads; rent at least ₹500 in whole rupees | `packages/shared/src/flats.ts` `flatInputSchema`; `services/flats.ts` `createFlat` (`claimUpload`); migration `0022` | `flats.test.ts` › only a proven phone lists…; `packages/shared/test/flats.test.ts` (4). Red: 7/7 API tests failed before the routes existed | verified |
+| FLT-REVIEW | Live only after an admin or field rep approves; a rejection says why; any edit goes back to review; only the lister edits, renews or withdraws (404 for others); live 30 days from approval, then expired until renewed for 30 days from today | `services/flat-review.ts` `approveFlat`, `rejectFlat`; `services/flats.ts` `updateFlat`, `renewFlat`, `withdrawFlat`, `isPublic`; `STAFF_ROUTES`; audit `flat.*` | `flats.test.ts` › a listing goes live only after review…, › a rejected listing says why… | verified |
+| FLT-SEARCH | Search by area (any letter case), kind, rent and move-in date, newest first; the address never shows in search or on the public page; the pin is rounded to about a kilometre | `searchFlats`, `toCard`, `publicFlat` | `flats.test.ts` › filters by area…. Red: failed with the address added to search results (mutation, then restored and compared) | verified |
+| FLT-ASK | A request has a date from today to 90 days ahead; one open request per seeker and place; asking about your own listing is refused; the lister sees the seeker's name and phone; the seeker sees the lister's phone only once accepted | `requestFlatVisit`, `answerFlatRequest`, `myFlats`; partial unique index `flat_requests_one_open` | `flats.test.ts` › the lister sees the seeker's phone… | verified |
+| FLT-TRUST | A field rep marks a visit ("Visited by Hostels"); reports reach admins only; a take-down shows the report as the reason, closes its reports and declines requests still waiting | `markFlatVisited`, `flatReportQueue`, `takeDownFlat`, `dismissFlatReport`; `routes/admin.ts` `/admin/flats`, `/admin/flat-reports` | `flats.test.ts` › a report reaches admins…; `e2e/flats.spec.ts` › a visit earns the badge…; `staff.spec.ts` (reps see the queue, not reports) | verified |
+| FLT-PRIVACY | Export has my listings (with the address), the requests I sent and the reports I made; deleting my account removes my requests, takes my listings down and erases their address, pin, photos and text | `services/privacy.ts` | `flats.test.ts` › my export has my listings… | verified |
+| FLT-WEB | `/flats` (footer link and sitemap), `/flats/[id]` with ask and report, `/flats/mine`, `/flats/new`, `/flats/[id]/edit` with photos and an optional map pin; `/admin/flats` for admins and reps | `app/flats/*`, `app/admin/flats/*`, `lib/upload.ts` `uploadPhotos`, `AdminNav`, `SiteFooter` | `e2e/flats.spec.ts` (2) with axe; flats pages in the resident and admin sweeps at every width | verified (map pin picker not exercised by a test: unverified) |
+| FLT-APP | The same in the app from Profile: search, detail with ask and report, my listings, list and edit with photos; the admin console's review screen | `apps/mobile/app/flats/*`, `components/FlatForm.tsx`, `app/admin/flats.tsx` | `apps/mobile/e2e/flats.spec.ts` (2) | verified on the web build (photo picking and native devices unverified) |
+| FLT-FIND | Easy to find: a header link for signed-out visitors (signed in, the bar is full at 768 px), links under the home and hostel searches, the footer, the app's search tab; a whole flat is labelled "Apartment (whole flat)" (owner, 2026-11-22) | `SiteHeader` `navFor`, `app/page.tsx`, `app/hostels/(list)/page.tsx`, `(tabs)/index.tsx`, `FLAT_KIND_LABEL`, `flatSummary` | `design.spec.ts` (no overflow at 360–1440 px), `e2e/flats.spec.ts` (footer link, apartment label), app suite 11/11 | verified |
+
+| Open | Next | Status |
+|---|---|---|
+| HYD-418 | React hydration error #418, intermittent, late in full runs, on different pages (`/stay/[id]`, `/hostels-in/[area]`); not flats code | open: reproduce in development mode with a real Chrome profile to get React's mismatch message |
+
+The first full app run failed 2 tests (seeker, team) only because the laptop slept mid-run (one "took" 4.9 hours); the
+keep-awake script was broken (PowerShell 5.1 read `0x80000001` as a negative number). Fixed, and the re-run passed 11/11.
+
