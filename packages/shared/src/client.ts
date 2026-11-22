@@ -114,6 +114,7 @@ import type {
   HouseholdPaymentInput,
   MyHouseholds,
 } from './household';
+import type { AdminFlat, AdminFlatReport, FlatCard, FlatDetail, FlatInput, FlatSearch, FlatStatus, FlatUpdate, MyFlat, MyFlats } from './flats';
 import type { AdminOffer, Brand, BrandInput, OfferClaim, OfferInput, OfferView } from './offers';
 import type { Meal } from './pricing';
 import type { AdminRoommateReport, MyRoommateProfile, RoommateCard, RoommateProfileInput, RoommateRequestView } from './roommates';
@@ -321,6 +322,20 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       block: (profileId: string) => request<{ ok: true }>(`/roommates/${seg(profileId)}/block`, { method: 'POST' }),
       report: (profileId: string, reason: string) => request<{ id: string }>(`/roommates/${seg(profileId)}/report`, { body: { reason } }),
     },
+    /** Flats and rooms to rent (PRP-17): reviewed before going live; the address is never public. */
+    flats: {
+      search: (q: FlatSearch = {}) => request<FlatCard[]>('/flats', { query: q }),
+      get: (id: string) => request<FlatDetail>(`/flats/${seg(id)}`),
+      mine: () => request<MyFlats>('/flats/mine'),
+      create: (input: FlatInput) => request<MyFlat>('/flats', { body: input }),
+      update: (id: string, input: FlatUpdate) => request<MyFlat>(`/flats/${seg(id)}`, { method: 'PUT', body: input }),
+      renew: (id: string) => request<MyFlat>(`/flats/${seg(id)}/renew`, { method: 'POST' }),
+      withdraw: (id: string) => request<MyFlat>(`/flats/${seg(id)}/withdraw`, { method: 'POST' }),
+      ask: (id: string, input: { preferredDate: string; message?: string }) => request<{ id: string }>(`/flats/${seg(id)}/requests`, { body: input }),
+      accept: (requestId: string) => request<{ ok: true }>(`/flats/requests/${seg(requestId)}/accept`, { method: 'POST' }),
+      decline: (requestId: string) => request<{ ok: true }>(`/flats/requests/${seg(requestId)}/decline`, { method: 'POST' }),
+      report: (id: string, reason: string) => request<{ id: string }>(`/flats/${seg(id)}/report`, { body: { reason } }),
+    },
     /** Shared homes (PRP-15): who paid, who owes whom. Records only; money moves in people's own UPI apps. */
     households: {
       mine: () => request<MyHouseholds>('/households'),
@@ -368,6 +383,13 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       roommateReports: () => request<AdminRoommateReport[]>('/admin/roommate-reports'),
       hideRoommate: (reportId: string) => request<{ ok: true }>(`/admin/roommate-reports/${seg(reportId)}/hide`, { method: 'POST' }),
       dismissRoommateReport: (reportId: string) => request<{ ok: true }>(`/admin/roommate-reports/${seg(reportId)}/dismiss`, { method: 'POST' }),
+      flats: (status: FlatStatus = 'pending') => request<AdminFlat[]>('/admin/flats', { query: { status } }),
+      approveFlat: (id: string) => request<MyFlat>(`/admin/flats/${seg(id)}/approve`, { method: 'POST' }),
+      rejectFlat: (id: string, reason: string) => request<MyFlat>(`/admin/flats/${seg(id)}/reject`, { body: { reason } }),
+      flatVisited: (id: string) => request<MyFlat>(`/admin/flats/${seg(id)}/visited`, { method: 'POST' }),
+      flatReports: () => request<AdminFlatReport[]>('/admin/flat-reports'),
+      takeDownFlat: (reportId: string) => request<MyFlat>(`/admin/flat-reports/${seg(reportId)}/takedown`, { method: 'POST' }),
+      dismissFlatReport: (reportId: string) => request<{ ok: true }>(`/admin/flat-reports/${seg(reportId)}/dismiss`, { method: 'POST' }),
       setFee: (id: string, platformFeePct: number) => request<Hostel>(`/admin/hostels/${id}/fee`, { method: 'PATCH', body: { platformFeePct } }),
       foodPartners: () => request<FoodPartner[]>('/admin/food-partners'),
       addFoodPartner: (input: { name: string; cuisine?: string; logoUrl?: string | null; active?: boolean }) =>

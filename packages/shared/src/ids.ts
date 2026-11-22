@@ -12,6 +12,10 @@ export type IdPrefix =
   | 'rmp'
   | 'rmq'
   | 'rmr'
+  // Flats and rooms (PRP-17): listing, request to see it, report.
+  | 'flt'
+  | 'frq'
+  | 'frp'
   | 'hst'
   | 'pho'
   | 'att'

@@ -17,6 +17,7 @@ import { residentRoutes } from './routes/resident';
 import { householdRoutes } from './routes/households';
 import { offerRoutes } from './routes/offers';
 import { roommateRoutes } from './routes/roommates';
+import { flatRoutes } from './routes/flats';
 import { uploadRoutes } from './routes/uploads';
 import { publicRoutes } from './routes/public';
 import { tenantRoutes } from './routes/tenant';
@@ -47,6 +48,7 @@ export function createApp(opts: { log?: boolean } = {}) {
   app.route('/', householdRoutes);
   app.route('/', offerRoutes);
   app.route('/', roommateRoutes);
+  app.route('/', flatRoutes);
   app.route('/', paymentRoutes);
   app.route('/', webhookRoutes);
   app.route('/', uploadRoutes);

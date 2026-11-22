@@ -64,6 +64,11 @@ export const LIMITED: [method: 'GET' | 'POST' | 'PUT', path: string, rule: RateL
   ['POST', '/roommates/:profileId/request', 'write', 'person'],
   ['POST', '/roommates/:profileId/report', 'write', 'person'],
   ['POST', '/roommates/:profileId/block', 'write', 'person'],
+  ['GET', '/flats', 'search', 'person'],
+  ['POST', '/flats', 'write', 'person'],
+  ['PUT', '/flats/:id', 'write', 'person'],
+  ['POST', '/flats/:id/requests', 'write', 'person'],
+  ['POST', '/flats/:id/report', 'write', 'person'],
   ['GET', '/uploads/:key', 'photo', 'ip'],
 ];
 

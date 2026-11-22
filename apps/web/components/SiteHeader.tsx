@@ -6,6 +6,8 @@ import { buttonClass } from './ui';
 
 function navFor(user: User | null, signals: MySignals | null): NavItem[] {
   const links: NavItem[] = [{ href: '/hostels', label: 'Find a hostel' }];
+  // Only signed-out visitors: signed in, the bar has no room left at 768 px (flats are linked from search instead).
+  if (!user) links.push({ href: '/flats', label: 'Flats and rooms' });
   // Updates on issues I reported that I haven't opened yet (in-app signals, no push).
   const updates = signals?.issuesWithUpdates ?? 0;
   const myHostel: NavItem = {
@@ -90,6 +92,7 @@ export function SiteFooter() {
           <Link href="/hostels?verified=true" className="block no-underline hover:text-brand">Verified partners</Link>
           <Link href="/hostels-in/gachibowli" className="block no-underline hover:text-brand">Hostels in Gachibowli</Link>
           <Link href="/hostels-in/madhapur" className="block no-underline hover:text-brand">Hostels in Madhapur</Link>
+          <Link href="/flats" className="block no-underline hover:text-brand">Flats and rooms to rent</Link>
         </nav>
         <nav aria-label="For owners" className="space-y-2">
           <div className="font-medium text-ink">Owners</div>

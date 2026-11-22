@@ -3,6 +3,7 @@ import {
   brandInputSchema,
   brandUpdateSchema,
   contentTargetSchema,
+  FLAT_STATUSES,
   foodPartnerInputSchema,
   foodPartnerUpdateSchema,
   HOSTEL_STATUSES,
@@ -35,6 +36,7 @@ import { adminStats } from '../services/admin-stats';
 import { audit, listAudit } from '../services/audit';
 import { adminSubscriptions, overdueInvoices } from '../services/billing';
 import { escalatedIssues } from '../services/community';
+import { adminFlats, approveFlat, dismissFlatReport, flatReportQueue, markFlatVisited, rejectFlat, takeDownFlat } from '../services/flat-review';
 import { addFoodPartner, listFoodPartners, updateFoodPartner } from '../services/food';
 import { runJobs } from '../services/jobs';
 import { decidePartner, reviewListing, setPlatformFee } from '../services/listings';
@@ -196,6 +198,39 @@ export const adminRoutes = new Hono<AppEnv>()
   .post('/admin/roommate-reports/:id/dismiss', async (c) => {
     await resolveRoommateReport(c.req.param('id'), false);
     await audit(c.get('user').id, 'roommate.dismiss', { type: 'roommate_report', id: c.req.param('id') }, 'Roommate report dismissed');
+    return c.json({ ok: true });
+  })
+
+  // Flats and rooms (PRP-17): reps and admins review listings; only admins see reports and take listings down.
+  .get('/admin/flats', async (c) => {
+    const { status } = parseQuery(c, z.object({ status: z.enum(FLAT_STATUSES).default('pending') }));
+    return c.json(await adminFlats(status));
+  })
+  .post('/admin/flats/:id/approve', async (c) => {
+    const row = await approveFlat(c.req.param('id'));
+    await audit(c.get('user').id, 'flat.approve', { type: 'flat', id: row.id }, `Approved ${row.title} (${row.area})`);
+    return c.json(row);
+  })
+  .post('/admin/flats/:id/reject', async (c) => {
+    const { reason } = await parseBody(c, rejectSchema);
+    const row = await rejectFlat(c.req.param('id'), reason);
+    await audit(c.get('user').id, 'flat.reject', { type: 'flat', id: row.id }, `Rejected ${row.title}: ${reason}`);
+    return c.json(row);
+  })
+  .post('/admin/flats/:id/visited', async (c) => {
+    const row = await markFlatVisited(c.req.param('id'));
+    await audit(c.get('user').id, 'flat.visited', { type: 'flat', id: row.id }, `Visited ${row.title} (${row.area})`);
+    return c.json(row);
+  })
+  .get('/admin/flat-reports', async (c) => c.json(await flatReportQueue()))
+  .post('/admin/flat-reports/:id/takedown', async (c) => {
+    const row = await takeDownFlat(c.req.param('id'));
+    await audit(c.get('user').id, 'flat.takedown', { type: 'flat', id: row.id }, `Taken down after a report: ${row.rejectReason}`);
+    return c.json(row);
+  })
+  .post('/admin/flat-reports/:id/dismiss', async (c) => {
+    await dismissFlatReport(c.req.param('id'));
+    await audit(c.get('user').id, 'flat.dismiss', { type: 'flat_report', id: c.req.param('id') }, 'Flat report dismissed');
     return c.json({ ok: true });
   })
 

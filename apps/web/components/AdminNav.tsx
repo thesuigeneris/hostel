@@ -10,6 +10,7 @@ const NAV = [
   ['/admin/listings', 'Listings', true],
   ['/admin/changes', 'Recently changed', true],
   ['/admin/partners', 'Partners', true],
+  ['/admin/flats', 'Flats and rooms', true],
   ['/admin/billing', 'Subscriptions & bills', false],
   ['/admin/payouts', 'Payouts', false],
   ['/admin/issues', 'Escalated issues', false],

@@ -102,6 +102,9 @@ export default async function Home() {
               </label>
             </form>
             </search>
+            <p className="mt-3 text-sm text-ink-soft">
+              Want an apartment, or a room in a shared flat? <Link href="/flats">See flats and rooms to rent</Link>
+            </p>
 
             {!!areas?.length && (
               <nav aria-label="Popular areas" className="mt-5 flex flex-wrap gap-2">

@@ -130,6 +130,11 @@ export const AUDIT_ACTIONS = [
   'offer.update',
   'roommate.hide',
   'roommate.dismiss',
+  'flat.approve',
+  'flat.reject',
+  'flat.visited',
+  'flat.takedown',
+  'flat.dismiss',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -162,6 +167,11 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'offer.update': 'Offer switched on or off',
   'roommate.hide': 'Roommate profile hidden',
   'roommate.dismiss': 'Roommate report dismissed',
+  'flat.approve': 'Flat or room approved',
+  'flat.reject': 'Flat or room not approved',
+  'flat.visited': 'Flat or room visited by our team',
+  'flat.takedown': 'Flat or room taken down after a report',
+  'flat.dismiss': 'Flat or room report dismissed',
 };
 
 // ---------------------------------------------------------------------------

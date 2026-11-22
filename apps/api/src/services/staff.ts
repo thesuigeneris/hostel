@@ -20,6 +20,11 @@ export const STAFF_ROUTES: ReadonlySet<string> = new Set([
   'PUT /admin/hostels/:id/partner/checklist',
   'GET /admin/listing-changes',
   'POST /admin/hostels/:id/partner/recheck',
+  // Flats (PRP-17): reps review and visit them; reports stay with admins.
+  'GET /admin/flats',
+  'POST /admin/flats/:id/approve',
+  'POST /admin/flats/:id/reject',
+  'POST /admin/flats/:id/visited',
 ]);
 
 /** A hostel as the viewer may see it: staff never see what we charge it. */

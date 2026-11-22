@@ -1,5 +1,5 @@
 name: "PRP-17: Flats and rooms to rent"
-status: planned (see LEDGER.md)
+status: done (see LEDGER.md, PRP-17 section)
 confidence: 7/10. It reuses what hostels already have (photo uploads, the review queue, request-a-visit). The risk is listing quality, so every listing is reviewed before it goes live and expires unless renewed.
 
 ## Goal
@@ -29,13 +29,15 @@ are; this adds a second kind of place.
 - Brokers and brokerage.
 
 ## Success criteria
-- [ ] List, submit, review (admin and staff), go live, expire, renew → API test
-- [ ] Search filters and order; the exact address never appears in search or on the public page → API test
-- [ ] Request to see it; the lister's phone appears only after they accept → API test
-- [ ] Photos are the lister's own uploads → API test
-- [ ] Website and app: list a flat, it's approved, a seeker finds it and asks to see it → e2e (web and app)
+- [x] List, submit, review (admin and staff), go live, expire, renew → API test
+- [x] Search filters and order; the exact address never appears in search or on the public page → API test
+- [x] Request to see it; the lister's phone appears only after they accept → API test
+- [x] Photos are the lister's own uploads → API test
+- [x] Website and app: list a flat, it's approved, a seeker finds it and asks to see it → e2e (web and app)
 
 ## Open questions
 1. Should tenants be allowed to list a room in a flat they rent (subletting may break their own agreement)? Default:
    yes, with a note that they must have their landlord's permission.
 2. Should listings show the rent including maintenance, or separately? Default: separately, both visible.
+3. "Why can't it be apt?" (owner, 2026-11-22). Default: a whole flat is shown as "Apartment (whole flat)" and
+   summarised as "2 BHK apartment"; the section stays "Flats and rooms". The label is one line in `shared/src/flats.ts`.

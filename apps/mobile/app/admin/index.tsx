@@ -48,6 +48,7 @@ function AdminHome() {
       {isAdmin && <NavRow title="Subscriptions and bills" hint="Overdue bills, moves, owner plan bills" onPress={go('/admin/billing')} />}
       {isAdmin && <NavRow title="Payouts" hint="Generate and mark payouts paid" onPress={go('/admin/payouts')} />}
       {isAdmin && <NavRow title="Moderation" hint="Flagged reviews and reported posts" onPress={go('/admin/moderation')} />}
+      <NavRow title="Flats and rooms" hint={isAdmin ? 'Review flat and room listings, and reports' : 'Review flat and room listings, mark visits'} onPress={go('/admin/flats')} />
       <NavRow title="Recently changed listings" hint="Name, address, pin and phone edits of live listings" onPress={go('/admin/changes')} />
       {isAdmin && <NavRow title="Food partners" hint="Cloud kitchens for partner menus" onPress={go('/admin/food')} />}
 

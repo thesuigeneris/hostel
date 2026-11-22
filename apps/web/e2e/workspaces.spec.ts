@@ -29,6 +29,8 @@ async function sweep(page: Page, paths: string[]) {
 }
 
 test('resident workspace: accessible and fits every width', async ({ browser }) => {
+  // Each sweep visits many pages with a full accessibility scan; late in a full run that needs more than 2 minutes.
+  test.slow();
   const page = await signIn(browser, DEMO_TENANT);
   const stays = await apiGet<{ hostel: { id: string } }[]>(DEMO_TENANT, '/me/residencies');
   const home = stays[0]!.hostel.id;
@@ -42,12 +44,16 @@ test('resident workspace: accessible and fits every width', async ({ browser }) 
     `/stay/${home}?tab=neighbours`,
     `/stay/${home}?tab=review`,
     '/roommates',
+    '/flats',
+    '/flats/mine',
+    '/flats/new',
     ...issues.map((i) => `/issues/${i.id}`),
   ];
   expect(await sweep(page, paths)).toEqual([]);
 });
 
 test('owner workspace: accessible and fits every width', async ({ browser }) => {
+  test.slow();
   const page = await signIn(browser, DEMO_OWNER);
   const hostels = await apiGet<{ id: string }[]>(DEMO_OWNER, '/owner/hostels');
   const id = hostels[0]!.id;
@@ -56,8 +62,9 @@ test('owner workspace: accessible and fits every width', async ({ browser }) => 
 });
 
 test('admin workspace: accessible and fits every width', async ({ browser }) => {
+  test.slow();
   const page = await signIn(browser, ADMIN);
-  const paths = ['/admin', '/admin/listings', '/admin/changes', '/admin/partners', '/admin/billing', '/admin/payouts', '/admin/issues', '/admin/moderation', '/admin/food', '/admin/offers', '/admin/roommates', '/admin/audit'];
+  const paths = ['/admin', '/admin/listings', '/admin/changes', '/admin/partners', '/admin/billing', '/admin/payouts', '/admin/issues', '/admin/moderation', '/admin/food', '/admin/offers', '/admin/roommates', '/admin/flats', '/admin/audit'];
   expect(await sweep(page, paths)).toEqual([]);
 });
 
