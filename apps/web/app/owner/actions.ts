@@ -10,6 +10,8 @@ import {
   type OwnerPlanTier,
   type RentMethod,
   type SharingType,
+  VISIT_OUTCOME_LABEL,
+  type VisitOutcome,
   type VisitStatus,
 } from '@hostels/shared';
 import { num, optional, run, safePath, str } from '@/lib/actions';
@@ -179,7 +181,16 @@ export async function changePlanAction(form: FormData) {
 
 export async function setVisitAction(form: FormData) {
   const status = str(form, 'status') as VisitStatus;
-  await run(back(form, '/owner/visits'), async () => (await api()).owner.setVisit(str(form, 'visitId'), status), {
-    ok: status === 'contacted' ? 'Marked as contacted' : 'Request closed',
+  const outcome = optional(form, 'outcome') as VisitOutcome | undefined;
+  await run(back(form, '/owner/visits'), async () => (await api()).owner.setVisit(str(form, 'visitId'), status, outcome), {
+    ok: status === 'contacted' ? 'Marked as contacted' : outcome ? `Closed: ${VISIT_OUTCOME_LABEL[outcome].toLowerCase()}` : 'Request closed',
+  });
+}
+
+/** The owner's note and call-back date on an enquiry (PRP-19); an empty date clears the call-back. */
+export async function visitFollowUpAction(form: FormData) {
+  const followUpOn = optional(form, 'followUpOn') ?? null;
+  await run(back(form, '/owner/visits'), async () => (await api()).owner.setVisitFollowUp(str(form, 'visitId'), { note: str(form, 'note'), followUpOn }), {
+    ok: followUpOn ? `Saved. Call back on ${dateLabel(followUpOn)}.` : 'Note saved',
   });
 }

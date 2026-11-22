@@ -20,6 +20,10 @@ export type PartnerStatus = (typeof PARTNER_STATUSES)[number];
 
 export const VISIT_STATUSES = ['new', 'contacted', 'closed'] as const;
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
+/** How an enquiry ended, recorded by the owner when closing it (PRP-19). */
+export const VISIT_OUTCOMES = ['joined', 'not_interested', 'no_reply', 'other'] as const;
+export type VisitOutcome = (typeof VISIT_OUTCOMES)[number];
+export const VISIT_NOTE_MAX = 1000;
 
 export const SUBSCRIPTION_STATUSES = ['pending', 'active', 'cancelled', 'ended', 'expired'] as const;
 export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];
@@ -667,7 +671,18 @@ export type RentSheet = {
   totals: { due: number; collected: number; unpaid: number };
 };
 
-export type OwnerVisit = VisitRequest & { hostelName: string; visitor: { name: string; phone: string } };
+/** The owner's view of an enquiry: the seeker never sees `note`, `followUpOn` or `outcome`. */
+export type OwnerVisit = VisitRequest & {
+  hostelName: string;
+  visitor: { name: string; phone: string };
+  note: string;
+  followUpOn: ISODate | null;
+  outcome: VisitOutcome | null;
+  /** This hostel's plan includes call-backs and outcomes (Pro or Partner, not paused). */
+  followUps: boolean;
+};
+/** Last 90 days across the owner's hostels, plus open enquiries due for a call-back today or earlier. */
+export type VisitSummary = { received: number; joined: number; due: number };
 export type MyVisit = VisitRequest & { hostel: { name: string; slug: string } };
 export type Subscriber = {
   subscription: Subscription;

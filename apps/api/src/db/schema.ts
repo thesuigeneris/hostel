@@ -57,6 +57,7 @@ import {
   ROLES,
   SHARING_TYPES,
   SUBSCRIPTION_STATUSES,
+  VISIT_OUTCOMES,
   VISIT_STATUSES,
 } from '@hostels/shared';
 
@@ -66,6 +67,7 @@ export const genderTypeEnum = pgEnum('gender_type', GENDER_TYPES);
 export const hostelStatusEnum = pgEnum('hostel_status', HOSTEL_STATUSES);
 export const partnerStatusEnum = pgEnum('partner_status', PARTNER_STATUSES);
 export const visitStatusEnum = pgEnum('visit_status', VISIT_STATUSES);
+export const visitOutcomeEnum = pgEnum('visit_outcome', VISIT_OUTCOMES);
 export const mealEnum = pgEnum('meal', MEALS);
 export const mealPlanEnum = pgEnum('meal_plan', MEAL_PLANS);
 export const dietEnum = pgEnum('diet', DIETS);
@@ -233,10 +235,15 @@ export const visitRequests = pgTable(
     preferredDate: day('preferred_date').notNull(),
     message: text('message').notNull().default(''),
     status: visitStatusEnum('status').notNull().default('new'),
+    // PRP-19: the owner's own record of the enquiry. Never shown to the seeker in the app.
+    ownerNote: text('owner_note').notNull().default(''),
+    followUpOn: day('follow_up_on'),
+    outcome: visitOutcomeEnum('outcome'),
     createdAt: createdAt(),
   },
   (t) => [
     index('visit_requests_hostel_idx').on(t.hostelId),
+    index('visit_requests_due_idx').on(t.hostelId, t.followUpOn).where(sql`${t.followUpOn} is not null and ${t.status} <> 'closed'`),
     // One waiting request per person per hostel, even when the form is sent twice at once.
     uniqueIndex('visit_requests_one_open').on(t.hostelId, t.userId).where(sql`${t.status} = 'new'`),
   ],

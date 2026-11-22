@@ -1,5 +1,5 @@
 name: "PRP-19: Enquiry follow-ups for owners"
-status: planned (see LEDGER.md)
+status: done (see LEDGER.md, PRP-19 section)
 confidence: 8/10. It extends the existing visit-request inbox (`services/visits.ts`); no new money and no new kind of personal data.
 
 ## Goal

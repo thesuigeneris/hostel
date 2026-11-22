@@ -12,6 +12,8 @@ import {
   POST_KINDS,
   RENT_METHODS,
   SHARING_TYPES,
+  VISIT_NOTE_MAX,
+  VISIT_OUTCOMES,
   VISIT_STATUSES,
 } from './types';
 
@@ -180,7 +182,23 @@ export function visitRequestSchemaOn(today: () => ISODate) {
 }
 export const visitRequestSchema = visitRequestSchemaOn(() => istDate());
 export type VisitRequestInput = z.input<typeof visitRequestSchema>;
-export const visitStatusSchema = z.object({ status: z.enum(VISIT_STATUSES) });
+/** Moving an enquiry on; `outcome` is only read when closing it. */
+export const visitStatusSchema = z.object({ status: z.enum(VISIT_STATUSES), outcome: z.enum(VISIT_OUTCOMES).optional() });
+/** The owner's note and call-back date on an enquiry; the date runs from today to 90 days ahead, or none. */
+export function visitFollowUpSchemaOn(today: () => ISODate) {
+  return z.object({
+    note: z.string().trim().max(VISIT_NOTE_MAX, `Keep the note under ${VISIT_NOTE_MAX.toLocaleString('en-IN')} characters`).default(''),
+    followUpOn: z
+      .string()
+      .nullable()
+      .default(null)
+      .superRefine((date, ctx) => {
+        const problem = date === null ? null : visitDateProblem(date, today());
+        if (problem) ctx.addIssue({ code: 'custom', message: problem });
+      }),
+  });
+}
+export type VisitFollowUpInput = z.input<ReturnType<typeof visitFollowUpSchemaOn>>;
 
 export const rejectSchema = z.object({ reason: z.string().trim().min(3).max(500) });
 export const verifyPartnerSchema = z.object({ platformFeePct: z.coerce.number().min(0).max(50).default(10) });

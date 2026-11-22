@@ -14,6 +14,7 @@ import {
   roomTypeInputSchema,
   roomTypeUpdateSchema,
   VISIT_STATUSES,
+  visitFollowUpSchemaOn,
   visitStatusSchema,
 } from '@hostels/shared';
 import { Hono } from 'hono';
@@ -44,7 +45,7 @@ import { brandKit, ownerPartnerInfo } from '../services/partners';
 import { ownerPayouts } from '../services/payouts';
 import { changePlan, getPlan } from '../services/plans';
 import { addResident, editReviewReply, endResident, ownerReviews, recordRent, rentSheet, replyToReview, roster } from '../services/residents';
-import { ownerVisits, setVisitStatus } from '../services/visits';
+import { ownerVisits, setVisitFollowUp, setVisitStatus, visitSummary } from '../services/visits';
 
 const dateQuery = z.object({ date: z.string().refine(isValidDate).optional() });
 
@@ -91,12 +92,20 @@ export const ownerRoutes = new Hono<AppEnv>()
 
   // Visits.
   .get('/owner/visits', async (c) => {
-    const { status } = parseQuery(c, z.object({ status: z.enum(VISIT_STATUSES).optional() }));
-    return c.json(await ownerVisits(c.get('user'), status));
+    const filter = parseQuery(
+      c,
+      z.object({ status: z.enum(VISIT_STATUSES).optional(), due: z.enum(['true', 'false']).transform((v) => v === 'true').optional() }),
+    );
+    return c.json(await ownerVisits(c.get('user'), filter));
   })
+  // Enquiry follow-ups (PRP-19): conversion over 90 days, and the owner's note and call-back date.
+  .get('/owner/visits/summary', async (c) => c.json(await visitSummary(c.get('user'))))
+  .put('/owner/visits/:id/follow-up', async (c) =>
+    c.json(await setVisitFollowUp(c.get('user'), c.req.param('id'), await parseBody(c, visitFollowUpSchemaOn(() => clock.today())))),
+  )
   .patch('/owner/visits/:id', async (c) => {
-    const { status } = await parseBody(c, visitStatusSchema);
-    return c.json(await setVisitStatus(c.get('user'), c.req.param('id'), status));
+    const { status, outcome } = await parseBody(c, visitStatusSchema);
+    return c.json(await setVisitStatus(c.get('user'), c.req.param('id'), status, outcome));
   })
 
   // Food, headcount, subscribers, payouts (partners).

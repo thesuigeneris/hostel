@@ -23,6 +23,7 @@ import type {
   UpdateMeInput,
   VerifyOtpInput,
   VerifyPaymentInput,
+  VisitFollowUpInput,
   VisitRequestInput,
 } from './schemas';
 import type {
@@ -80,8 +81,10 @@ import type {
   Subscriber,
   Subscription,
   User,
+  VisitOutcome,
   VisitRequest,
   VisitStatus,
+  VisitSummary,
 } from './types';
 import type {
   AdminFlaggedReview,
@@ -274,8 +277,12 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       addPhoto: (id: string, photo: string) => request<HostelPhoto>(`/owner/hostels/${seg(id)}/photos`, { body: { photo } }),
       deletePhoto: (id: string, photoId: string) => request<{ ok: true }>(`/owner/hostels/${seg(id)}/photos/${seg(photoId)}`, { method: 'DELETE' }),
       reorderPhotos: (id: string, photoIds: string[]) => request<HostelPhoto[]>(`/owner/hostels/${seg(id)}/photos/order`, { method: 'PUT', body: { photoIds } }),
-      visits: (status?: VisitStatus) => request<OwnerVisit[]>('/owner/visits', { query: { status } }),
-      setVisit: (id: string, status: VisitStatus) => request<VisitRequest>(`/owner/visits/${seg(id)}`, { method: 'PATCH', body: { status } }),
+      /** `due`: open enquiries whose call-back date is today or earlier, oldest first (PRP-19). */
+      visits: (status?: VisitStatus, opts: { due?: boolean } = {}) => request<OwnerVisit[]>('/owner/visits', { query: { status, due: opts.due } }),
+      visitSummary: () => request<VisitSummary>('/owner/visits/summary'),
+      setVisit: (id: string, status: VisitStatus, outcome?: VisitOutcome) =>
+        request<VisitRequest>(`/owner/visits/${seg(id)}`, { method: 'PATCH', body: { status, outcome } }),
+      setVisitFollowUp: (id: string, input: VisitFollowUpInput) => request<OwnerVisit>(`/owner/visits/${seg(id)}/follow-up`, { method: 'PUT', body: input }),
       menu: (id: string, weekStart: string) => request<MenuWeek | null>(`/owner/hostels/${seg(id)}/menus/${seg(weekStart)}`),
       saveMenu: (id: string, weekStart: string, input: MenuWeekInput) =>
         request<MenuWeek>(`/owner/hostels/${seg(id)}/menus/${seg(weekStart)}`, { method: 'PUT', body: input }),

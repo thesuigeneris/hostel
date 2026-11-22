@@ -14,7 +14,13 @@ const STEP_TONE: Record<NextStep['tone'], string> = {
 
 export default async function OwnerHome() {
   const client = await api();
-  const [hostels, visits, issues, summary] = await Promise.all([client.owner.hostels(), client.owner.visits('new'), client.owner.issues(), issueSummary()]);
+  const [hostels, visits, issues, summary, enquiries] = await Promise.all([
+    client.owner.hostels(),
+    client.owner.visits('new'),
+    client.owner.issues(),
+    issueSummary(),
+    client.owner.visitSummary(),
+  ]);
   const [details, insights] = await Promise.all([
     Promise.all(hostels.map((h) => client.owner.hostel(h.id))),
     Promise.all(hostels.map((h) => client.owner.insights(h.id))),
@@ -40,7 +46,11 @@ export default async function OwnerHome() {
           <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <Stat label="Hostels" value={hostels.length} hint={`${hostels.filter((h) => h.status === 'live').length} live`} />
             <Stat label="Free beds" value={freeBeds} hint="Keep this current so tenants call at the right time" />
-            <Stat label="New visit requests" value={<Link href="/owner/visits">{visits.length}</Link>} />
+            <Stat
+              label="New visit requests"
+              value={<Link href="/owner/visits">{visits.length}</Link>}
+              hint={enquiries.due > 0 ? <Link href="/owner/visits?due=true">{enquiries.due} to call back today</Link> : `${enquiries.joined} of ${enquiries.received} joined in 90 days`}
+            />
             <Stat
               label="Open issues"
               value={<Link href="/owner/issues">{openIssues.length}</Link>}
