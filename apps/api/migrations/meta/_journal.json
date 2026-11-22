@@ -162,6 +162,13 @@
       "when": 1795191983139,
       "tag": "0022_overconfident_lethal_legion",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795370922391,
+      "tag": "0023_zippy_starhawk",
+      "breakpoints": true
     }
   ]
 }

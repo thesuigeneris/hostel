@@ -645,6 +645,23 @@ three sweeps passed in the last run), then React hydration error #418 on `/stay/
 | FLT-APP | The same in the app from Profile: search, detail with ask and report, my listings, list and edit with photos; the admin console's review screen | `apps/mobile/app/flats/*`, `components/FlatForm.tsx`, `app/admin/flats.tsx` | `apps/mobile/e2e/flats.spec.ts` (2) | verified on the web build (photo picking and native devices unverified) |
 | FLT-FIND | Easy to find: a header link for signed-out visitors (signed in, the bar is full at 768 px), links under the home and hostel searches, the footer, the app's search tab; a whole flat is labelled "Apartment (whole flat)" (owner, 2026-11-22) | `SiteHeader` `navFor`, `app/page.tsx`, `app/hostels/(list)/page.tsx`, `(tabs)/index.tsx`, `FLAT_KIND_LABEL`, `flatSummary` | `design.spec.ts` (no overflow at 360–1440 px), `e2e/flats.spec.ts` (footer link, apartment label), app suite 11/11 | verified |
 
+## PRP-19: enquiry follow-ups for owners (2026-11-22)
+
+Spec: `PRPs/19-enquiry-follow-ups.md`. Open question taken at its default: call-backs and outcomes need Pro or Partner;
+notes and plain closing stay on every plan.
+Gates: typecheck 4/4; lint clean; API **350/350**; app `enquiries.spec.ts`, `owner.spec.ts`, `team.spec.ts` 4/4;
+web owner specs **29/29** (`enquiries`, `owner-journeys`, `owners`, `owner-admin`, `personas`, `plans-any-role`,
+`workspaces`).
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| ENQ-NOTE | One private note per enquiry (up to 1,000 characters); the seeker never sees it in the app, but it is in their data export | `visit_requests.owner_note` (migration `0023`); `services/visits.ts` `setVisitFollowUp`; `toVisit` lists seeker fields one by one | `enquiries.test.ts` › the seeker never sees the note…. Red: failed with `toVisit` spreading the whole row (mutation, restored and compared) | verified |
+| ENQ-FOLLOW | A call-back date from today to 90 days ahead, on open enquiries only; "Call back today" lists those due, oldest first; closing or withdrawing clears it | `follow_up_on`, partial index `visit_requests_due_idx`; `ownerVisits({ due })`, `isDue`; `cancelVisit` | `enquiries.test.ts` › the owner keeps a note and a call-back date…, › dates run from today… | verified |
+| ENQ-OUTCOME | Closing records joined, not interested, no reply or other; a closed enquiry can still get its result; 90-day enquiries and joins, and call-backs due, in one query | `outcome` enum; `setVisitStatus(…, outcome)`; `visitSummary` | `enquiries.test.ts` › closing records the outcome… | verified |
+| ENQ-ACCESS | Call-backs and outcomes need Pro or Partner (402 on Free); another owner gets 404, a resident 403; `followUps` tells the screens which to show | `requirePlan`, `ownedHostel`, `planFor`; rate limit on `PUT /owner/visits/:id/follow-up` | `enquiries.test.ts` › access (2). Red: failed with the plan gate removed (mutation, restored) | verified |
+| ENQ-WEB | `/owner/visits`: notes, call-back dates, "Call back today (n)", close with a result, the 90-day line; the owner dashboard shows call-backs due; Free hostels get a link to Pro instead | `app/owner/visits/page.tsx`, `visitFollowUpAction`, `setVisitAction`, `app/owner/page.tsx` | `e2e/enquiries.spec.ts` with axe; `owner-journeys.spec.ts` S4 (closed requests still can't move); owner sweep | verified |
+| ENQ-APP | The same on the app's owner visits screen, with tap-to-pick dates | `apps/mobile/app/owner/visits.tsx` | `apps/mobile/e2e/enquiries.spec.ts` | verified on the web build |
+
 | Open | Next | Status |
 |---|---|---|
 | HYD-418 | React hydration error #418, intermittent, late in full runs, on different pages (`/stay/[id]`, `/hostels-in/[area]`); not flats code | open: reproduce in development mode with a real Chrome profile to get React's mismatch message |
