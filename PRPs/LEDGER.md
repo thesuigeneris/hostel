@@ -662,6 +662,21 @@ web owner specs **29/29** (`enquiries`, `owner-journeys`, `owners`, `owner-admin
 | ENQ-WEB | `/owner/visits`: notes, call-back dates, "Call back today (n)", close with a result, the 90-day line; the owner dashboard shows call-backs due; Free hostels get a link to Pro instead | `app/owner/visits/page.tsx`, `visitFollowUpAction`, `setVisitAction`, `app/owner/page.tsx` | `e2e/enquiries.spec.ts` with axe; `owner-journeys.spec.ts` S4 (closed requests still can't move); owner sweep | verified |
 | ENQ-APP | The same on the app's owner visits screen, with tap-to-pick dates | `apps/mobile/app/owner/visits.tsx` | `apps/mobile/e2e/enquiries.spec.ts` | verified on the web build |
 
+## PRP-20: deposits for owner-added residents (2026-11-23)
+
+Spec: `PRPs/20-deposits.md`. Open question taken at its default: Pro and Partner, as for the rent tracker.
+Gates: typecheck 4/4; lint clean; API **355/355**; full app suite **13/13**; web **36/36** (`deposits`, `owner-journeys`,
+`resident-journey`, `resident-daily`, `seeker-resident`, `personas`, `workspaces`, `account-data`).
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| DEP-RECORD | One deposit per stay the owner added: whole rupees, date and method; correctable until refunded; the total held now | `deposits` table (migration `0024`, unique per stay, amount check); `services/deposits.ts` `recordDeposit` (insert, or update only while unrefunded), `ownerDeposits` | `deposits.test.ts` › the owner records and corrects…. Red: 5/5 failed before the routes existed | verified |
+| DEP-REFUND | Refund = deposit less itemised deductions, never below zero (also a database check), dated today or earlier and not before receipt; final; two refunds at once leave one | `refundDeposit` (one conditional update on unrefunded and unchanged amount); `depositRefundSchemaOn` | `deposits.test.ts` › a refund itemises…, › two refunds at once…. Red: failed with the "refunded is final" condition removed (mutation, restored) | verified |
+| DEP-ACCESS | Pro or Partner (402 on Free); another owner 404; a resident 403; partner subscribers (no advance) have no deposit here | `ownedStay` (`ownedHostel`, `requirePlan`, `source = 'owner'`); rate limits on both writes | `deposits.test.ts` › access. Red: failed with the owner-added filter removed (mutation, restored) | verified |
+| DEP-RESIDENT | The resident sees the same record, every deduction and its reason, on their stay; it is in their export; deleting their account keeps it on the hostel side without their name | `myResidencies` `deposit` (`depositsFor`, one query); `depositSummary`; `services/privacy.ts` | `deposits.test.ts` › privacy; `e2e/deposits.spec.ts` | verified |
+| DEP-WEB | Register page: record, correct, refund with up to three deductions (confirmed, final), held total; the stay page shows "Your deposit" | `app/owner/hostels/[id]/residents/Deposits.tsx`, `recordDepositAction`, `refundDepositAction`, `app/stay/[hostelId]/page.tsx` | `e2e/deposits.spec.ts`; resident and owner sweeps | verified |
+| DEP-APP | The register screen records, corrects and refunds (one deduction); the resident's stay screen shows the deposit | `components/owner/DepositPanel.tsx`, `owner/hostels/[id]/residents.tsx`, `home/[hostelId].tsx` | `apps/mobile/e2e/deposits.spec.ts` | verified on the web build |
+
 | Open | Next | Status |
 |---|---|---|
 | HYD-418 | React hydration error #418, intermittent, late in full runs, on different pages (`/stay/[id]`, `/hostels-in/[area]`); not flats code | open: reproduce in development mode with a real Chrome profile to get React's mismatch message |

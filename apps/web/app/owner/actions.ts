@@ -187,6 +187,25 @@ export async function setVisitAction(form: FormData) {
   });
 }
 
+/** Records or corrects a resident's deposit (PRP-20). */
+export async function recordDepositAction(form: FormData) {
+  const hostelId = str(form, 'hostelId');
+  const input = { amount: num(form, 'amount'), receivedOn: str(form, 'receivedOn'), method: str(form, 'method') as RentMethod, note: str(form, 'note') };
+  await run(`/owner/hostels/${hostelId}/residents`, async () => (await api()).owner.recordDeposit(hostelId, str(form, 'residencyId'), input), { ok: 'Deposit saved' });
+}
+
+/** Records the refund with up to three deductions; rows left blank are ignored. Final once saved. */
+export async function refundDepositAction(form: FormData) {
+  const hostelId = str(form, 'hostelId');
+  const deductions = [0, 1, 2]
+    .map((i) => ({ reason: str(form, `reason${i}`), amount: num(form, `amount${i}`) }))
+    .filter((d) => d.reason || d.amount);
+  const input = { deductions, refundedOn: str(form, 'refundedOn'), method: str(form, 'method') as RentMethod };
+  await run(`/owner/hostels/${hostelId}/residents`, async () => (await api()).owner.refundDeposit(hostelId, str(form, 'residencyId'), input), {
+    ok: 'Refund recorded',
+  });
+}
+
 /** The owner's note and call-back date on an enquiry (PRP-19); an empty date clears the call-back. */
 export async function visitFollowUpAction(form: FormData) {
   const followUpOn = optional(form, 'followUpOn') ?? null;

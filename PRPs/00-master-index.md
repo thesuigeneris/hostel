@@ -26,7 +26,7 @@ Execute in this order. A PRP starts only after the ones it depends on are `done`
 | 18 | [Partner offers and coupons](18-partner-offers.md): the whole system (brands, offers, codes, limits, claims, reports), filled in by an admin once each deal is signed; no invented partners, no cashback | owner request 2026-11-20 | 13 | done (see LEDGER) |
 
 | 19 | [Enquiry follow-ups](19-enquiry-follow-ups.md): notes, call-back dates, a due list and outcomes on visit requests | owner request 2026-11-22 ("CRM … every feature for the owners") | 17 | done |
-| 20 | Deposits: collected per resident, refunded with deductions at move-out (records only) | same request | 19 | planned |
+| 20 | [Deposits](20-deposits.md): collected per resident, refunded with deductions at move-out (records only) | same request | 19 | done |
 | 21 | Expenses and profit: an owner's monthly costs against rent collected | same request | 20 | planned |
 | 22 | Rent reminders inside the app for residents an owner added (no paid SMS) | same request | 21 | planned |
 

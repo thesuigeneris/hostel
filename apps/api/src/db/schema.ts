@@ -801,6 +801,31 @@ export const rentRecords = pgTable(
   (t) => [unique('rent_records_residency_month').on(t.residencyId, t.month)],
 );
 
+/** PRP-20: the deposit for a stay an owner added, and its refund. One per stay; a refund is final. */
+export const deposits = pgTable(
+  'deposits',
+  {
+    id: text('id').primaryKey(),
+    residencyId: text('residency_id')
+      .notNull()
+      .references(() => residencies.id, { onDelete: 'cascade' }),
+    amount: integer('amount').notNull(),
+    receivedOn: day('received_on').notNull(),
+    method: rentMethodEnum('method').notNull(),
+    note: text('note').notNull().default(''),
+    deductions: jsonb('deductions').$type<{ reason: string; amount: number }[]>().notNull().default([]),
+    refundAmount: integer('refund_amount'),
+    refundedOn: day('refunded_on'),
+    refundMethod: rentMethodEnum('refund_method'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('deposits_one_per_stay').on(t.residencyId),
+    check('deposits_amounts', sql`${t.amount} > 0 and (${t.refundAmount} is null or (${t.refundAmount} >= 0 and ${t.refundAmount} <= ${t.amount}))`),
+  ],
+);
+
 /** One row per resident per liked post. */
 export const communityPostLikes = pgTable(
   'community_post_likes',
