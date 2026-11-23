@@ -19,6 +19,7 @@ export default async function OwnerHostelLayout({ children, params }: { children
     { href: '/rooms', label: 'Rooms' },
     { href: '/residents', label: 'Residents', locked: !hasPlan(eff, 'pro') },
     { href: '/rent', label: 'Rent', locked: !hasPlan(eff, 'pro') },
+    { href: '/money', label: 'Expenses & profit', locked: !hasPlan(eff, 'pro') },
     { href: '/community', label: 'Issues & community', badge: { count: waiting, label: waitingLabel(waiting) } },
     { href: '/reviews', label: 'Reviews' },
     { href: '/menu', label: 'Menu', locked: !hasPlan(tier, 'partner') },

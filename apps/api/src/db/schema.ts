@@ -57,6 +57,7 @@ import {
   ROLES,
   SHARING_TYPES,
   SUBSCRIPTION_STATUSES,
+  HOSTEL_EXPENSE_CATEGORIES,
   VISIT_OUTCOMES,
   VISIT_STATUSES,
 } from '@hostels/shared';
@@ -799,6 +800,27 @@ export const rentRecords = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique('rent_records_residency_month').on(t.residencyId, t.month)],
+);
+
+/** PRP-21: an owner's expenses per hostel, by date and category. Fixed by deleting and adding again, never edited. */
+export const hostelExpenseCategoryEnum = pgEnum('hostel_expense_category', HOSTEL_EXPENSE_CATEGORIES);
+export const hostelExpenses = pgTable(
+  'hostel_expenses',
+  {
+    id: text('id').primaryKey(),
+    hostelId: text('hostel_id')
+      .notNull()
+      .references(() => hostels.id, { onDelete: 'cascade' }),
+    spentOn: day('spent_on').notNull(),
+    category: hostelExpenseCategoryEnum('category').notNull(),
+    amount: integer('amount').notNull(),
+    note: text('note').notNull().default(''),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('hostel_expenses_hostel_day_idx').on(t.hostelId, t.spentOn), check('hostel_expenses_amount_positive', sql`${t.amount} > 0`)],
 );
 
 /** PRP-20: the deposit for a stay an owner added, and its refund. One per stay; a refund is final. */

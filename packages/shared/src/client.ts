@@ -118,6 +118,7 @@ import type {
   MyHouseholds,
 } from './household';
 import type { Deposit, DepositInput, DepositRefundInput, OwnerDeposits } from './deposits';
+import type { HostelExpense, HostelExpenseInput, MonthProfit } from './hostel-expenses';
 import type { AdminFlat, AdminFlatReport, FlatCard, FlatDetail, FlatInput, FlatSearch, FlatStatus, FlatUpdate, MyFlat, MyFlats } from './flats';
 import type { AdminOffer, Brand, BrandInput, OfferClaim, OfferInput, OfferView } from './offers';
 import type { Meal } from './pricing';
@@ -305,6 +306,11 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
         request<Deposit>(`/owner/hostels/${seg(id)}/residents/${seg(rid)}/deposit`, { method: 'PUT', body: input }),
       refundDeposit: (id: string, rid: string, input: DepositRefundInput) =>
         request<Deposit>(`/owner/hostels/${seg(id)}/residents/${seg(rid)}/deposit/refund`, { body: input }),
+      /** Expenses and a month's profit (PRP-21); the month defaults to this one. */
+      expenses: (id: string, month?: string) => request<HostelExpense[]>(`/owner/hostels/${seg(id)}/expenses`, { query: { month } }),
+      addExpense: (id: string, input: HostelExpenseInput) => request<HostelExpense>(`/owner/hostels/${seg(id)}/expenses`, { body: input }),
+      deleteExpense: (id: string, expenseId: string) => request<{ ok: true }>(`/owner/hostels/${seg(id)}/expenses/${seg(expenseId)}`, { method: 'DELETE' }),
+      profit: (id: string, month?: string) => request<MonthProfit>(`/owner/hostels/${seg(id)}/profit`, { query: { month } }),
       issues: () => request<IssueView[]>('/owner/issues'),
       issueSummary: () => request<OwnerIssueSummary>('/owner/issues/summary'),
       reports: () => request<{ id: string; targetType: string; targetId: string; reason: string; hostelName: string; createdAt: string }[]>('/owner/reports'),

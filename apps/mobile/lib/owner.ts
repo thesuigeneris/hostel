@@ -42,6 +42,7 @@ export const HOSTEL_SECTIONS: HostelSection[] = [
   { path: 'rooms', label: 'Rooms and free beds', hint: 'Rent, advance and beds per room type' },
   { path: 'residents', label: 'Residents', hint: 'Resident register with phone invites', needs: 'pro' },
   { path: 'rent', label: 'Rent tracker', hint: 'Who paid this month, who is due', needs: 'pro' },
+  { path: 'money', label: 'Expenses and profit', hint: 'What the hostel costs, and what it made this month', needs: 'pro' },
   { path: 'community', label: 'Issues and community', hint: 'Answer issues, post announcements' },
   { path: 'reviews', label: 'Reviews', hint: 'Reply to verified residents' },
   { path: 'menu', label: 'Weekly menu', hint: 'Meals subscribers see in their app', needs: 'partner', byTier: true },
