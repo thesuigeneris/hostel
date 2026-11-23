@@ -677,6 +677,20 @@ Gates: typecheck 4/4; lint clean; API **355/355**; full app suite **13/13**; web
 | DEP-WEB | Register page: record, correct, refund with up to three deductions (confirmed, final), held total; the stay page shows "Your deposit" | `app/owner/hostels/[id]/residents/Deposits.tsx`, `recordDepositAction`, `refundDepositAction`, `app/stay/[hostelId]/page.tsx` | `e2e/deposits.spec.ts`; resident and owner sweeps | verified |
 | DEP-APP | The register screen records, corrects and refunds (one deduction); the resident's stay screen shows the deposit | `components/owner/DepositPanel.tsx`, `owner/hostels/[id]/residents.tsx`, `home/[hostelId].tsx` | `apps/mobile/e2e/deposits.spec.ts` | verified on the web build |
 
+## PRP-21: expenses and monthly profit for owners (2026-11-23)
+
+Spec: `PRPs/21-expenses-and-profit.md`. Open question taken at its default: Pro and Partner, as for the rent tracker.
+Names carry a `hostel_` prefix: the household ledger (PRP-15) already owns `EXPENSE_CATEGORIES` and `expense_category`.
+Gates: typecheck 4/4; lint 475 files; API **359/359**; full app suite **14/14**; web **16/16** (`money`, `owner-journeys`, `owners`, `workspaces`).
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| EXP-LOG | Expenses by date (today or earlier), category and whole rupees, listed newest first for a month; fixed by deleting, never edited | `hostel_expenses` table (migration `0025`, amount check); `services/hostel-expenses.ts` `addExpense`, `listExpenses`, `deleteExpense` | `hostel-expenses.test.ts` › expenses. Red: 4/4 failed before the routes existed | verified |
+| EXP-PROFIT | A month's profit: rent recorded in the rent tracker plus the payout net of the fee, less expenses by category and plan bills paid with real money (test and simulated payments never count, as for platform revenue); every line named | `monthProfit` (four reads in parallel, `REAL_MONEY_MODES`) | `hostel-expenses.test.ts` › monthly profit (2). Red: failed with the real-money filter removed (mutation, restored) | verified |
+| EXP-ACCESS | Pro or Partner (402 on Free); another owner 404; a resident 403 | `paidHostel` (`ownedHostel`, `requirePlan`); rate limit on `POST /owner/hostels/:id/expenses` | `hostel-expenses.test.ts` › access | verified |
+| EXP-WEB | "Expenses & profit" tab: month picker, money in and out line by line, profit or loss, add and delete (confirmed) | `app/owner/hostels/[id]/money/page.tsx`, `addExpenseAction`, `deleteExpenseAction`, owner tab | `e2e/money.spec.ts` with axe; `/money` in the owner sweep | verified |
+| EXP-APP | The same from the hostel's owner menu in the app | `app/owner/hostels/[id]/money.tsx`, `HOSTEL_SECTIONS` | `apps/mobile/e2e/money.spec.ts` | verified on the web build |
+
 | Open | Next | Status |
 |---|---|---|
 | HYD-418 | React hydration error #418, intermittent, late in full runs, on different pages (`/stay/[id]`, `/hostels-in/[area]`); not flats code | open: reproduce in development mode with a real Chrome profile to get React's mismatch message |

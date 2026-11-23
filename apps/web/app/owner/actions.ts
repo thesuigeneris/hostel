@@ -5,6 +5,7 @@ import {
   ApiError,
   dateLabel,
   type GenderType,
+  type HostelExpenseCategory,
   type HostelInput,
   istDate,
   type OwnerPlanTier,
@@ -185,6 +186,18 @@ export async function setVisitAction(form: FormData) {
   await run(back(form, '/owner/visits'), async () => (await api()).owner.setVisit(str(form, 'visitId'), status, outcome), {
     ok: status === 'contacted' ? 'Marked as contacted' : outcome ? `Closed: ${VISIT_OUTCOME_LABEL[outcome].toLowerCase()}` : 'Request closed',
   });
+}
+
+/** Records an expense (PRP-21); back to the same month. */
+export async function addExpenseAction(form: FormData) {
+  const hostelId = str(form, 'hostelId');
+  const input = { spentOn: str(form, 'spentOn'), category: str(form, 'category') as HostelExpenseCategory, amount: num(form, 'amount'), note: str(form, 'note') };
+  await run(back(form, `/owner/hostels/${hostelId}/money`), async () => (await api()).owner.addExpense(hostelId, input), { ok: 'Expense added' });
+}
+
+export async function deleteExpenseAction(form: FormData) {
+  const hostelId = str(form, 'hostelId');
+  await run(back(form, `/owner/hostels/${hostelId}/money`), async () => (await api()).owner.deleteExpense(hostelId, str(form, 'expenseId')), { ok: 'Expense deleted' });
 }
 
 /** Records or corrects a resident's deposit (PRP-20). */

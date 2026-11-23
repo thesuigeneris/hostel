@@ -1,6 +1,7 @@
 export * from './client';
 export * from './format';
 export * from './deposits';
+export * from './hostel-expenses';
 export * from './flats';
 export * from './household';
 export * from './offers';

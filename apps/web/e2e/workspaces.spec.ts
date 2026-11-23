@@ -57,7 +57,7 @@ test('owner workspace: accessible and fits every width', async ({ browser }) => 
   const page = await signIn(browser, DEMO_OWNER);
   const hostels = await apiGet<{ id: string }[]>(DEMO_OWNER, '/owner/hostels');
   const id = hostels[0]!.id;
-  const tabs = ['/dashboard', '', '/rooms', '/residents', '/rent', '/community', '/reviews', '/menu', '/kitchen', '/brand', '/plan'].map((t) => `/owner/hostels/${id}${t}`);
+  const tabs = ['/dashboard', '', '/rooms', '/residents', '/rent', '/money', '/community', '/reviews', '/menu', '/kitchen', '/brand', '/plan'].map((t) => `/owner/hostels/${id}${t}`);
   expect(await sweep(page, ['/owner', '/owner/visits', '/owner/issues', '/owner/payouts', '/owner/hostels/new', ...tabs])).toEqual([]);
 });
 

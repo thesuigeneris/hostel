@@ -11,6 +11,7 @@ import {
   photoOrderSchema,
   depositInputSchema,
   depositRefundSchemaOn,
+  hostelExpenseInputSchemaOn,
   rentRecordSchema,
   residentInputSchema,
   roomTypeInputSchema,
@@ -49,6 +50,7 @@ import { changePlan, getPlan } from '../services/plans';
 import { addResident, editReviewReply, endResident, ownerReviews, recordRent, rentSheet, replyToReview, roster } from '../services/residents';
 import { ownerVisits, setVisitFollowUp, setVisitStatus, visitSummary } from '../services/visits';
 import { ownerDeposits, recordDeposit, refundDeposit } from '../services/deposits';
+import { addExpense, deleteExpense, listExpenses, monthProfit } from '../services/hostel-expenses';
 
 const dateQuery = z.object({ date: z.string().refine(isValidDate).optional() });
 
@@ -159,6 +161,19 @@ export const ownerRoutes = new Hono<AppEnv>()
   .post('/owner/hostels/:id/residents/:rid/deposit/refund', async (c) =>
     c.json(await refundDeposit(c.get('user'), c.req.param('id'), c.req.param('rid'), await parseBody(c, depositRefundSchemaOn(() => clock.today())))),
   )
+  // Expenses and a month's profit (PRP-21). The month defaults to this one, in IST.
+  .get('/owner/hostels/:id/expenses', async (c) => {
+    const { month } = parseQuery(c, z.object({ month: monthSchema.optional() }));
+    return c.json(await listExpenses(c.get('user'), c.req.param('id'), month ?? clock.today().slice(0, 7)));
+  })
+  .post('/owner/hostels/:id/expenses', async (c) =>
+    c.json(await addExpense(c.get('user'), c.req.param('id'), await parseBody(c, hostelExpenseInputSchemaOn(() => clock.today()))), 201),
+  )
+  .delete('/owner/hostels/:id/expenses/:eid', async (c) => c.json(await deleteExpense(c.get('user'), c.req.param('id'), c.req.param('eid'))))
+  .get('/owner/hostels/:id/profit', async (c) => {
+    const { month } = parseQuery(c, z.object({ month: monthSchema.optional() }));
+    return c.json(await monthProfit(c.get('user'), c.req.param('id'), month ?? clock.today().slice(0, 7)));
+  })
 
   // Issues, reviews and reports across the owner's hostels.
   .get('/owner/issues', async (c) => c.json(await ownerIssues(c.get('user'))))
