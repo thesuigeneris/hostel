@@ -1,5 +1,5 @@
-import { ApiError, istDate, monthOf, phoneLabel, RENT_METHODS } from '@hostels/shared';
-import { recordRentAction } from '@/app/owner/actions';
+import { ApiError, canRemindInApp, istDate, monthOf, phoneLabel, RENT_METHODS, RENT_REMINDER_MESSAGE_MAX, reminderStatusLabel } from '@hostels/shared';
+import { recordRentAction, remindAllRentAction, remindRentAction } from '@/app/owner/actions';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Upsell } from '@/components/Upsell';
 import { buttonClass, Card, Flash, Input, Select, Stat, StatusBadge, Table, Td } from '@/components/ui';
@@ -17,8 +17,9 @@ export default async function RentPage({ params, searchParams }: Props) {
   const sheet = await (await api()).owner.rent(id, month).catch((e) => (e instanceof ApiError && e.code === 'plan_required' ? null : Promise.reject(e)));
   if (!sheet) return <Upsell hostelId={id} plan="pro" feature="The rent tracker" suspended={h.plan.suspended} />;
   const today = istDate();
+  const dueNow = month <= today.slice(0, 7);
   const unpaidRows = sheet.rows.filter((r) => r.status !== 'paid');
-  const reminder = (r: (typeof sheet.rows)[number]) =>
+  const whatsappText = (r: (typeof sheet.rows)[number]) =>
     `Hi ${r.name.split(' ')[0] || 'there'}, a reminder from ${h.name}: rent for ${monthLabel(month)} is ${rupees(r.amountDue - r.amountPaid)}${r.amountPaid ? ` (after the ${rupees(r.amountPaid)} you paid)` : ''}. Please pay by UPI or cash at the office. Thank you!`;
 
   return (
@@ -43,9 +44,22 @@ export default async function RentPage({ params, searchParams }: Props) {
         <Card className="text-sm text-ink-soft">No residents for this month. Add them in the Residents tab.</Card>
       ) : (
         <>
-        {unpaidRows.length > 0 && month <= today.slice(0, 7) && (
-          <Card className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <span>{unpaidRows.length} {unpaidRows.length === 1 ? 'resident has' : 'residents have'} not paid in full. Send a friendly reminder on WhatsApp from the Remind link in each row.</span>
+        {unpaidRows.length > 0 && dueNow && (
+          <Card className="space-y-3 text-sm">
+            <p>
+              {unpaidRows.length} {unpaidRows.length === 1 ? 'resident has' : 'residents have'} not paid in full. A reminder in the app shows on their stay
+              with the amounts you recorded, and you see here when they have seen it. Residents who haven&apos;t accepted their stay yet can be reminded on
+              WhatsApp from their row.
+            </p>
+            <form action={remindAllRentAction} className="flex flex-wrap items-end gap-2">
+              <input type="hidden" name="hostelId" value={id} />
+              <input type="hidden" name="month" value={month} />
+              <label className="min-w-56 flex-1">
+                <span className="mb-1 block font-medium">Note to residents (optional)</span>
+                <Input name="message" maxLength={RENT_REMINDER_MESSAGE_MAX} placeholder="Please pay by the 5th" />
+              </label>
+              <SubmitButton variant="secondary" pendingText="Sending…">Remind all unpaid in the app</SubmitButton>
+            </form>
           </Card>
         )}
         <Table head={['Resident', 'Due', 'Paid', 'On', 'How', 'Note', 'Status', '']}>
@@ -66,19 +80,32 @@ export default async function RentPage({ params, searchParams }: Props) {
                   <Input name="note" defaultValue={r.note} maxLength={300} className="h-8" aria-label="Note" />
                 </form>
               </Td>
-              <Td><StatusBadge kind="invoice" status={r.status === 'unpaid' ? 'due' : r.status} /></Td>
               <Td>
-                <div className="flex items-center gap-2">
+                <StatusBadge kind="invoice" status={r.status === 'unpaid' ? 'due' : r.status} />
+                {r.reminder && <div className="mt-1 whitespace-nowrap text-xs text-ink-muted">{reminderStatusLabel(r.reminder)}</div>}
+              </Td>
+              <Td>
+                <div className="flex flex-wrap items-center gap-2">
                   <SubmitButton form={`rent-${r.residencyId}`} size="sm" variant="secondary">Save</SubmitButton>
-                  {r.status !== 'paid' && month <= today.slice(0, 7) && (
+                  {canRemindInApp(r, month, today) && (
+                    <form action={remindRentAction}>
+                      <input type="hidden" name="hostelId" value={id} />
+                      <input type="hidden" name="month" value={month} />
+                      <input type="hidden" name="residencyId" value={r.residencyId} />
+                      <SubmitButton size="sm" variant="ghost" pendingText="Sending…" aria-label={`Remind ${r.name || phoneLabel(r.phone)} in the app`}>
+                        Remind in app
+                      </SubmitButton>
+                    </form>
+                  )}
+                  {r.status !== 'paid' && dueNow && (
                     <a
-                      href={whatsappLink(r.phone, reminder(r))}
+                      href={whatsappLink(r.phone, whatsappText(r))}
                       target="_blank"
                       rel="noreferrer"
                       aria-label={`Remind ${r.name || r.phone} on WhatsApp (opens in a new tab)`}
                       className={buttonClass('ghost', 'sm')}
                     >
-                      Remind
+                      WhatsApp
                     </a>
                   )}
                 </div>

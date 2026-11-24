@@ -1,4 +1,4 @@
-import { ApiError, depositSummary, EDITED_AFTER_REPLY, type IssueView, type MyResidency, POST_KINDS, reviewEdits } from '@hostels/shared';
+import { ApiError, depositSummary, EDITED_AFTER_REPLY, type IssueView, type MyResidency, POST_KINDS, rentDueSummary, reviewEdits } from '@hostels/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -7,7 +7,7 @@ import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Card, cx, Empty, Field, Flash, focusRing, PageHeader, pillClass, Select, Textarea } from '@/components/ui';
 import { api, requireUser } from '@/lib/api';
 import { dateLabel, SHARING_LABEL, titleCase } from '@/lib/format';
-import { directoryAction, reviewAction } from '../actions';
+import { directoryAction, reviewAction, seenRentAction } from '../actions';
 
 export const metadata: Metadata = { title: 'My hostel', robots: { index: false } };
 
@@ -207,6 +207,33 @@ function ReviewTab({ stay, path }: { stay: MyResidency; path: string }) {
   );
 }
 
+/** Reminded months still unpaid, as the owner recorded them (PRP-22). */
+function RentDueCard({ stay, path }: { stay: MyResidency; path: string }) {
+  return (
+    <Card className="mb-6 border-food bg-food-soft">
+      <h2 className="font-semibold">Rent due</h2>
+      {stay.rentDue.map((d) => {
+        const s = rentDueSummary(d);
+        return (
+          <div key={d.month} className="mt-3">
+            <p className="font-medium">{s.title}</p>
+            <p className="text-sm text-ink-soft">{s.amounts} {s.reminded}</p>
+            {d.message && <p className="mt-1 text-sm">Note from the hostel: {d.message}</p>}
+          </div>
+        );
+      })}
+      <p className="mt-3 text-xs text-ink-soft">Hostels does not collect this rent. Pay the hostel as you usually do; if you have already paid, ask them to record it.</p>
+      {stay.rentDue.some((d) => !d.seen) && (
+        <form action={seenRentAction} className="mt-3">
+          <input type="hidden" name="id" value={stay.id} />
+          <input type="hidden" name="_back" value={path} />
+          <SubmitButton size="sm" pendingText="Saving…">Got it</SubmitButton>
+        </form>
+      )}
+    </Card>
+  );
+}
+
 export default async function StayHostelPage({ params, searchParams }: Props) {
   const { hostelId } = await params;
   const q = await searchParams;
@@ -227,6 +254,7 @@ export default async function StayHostelPage({ params, searchParams }: Props) {
         subtitle={<>{stay.hostel.area} · {active ? `living here since ${dateLabel(stay.startDate)}` : `lived here ${dateLabel(stay.startDate)} – ${dateLabel(stay.endDate)}`} · <Link href={`/hostels/${stay.hostel.slug}`}>public page</Link></>}
       />
       <Flash error={q.error} ok={q.ok} />
+      {stay.rentDue.length > 0 && <RentDueCard stay={stay} path={path} />}
       {stay.deposit && (
         <Card className="mb-6">
           <h2 className="font-semibold">Your deposit</h2>

@@ -9,6 +9,7 @@ export * from './ids';
 export * from './passwords';
 export * from './owner-admin';
 export * from './pricing';
+export * from './rent-reminders';
 export * from './resident';
 export * from './roommates';
 export * from './schemas';

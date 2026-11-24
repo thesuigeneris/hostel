@@ -183,6 +183,13 @@
       "when": 1795408217109,
       "tag": "0025_gifted_iron_man",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795460200829,
+      "tag": "0026_silky_hulk",
+      "breakpoints": true
     }
   ]
 }

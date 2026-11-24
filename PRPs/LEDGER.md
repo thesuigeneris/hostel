@@ -691,6 +691,26 @@ Gates: typecheck 4/4; lint 475 files; API **359/359**; full app suite **14/14**;
 | EXP-WEB | "Expenses & profit" tab: month picker, money in and out line by line, profit or loss, add and delete (confirmed) | `app/owner/hostels/[id]/money/page.tsx`, `addExpenseAction`, `deleteExpenseAction`, owner tab | `e2e/money.spec.ts` with axe; `/money` in the owner sweep | verified |
 | EXP-APP | The same from the hostel's owner menu in the app | `app/owner/hostels/[id]/money.tsx`, `HOSTEL_SECTIONS` | `apps/mobile/e2e/money.spec.ts` | verified on the web build |
 
+## PRP-22: rent reminders inside the app (2026-11-24)
+
+Spec: `PRPs/22-rent-reminders.md`. Open question taken at its default: the owner sends reminders; there is no
+automatic due-day reminder, since the specs define no due day. No push, SMS or e-mail: reminders are in-app signals.
+Gates: typecheck 4/4; lint 483 files; shared **85/85**; app unit **59/59**; API **367/369** (the two failures are
+`billing.test.ts` setup hooks over bun's 5 s default under CPU throttling; that file alone **17/17**); web **94/102**
+in one run (an owner-home step got a dropped API fetch and the seven tests after it in that serial file did not run;
+`owner-journeys.spec.ts` alone **9/9**); app **15/15** (`rent-reminders` alone after a locator fix).
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| RR-ONE | Remind one accepted resident about a current or past month inside the stay, only while money is due, at most once a day per month; an optional note of up to 200 characters; two at once leave one | `rent_reminders` table (migration `0026`, unique on stay, month and IST day); `services/rent-reminders.ts` `remindRent`; `rentReminderSchema` | `rent-reminders.test.ts` › reminding one resident (6). Red: failed with the paid-in-full check removed, with the unseen filter removed, and with the once-a-day conflict handling removed (mutations, restored) | verified |
+| RR-ALL | "Remind all unpaid" reaches every unpaid resident on Hostels not yet reminded today, and reports how many it reached and how many it could not | `remindAllRent`; `remindAllText` | `rent-reminders.test.ts` › reminding everyone unpaid; `packages/shared/test/rent-reminders.test.ts` | verified |
+| RR-RESIDENT | The resident sees each reminded month still unpaid, with the amounts the owner recorded and the latest note; "Got it" marks it seen for the owner; paying in full removes it on the next read; the badge counts unseen months | `rentDueFor` (`MyResidency.rentDue`), `markRentRemindersSeen`, `unseenRentReminders` in `mySignals`; `reminderStatuses` on the rent sheet | `rent-reminders.test.ts` › "Got it" shows the owner…, › only months that are due…, › a stay that ended… | verified |
+| RR-ACCESS | Pro or Partner (402 on Free); another owner 404; a resident 403 on owner routes; someone else's stay 404 on "Got it"; partner subscribers are not on the tracker | `ownerPro` (`ownedHostel`, `requirePlan`); rate limits on the three writes; admin-console wording in `middleware/admin-audit.ts` | `rent-reminders.test.ts` › access (2) | verified |
+| RR-PRIVACY | The account export carries the rent records and reminders on the person's stays, without the owner's account id | `services/privacy.ts` | `rent-reminders.test.ts` › privacy | verified |
+| RR-WEB | Rent tracker: "Remind in app" per row next to the WhatsApp link, "Remind all unpaid in the app" with a note, reminded and seen per row; resident: "Rent due" card with "Got it", "Rent reminder" link on `/stay`, the "My hostel" badge counts it | `app/owner/hostels/[id]/rent/page.tsx`, `remindRentAction`, `remindAllRentAction`, `app/stay/[hostelId]/page.tsx`, `seenRentAction`, `app/stay/page.tsx`, `components/SiteHeader.tsx` | `e2e/rent-reminders.spec.ts` with axe | verified |
+| RR-APP | The same in the app: rent tracker actions and WhatsApp button, the resident card with "Got it", a "Rent reminder" button on My Stay, the tab badge counts it; "Still unpaid" shows rupees outstanding (it showed the count of unpaid residents as rupees) | `app/owner/hostels/[id]/rent.tsx`, `app/home/[hostelId].tsx`, `app/(tabs)/stay.tsx`, `lib/signals.ts` | `apps/mobile/e2e/rent-reminders.spec.ts` (asserts the outstanding figure); `test/stay.test.ts` › in-app signals | verified on the web build |
+| FIX-SECTIONS | The app's section-lock test still listed the sections before PRP-21 added "Expenses and profit" | `apps/mobile/test/owner.test.ts` (amended into the PRP-21 commit) | `bun test` in `apps/mobile` 59/59 | verified |
+
 | Open | Next | Status |
 |---|---|---|
 | HYD-418 | React hydration error #418, intermittent, late in full runs, on different pages (`/stay/[id]`, `/hostels-in/[area]`); not flats code | open: reproduce in development mode with a real Chrome profile to get React's mismatch message |
