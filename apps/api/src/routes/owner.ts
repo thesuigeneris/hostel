@@ -13,6 +13,7 @@ import {
   depositRefundSchemaOn,
   hostelExpenseInputSchemaOn,
   rentRecordSchema,
+  rentReminderSchema,
   residentInputSchema,
   roomTypeInputSchema,
   roomTypeUpdateSchema,
@@ -50,6 +51,7 @@ import { changePlan, getPlan } from '../services/plans';
 import { addResident, editReviewReply, endResident, ownerReviews, recordRent, rentSheet, replyToReview, roster } from '../services/residents';
 import { ownerVisits, setVisitFollowUp, setVisitStatus, visitSummary } from '../services/visits';
 import { ownerDeposits, recordDeposit, refundDeposit } from '../services/deposits';
+import { remindAllRent, remindRent } from '../services/rent-reminders';
 import { addExpense, deleteExpense, listExpenses, monthProfit } from '../services/hostel-expenses';
 
 const dateQuery = z.object({ date: z.string().refine(isValidDate).optional() });
@@ -152,6 +154,11 @@ export const ownerRoutes = new Hono<AppEnv>()
   })
   .put('/owner/hostels/:id/rent/:rid', async (c) =>
     c.json(await recordRent(c.get('user'), c.req.param('id'), c.req.param('rid'), await parseBody(c, rentRecordSchema))),
+  )
+  // In-app rent reminders (PRP-22): one resident, or every unpaid one, for a month.
+  .post('/owner/hostels/:id/rent/remind', async (c) => c.json(await remindAllRent(c.get('user'), c.req.param('id'), await parseBody(c, rentReminderSchema))))
+  .post('/owner/hostels/:id/rent/:rid/remind', async (c) =>
+    c.json(await remindRent(c.get('user'), c.req.param('id'), c.req.param('rid'), await parseBody(c, rentReminderSchema)), 201),
   )
   // Deposits (PRP-20): recorded for residents the owner added; a refund is final.
   .get('/owner/hostels/:id/deposits', async (c) => c.json(await ownerDeposits(c.get('user'), c.req.param('id'))))

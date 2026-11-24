@@ -19,7 +19,7 @@ import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
 import { openPayment } from '@/lib/pay';
-import { newUpdatesAt } from '@/lib/signals';
+import { hasUnseenRent, newUpdatesAt } from '@/lib/signals';
 import { groupStays, skipControl } from '@/lib/stay';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
@@ -260,6 +260,7 @@ export default function MyStay() {
               </Pressable>
               <Row>
                 <Button small title="Open" label={`Open ${s.hostel.name}`} onPress={() => router.push(`/home/${s.hostel.id}`)} />
+                {hasUnseenRent(s) && <Button small variant="food" title="Rent reminder" label={`Rent reminder from ${s.hostel.name}`} onPress={() => router.push(`/home/${s.hostel.id}`)} />}
                 {newUpdatesAt(data.myIssues, s.hostel.id) > 0 && (
                   <Button
                     small
@@ -328,6 +329,7 @@ export default function MyStay() {
                 <P muted>{dateLabel(s.startDate)} – {dateLabel(s.endDate)}</P>
               </Pressable>
               <Row>
+                {hasUnseenRent(s) && <Button small variant="food" title="Rent reminder" label={`Rent reminder from ${s.hostel.name}`} onPress={() => router.push(`/home/${s.hostel.id}`)} />}
                 <Button
                   small
                   variant={newUpdatesAt(data.myIssues, s.hostel.id) > 0 ? 'secondary' : 'ghost'}

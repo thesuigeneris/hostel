@@ -802,6 +802,26 @@ export const rentRecords = pgTable(
   (t) => [unique('rent_records_residency_month').on(t.residencyId, t.month)],
 );
 
+/** PRP-22: an owner's in-app reminder about a month's unpaid rent; one per stay, month and IST day. */
+export const rentReminders = pgTable(
+  'rent_reminders',
+  {
+    id: text('id').primaryKey(),
+    residencyId: text('residency_id')
+      .notNull()
+      .references(() => residencies.id, { onDelete: 'cascade' }),
+    month: text('month').notNull(),
+    sentOn: day('sent_on').notNull(),
+    sentBy: text('sent_by')
+      .notNull()
+      .references(() => users.id),
+    message: text('message').notNull().default(''),
+    seenAt: timestamp('seen_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('rent_reminders_one_a_day').on(t.residencyId, t.month, t.sentOn)],
+);
+
 /** PRP-21: an owner's expenses per hostel, by date and category. Fixed by deleting and adding again, never edited. */
 export const hostelExpenseCategoryEnum = pgEnum('hostel_expense_category', HOSTEL_EXPENSE_CATEGORIES);
 export const hostelExpenses = pgTable(

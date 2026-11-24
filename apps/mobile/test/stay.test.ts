@@ -157,11 +157,19 @@ describe('food plan change (1a)', () => {
 });
 
 describe('in-app signals (1b)', () => {
-  test('the tab badge shows only when an issue has something new', async () => {
+  test('the tab badge shows only when an issue has something new or a rent reminder is unseen', async () => {
     const { tabBadge } = await import('../lib/signals');
     expect(tabBadge(null)).toBeUndefined();
-    expect(tabBadge({ issuesWithUpdates: 0, issueUpdates: 0 })).toBeUndefined();
-    expect(tabBadge({ issuesWithUpdates: 2, issueUpdates: 5 })).toBe(2);
+    expect(tabBadge({ issuesWithUpdates: 0, issueUpdates: 0, rentReminders: 0 })).toBeUndefined();
+    expect(tabBadge({ issuesWithUpdates: 2, issueUpdates: 5, rentReminders: 0 })).toBe(2);
+    expect(tabBadge({ issuesWithUpdates: 2, issueUpdates: 5, rentReminders: 1 })).toBe(3);
+  });
+  test('a stay shows a rent reminder until every reminded month is acknowledged', async () => {
+    const { hasUnseenRent } = await import('../lib/signals');
+    const due = { month: '2026-11', amountDue: 7000, amountPaid: 0, remindedOn: '2026-11-20', reminders: 1, message: '', seen: false };
+    expect(hasUnseenRent({ rentDue: [] })).toBe(false);
+    expect(hasUnseenRent({ rentDue: [due] })).toBe(true);
+    expect(hasUnseenRent({ rentDue: [{ ...due, seen: true }] })).toBe(false);
   });
   test('new updates are counted per hostel and worded for one or many', async () => {
     const { newUpdatesAt, newUpdatesLabel } = await import('../lib/signals');

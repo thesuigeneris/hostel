@@ -8,13 +8,12 @@ function navFor(user: User | null, signals: MySignals | null): NavItem[] {
   const links: NavItem[] = [{ href: '/hostels', label: 'Find a hostel' }];
   // Only signed-out visitors: signed in, the bar has no room left at 768 px (flats are linked from search instead).
   if (!user) links.push({ href: '/flats', label: 'Flats and rooms' });
-  // Updates on issues I reported that I haven't opened yet (in-app signals, no push).
-  const updates = signals?.issuesWithUpdates ?? 0;
-  const myHostel: NavItem = {
-    href: '/stay',
-    label: 'My hostel',
-    badge: { count: updates, label: `${updates} ${updates === 1 ? 'issue has' : 'issues have'} new updates` },
-  };
+  // Updates on issues I reported that I haven't opened yet, and rent reminders not yet seen (in-app signals, no push).
+  const issues = signals?.issuesWithUpdates ?? 0;
+  const rent = signals?.rentReminders ?? 0;
+  const updates = issues + rent;
+  const said = [issues > 0 && `${issues} ${issues === 1 ? 'issue has' : 'issues have'} new updates`, rent > 0 && `${rent} rent ${rent === 1 ? 'reminder' : 'reminders'}`];
+  const myHostel: NavItem = { href: '/stay', label: 'My hostel', badge: { count: updates, label: said.filter(Boolean).join(', ') } };
   if (!user || user.role === 'tenant') links.push({ href: '/for-owners', label: 'For owners' });
   if (user?.role === 'tenant') links.push({ href: '/account', label: 'My plan' }, myHostel);
   // Owners and admins can hold a plan, and report issues, at someone else's hostel too.

@@ -9,13 +9,14 @@ import {
   type HostelInput,
   istDate,
   type OwnerPlanTier,
+  remindAllText,
   type RentMethod,
   type SharingType,
   VISIT_OUTCOME_LABEL,
   type VisitOutcome,
   type VisitStatus,
 } from '@hostels/shared';
-import { num, optional, run, safePath, str } from '@/lib/actions';
+import { num, optional, run, safePath, str, withParam } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { uploadPhoto } from '@/lib/upload';
 
@@ -155,6 +156,23 @@ export async function recordRentAction(form: FormData) {
     method: (optional(form, 'method') as RentMethod | undefined) ?? null,
     note: str(form, 'note'),
   }), { ok: 'Rent recorded' });
+}
+
+/** In-app rent reminder for one resident (PRP-22). */
+export async function remindRentAction(form: FormData) {
+  const id = str(form, 'hostelId');
+  const month = str(form, 'month');
+  await run(`/owner/hostels/${id}/rent?month=${month}`, async () => (await api()).owner.remindRent(id, str(form, 'residencyId'), { month, message: str(form, 'message') }), {
+    ok: 'Reminder sent in the app',
+  });
+}
+
+/** In-app rent reminder for every unpaid resident; the result says how many it reached. */
+export async function remindAllRentAction(form: FormData) {
+  const id = str(form, 'hostelId');
+  const month = str(form, 'month');
+  const back = `/owner/hostels/${id}/rent?month=${month}`;
+  await run(back, async () => (await api()).owner.remindAllRent(id, { month, message: str(form, 'message') }), { to: (r) => withParam(back, 'ok', remindAllText(r)) });
 }
 
 export async function replyReviewAction(form: FormData) {

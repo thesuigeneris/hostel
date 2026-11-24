@@ -1,15 +1,18 @@
-import type { IssueView, MySignals } from '@hostels/shared';
+import type { IssueView, MyResidency, MySignals } from '@hostels/shared';
 
 /**
  * In-app signals (product gap 1b, no push): issues I reported with updates I haven't opened. Counted by the API
  * (`/me/signals`, `unreadUpdates` on each of my issues); these turn them into what the screens show.
  */
 
-/** The My Stay tab badge: the number of issues with something new, or nothing at all. */
+/** The My Stay tab badge: issues with something new plus rent reminders not yet seen, or nothing at all. */
 export function tabBadge(signals: MySignals | null | undefined): number | undefined {
-  const n = signals?.issuesWithUpdates ?? 0;
+  const n = (signals?.issuesWithUpdates ?? 0) + (signals?.rentReminders ?? 0);
   return n > 0 ? n : undefined;
 }
+
+/** A rent reminder on this stay the resident hasn't acknowledged yet (PRP-22). */
+export const hasUnseenRent = (s: Pick<MyResidency, 'rentDue'>) => s.rentDue.some((d) => !d.seen);
 
 /** How many of my issues at one hostel have new updates. */
 export function newUpdatesAt(issues: Pick<IssueView, 'hostelId' | 'unreadUpdates'>[], hostelId: string): number {

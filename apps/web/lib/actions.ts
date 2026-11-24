@@ -6,7 +6,7 @@ import { errorText } from './errors';
 
 export { safePath } from './paths';
 
-function withParam(path: string, key: string, value: string) {
+export function withParam(path: string, key: string, value: string) {
   const [base, query = ''] = path.split('?');
   const params = new URLSearchParams(query);
   params.delete('error');

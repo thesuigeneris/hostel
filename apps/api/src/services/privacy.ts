@@ -81,6 +81,13 @@ export async function exportMyData(user: User) {
   // Deposits on my stays (PRP-20), as the owner recorded them.
   const stayIds = residencies.map((r) => r.id);
   const deposits = stayIds.length ? await db.select().from(s.deposits).where(inArray(s.deposits.residencyId, stayIds)) : [];
+  // Rent the owner recorded for my stays, and their reminders (PRP-22), without the owner's account id.
+  const [rentRecords, rentReminders] = stayIds.length
+    ? await Promise.all([
+        db.select().from(s.rentRecords).where(inArray(s.rentRecords.residencyId, stayIds)),
+        db.select().from(s.rentReminders).where(inArray(s.rentReminders.residencyId, stayIds)),
+      ])
+    : [[], []];
   // Flats I listed (with the address), requests I sent, and listings I reported.
   const [flats, flatRequests, flatReports] = await Promise.all([
     db.select().from(s.flats).where(eq(s.flats.listerId, user.id)),
@@ -123,6 +130,8 @@ export async function exportMyData(user: User) {
     flatRequests,
     flatReports,
     deposits,
+    rentRecords,
+    rentReminders: rentReminders.map(({ sentBy: _by, ...r }) => r),
   };
 }
 

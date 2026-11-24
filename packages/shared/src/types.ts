@@ -1,5 +1,6 @@
 import type { Deposit } from './deposits';
 import type { Diet, Meal, MealPlan } from './pricing';
+import type { RentDue, RentReminderStatus } from './rent-reminders';
 import type { PartnerCheck } from './seeker';
 import type { ISODate } from './time';
 
@@ -395,6 +396,9 @@ export const ERROR_CODES = [
   'login_locked',
   'signup_failed',
   'method_disabled',
+  'already_reminded',
+  'paid_in_full',
+  'not_on_hostels',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -455,6 +459,8 @@ export type MyResidency = Residency & {
   review: (Review & { hiddenReason: string | null }) | null;
   /** The deposit the owner recorded for this stay, and its refund (PRP-20). */
   deposit: Deposit | null;
+  /** Reminded months still not paid in full, newest first (PRP-22). */
+  rentDue: RentDue[];
 };
 
 export type IssueView = {
@@ -487,7 +493,12 @@ export type IssueView = {
 export type DeletionStatus = { canDelete: boolean; reason: string | null };
 
 /** In-app signals (no push): what the person hasn't seen yet. */
-export type MySignals = { issuesWithUpdates: number; issueUpdates: number };
+export type MySignals = {
+  issuesWithUpdates: number;
+  issueUpdates: number;
+  /** Reminded rent months, still unpaid, with a reminder not yet seen (PRP-22). */
+  rentReminders: number;
+};
 
 export type IssueDetail = IssueView & {
   updates: {
@@ -670,6 +681,9 @@ export type RentSheet = {
     method: RentMethod | null;
     note: string;
     status: 'paid' | 'partial' | 'unpaid';
+    /** The resident accepted the stay on Hostels, so an in-app reminder reaches them. */
+    inApp: boolean;
+    reminder: RentReminderStatus | null;
   }[];
   totals: { due: number; collected: number; unpaid: number };
 };

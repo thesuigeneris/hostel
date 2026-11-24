@@ -1,4 +1,4 @@
-import { ApiError, type CommunityPost, dateLabel, depositSummary, EDITED_AFTER_REPLY, type IssueView, type MyResidency, reviewEdits, SHARING_LABEL } from '@hostels/shared';
+import { ApiError, type CommunityPost, dateLabel, depositSummary, EDITED_AFTER_REPLY, type IssueView, type MyResidency, rentDueSummary, reviewEdits, SHARING_LABEL } from '@hostels/shared';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
@@ -135,6 +135,25 @@ export default function HostelLife() {
           <Text style={{ color: theme.colors.brand, fontSize: 13, textDecorationLine: 'underline' }}>Public page</Text>
         </Pressable>
       </Row>
+      {stay.rentDue.length > 0 ? (
+        <Card tone="food">
+          <H2>Rent due</H2>
+          {stay.rentDue.map((d) => {
+            const s = rentDueSummary(d);
+            return (
+              <View key={d.month} style={{ gap: 2 }}>
+                <Text style={{ fontWeight: '600', color: theme.colors.text }}>{s.title}</Text>
+                <P muted>{s.amounts} {s.reminded}</P>
+                {d.message ? <P>Note from the hostel: {d.message}</P> : null}
+              </View>
+            );
+          })}
+          <P muted>Hostels does not collect this rent. Pay the hostel as you usually do; if you have already paid, ask them to record it.</P>
+          {stay.rentDue.some((d) => !d.seen) ? (
+            <Button small title="Got it" busy={busy === 'rent'} disabled={!!busy} onPress={() => act('rent', () => api.me.rentRemindersSeen(stay.id), 'Thanks. The hostel can see you have seen it.')} />
+          ) : null}
+        </Card>
+      ) : null}
       {stay.deposit ? (
         <Card>
           <H2>Your deposit</H2>

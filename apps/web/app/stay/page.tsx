@@ -1,3 +1,4 @@
+import type { MyResidency } from '@hostels/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -25,6 +26,13 @@ export default async function StayPage({ searchParams }: Props) {
       </LinkButton>
     ) : null;
   };
+  // A rent reminder the resident hasn't acknowledged yet (PRP-22): the same count as the badge in the menu.
+  const rentLink = (s: MyResidency) =>
+    s.rentDue.some((d) => !d.seen) ? (
+      <LinkButton href={`/stay/${s.hostel.id}`} variant="secondary" size="sm" aria-label={`Rent reminder from ${s.hostel.name}`}>
+        <Badge tone="food">Rent due</Badge> Rent reminder
+      </LinkButton>
+    ) : null;
   const invites = stays.filter((s) => s.status === 'invited');
   const current = stays.filter((s) => s.status === 'active');
   const past = stays.filter((s) => s.status === 'ended');
@@ -82,6 +90,7 @@ export default async function StayPage({ searchParams }: Props) {
             <div className="mt-4 flex flex-wrap gap-2">
               <LinkButton href={`/stay/${s.hostel.id}`} size="sm">Open</LinkButton>
               {newLink(s.hostel.id, s.hostel.name)}
+              {rentLink(s)}
               <LinkButton href={`/stay/${s.hostel.id}?tab=issues`} variant="secondary" size="sm">Report an issue</LinkButton>
               {s.canReview && <LinkButton href={`/stay/${s.hostel.id}?tab=review`} variant="secondary" size="sm">{s.hasReview ? 'Edit review' : 'Write a review'}</LinkButton>}
               {s.source === 'owner' ? (
@@ -117,6 +126,7 @@ export default async function StayPage({ searchParams }: Props) {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   {newLink(s.hostel.id, s.hostel.name)}
+                  {rentLink(s)}
                   <LinkButton href={`/stay/${s.hostel.id}?tab=issues`} variant="ghost" size="sm" aria-label={`Your issues at ${s.hostel.name}`}>
                     Your issues
                   </LinkButton>

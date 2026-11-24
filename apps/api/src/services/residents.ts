@@ -19,6 +19,7 @@ import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { ownedHostel, requirePlan } from './access';
 import { depositsFor } from './deposits';
+import { inApp, reminderStatuses, rentDueFor } from './rent-reminders';
 
 type ResidencyRow = typeof schema.residencies.$inferSelect;
 const toResidency = (r: ResidencyRow) => ({ ...r, createdAt: r.createdAt.toISOString() });
@@ -54,6 +55,7 @@ export async function myResidencies(user: User) {
     .orderBy(desc(schema.residencies.startDate));
   const today = clock.today();
   const deposits = await depositsFor(rows.map((r) => r.residency.id));
+  const rentDue = await rentDueFor(rows.map((r) => r.residency));
   return Promise.all(
     rows.map(async (r) => {
       const eligibility = reviewEligibility(r.residency, today);
@@ -67,6 +69,7 @@ export async function myResidencies(user: User) {
         // The resident's own review, so the form can be edited in place (including when it was hidden).
         review: review ? { ...toReview(review, { name: user.name, residency: r.residency }), hiddenReason: review.hiddenReason } : null,
         deposit: deposits.get(r.residency.id) ?? null,
+        rentDue: rentDue.get(r.residency.id) ?? [],
       };
     }),
   );
@@ -252,6 +255,7 @@ export async function rentSheet(user: User, hostelId: string, month: string) {
         .from(schema.rentRecords)
         .where(and(eq(schema.rentRecords.month, month), inArray(schema.rentRecords.residencyId, inMonth.map((r) => r.id))))
     : [];
+  const reminders = await reminderStatuses(inMonth.map((r) => r.id), month);
   const rows = inMonth.map((r) => {
     const rec = records.find((x) => x.residencyId === r.id);
     const amountDue = rec?.amountDue ?? r.monthlyRent ?? 0;
@@ -266,6 +270,8 @@ export async function rentSheet(user: User, hostelId: string, month: string) {
       method: rec?.method ?? null,
       note: rec?.note ?? '',
       status: amountPaid >= amountDue ? 'paid' : amountPaid > 0 ? 'partial' : 'unpaid',
+      inApp: inApp(r),
+      reminder: reminders.get(r.id) ?? null,
     };
   });
   return {
