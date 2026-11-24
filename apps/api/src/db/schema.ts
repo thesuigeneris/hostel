@@ -58,6 +58,7 @@ import {
   SHARING_TYPES,
   SUBSCRIPTION_STATUSES,
   HOSTEL_EXPENSE_CATEGORIES,
+  HOSTEL_TEAM_ROLES,
   VISIT_OUTCOMES,
   VISIT_STATUSES,
 } from '@hostels/shared';
@@ -800,6 +801,33 @@ export const rentRecords = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique('rent_records_residency_month').on(t.residencyId, t.month)],
+);
+
+/** PRP-23: a person an owner added to run one hostel. Removal is a date, so past work keeps its author. */
+export const hostelTeamRoleEnum = pgEnum('hostel_team_role', HOSTEL_TEAM_ROLES);
+export const hostelTeam = pgTable(
+  'hostel_team',
+  {
+    id: text('id').primaryKey(),
+    hostelId: text('hostel_id')
+      .notNull()
+      .references(() => hostels.id, { onDelete: 'cascade' }),
+    phone: text('phone').notNull(),
+    name: text('name').notNull(),
+    role: hostelTeamRoleEnum('role').notNull(),
+    /** Null until the phone's holder proves it with a code. */
+    userId: text('user_id').references(() => users.id),
+    addedBy: text('added_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    removedAt: timestamp('removed_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('hostel_team_one_per_phone').on(t.hostelId, t.phone).where(sql`${t.removedAt} is null`),
+    index('hostel_team_user_idx').on(t.userId),
+    index('hostel_team_phone_idx').on(t.phone),
+  ],
 );
 
 /** PRP-22: an owner's in-app reminder about a month's unpaid rent; one per stay, month and IST day. */

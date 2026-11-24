@@ -1,4 +1,4 @@
-import type { Role } from '@hostels/shared';
+import type { User } from '@hostels/shared';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Button, Empty, Loading, Screen } from '@/components/ui';
@@ -6,10 +6,11 @@ import { useAuth } from '@/lib/auth';
 
 /**
  * Shows its children only to the right role. Admins pass every gate, as they do in the API.
- * `team` is the console screens staff (field reps) share with admins.
+ * `team` is the console screens staff (field reps) share with admins. `hostel` is a hostel's own screens, which its
+ * manager or warden (PRP-23) also opens; the API decides what each role sees there.
  */
-export function RoleGate({ need, children }: { need: 'owner' | 'admin' | 'team'; children: ReactNode }) {
-  const role = need === 'team' ? 'admin' : need;
+export function RoleGate({ need, children }: { need: 'owner' | 'admin' | 'team' | 'hostel'; children: ReactNode }) {
+  const role = need === 'team' ? 'admin' : need === 'hostel' ? 'owner' : need;
   const { user, ready } = useAuth();
   if (!ready) return <Loading />;
   if (!user) {
@@ -20,7 +21,7 @@ export function RoleGate({ need, children }: { need: 'owner' | 'admin' | 'team';
       </Screen>
     );
   }
-  if (!allowed(user.role, need)) {
+  if (!allowed(user, need)) {
     return (
       <Screen>
         <Empty title={role === 'admin' ? 'Admins only' : 'This is for hostel owners'}>
@@ -33,4 +34,5 @@ export function RoleGate({ need, children }: { need: 'owner' | 'admin' | 'team';
   return <>{children}</>;
 }
 
-const allowed = (have: Role, need: 'owner' | 'admin' | 'team') => have === 'admin' || have === need || (need === 'team' && have === 'staff');
+const allowed = (u: User, need: 'owner' | 'admin' | 'team' | 'hostel') =>
+  u.role === 'admin' || u.role === need || (need === 'team' && u.role === 'staff') || (need === 'hostel' && (u.role === 'owner' || !!u.teamHostels));

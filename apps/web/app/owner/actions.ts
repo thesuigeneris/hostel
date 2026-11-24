@@ -7,6 +7,7 @@ import {
   type GenderType,
   type HostelExpenseCategory,
   type HostelInput,
+  type HostelTeamRole,
   istDate,
   type OwnerPlanTier,
   remindAllText,
@@ -156,6 +157,24 @@ export async function recordRentAction(form: FormData) {
     method: (optional(form, 'method') as RentMethod | undefined) ?? null,
     note: str(form, 'note'),
   }), { ok: 'Rent recorded' });
+}
+
+/** The hostel's team (PRP-23): add, change role, remove. */
+export async function addTeamMemberAction(form: FormData) {
+  const id = str(form, 'hostelId');
+  await run(`/owner/hostels/${id}/team`, async () => (await api()).owner.addTeamMember(id, { phone: str(form, 'phone'), name: str(form, 'name'), role: str(form, 'role') as HostelTeamRole }), {
+    ok: 'Added to the team. They sign in with this number.',
+  });
+}
+
+export async function setTeamRoleAction(form: FormData) {
+  const id = str(form, 'hostelId');
+  await run(`/owner/hostels/${id}/team`, async () => (await api()).owner.setTeamRole(id, str(form, 'memberId'), str(form, 'role') as HostelTeamRole), { ok: 'Role changed' });
+}
+
+export async function removeTeamMemberAction(form: FormData) {
+  const id = str(form, 'hostelId');
+  await run(`/owner/hostels/${id}/team`, async () => (await api()).owner.removeTeamMember(id, str(form, 'memberId')), { ok: 'Removed from the team' });
 }
 
 /** In-app rent reminder for one resident (PRP-22). */

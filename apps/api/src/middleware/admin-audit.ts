@@ -52,11 +52,21 @@ const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 export const auditAdminActing = createMiddleware<AppEnv>(async (c, next) => {
   const ctx: RequestContext = { actingFor: new Map() };
   await runInRequestContext(ctx, () => next());
-  if (READS.has(c.req.method) || c.res.status >= 400 || !ctx.actingFor.size || c.req.path.startsWith('/admin/')) return;
-  const admin = c.get('user');
-  if (!admin) return;
+  if (READS.has(c.req.method) || c.res.status >= 400 || c.req.path.startsWith('/admin/')) return;
+  const actor = c.get('user');
+  if (!actor) return;
   const route = `${c.req.method} ${routePath(c)}`;
   const what = DESCRIBE[route] ?? route;
+  // A hostel's manager or warden acting for it (PRP-23): one line per hostel, with their role.
+  for (const t of ctx.teamActing?.values() ?? []) {
+    try {
+      await audit(actor.id, 'team.action', { type: 'hostel', id: t.hostelId }, `${what} as ${t.role} at ${t.hostelName} · ${c.req.method} ${c.req.path}`);
+    } catch (e) {
+      console.error('[audit] could not record a hostel team action', e);
+    }
+  }
+  if (!ctx.actingFor.size) return;
+  const admin = actor;
   try {
     const targets = [...ctx.actingFor.values()];
     const owners = await getDb()

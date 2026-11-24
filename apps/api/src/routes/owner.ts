@@ -17,16 +17,19 @@ import {
   residentInputSchema,
   roomTypeInputSchema,
   roomTypeUpdateSchema,
+  teamMemberInputSchema,
+  teamRoleSchema,
   VISIT_STATUSES,
   visitFollowUpSchemaOn,
   visitStatusSchema,
 } from '@hostels/shared';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import { clock } from '../lib/clock';
-import { parseBody, parseQuery } from '../lib/validate';
+import { parse, parseBody, parseQuery } from '../lib/validate';
 import { type AppEnv, requireAuth } from '../middleware/auth';
-import { hostelIdsOwnedBy } from '../services/access';
+import { ownerArea } from '../middleware/owner-area';
+import { hostelIdsFor } from '../services/access';
 import { openReports, ownerIssues } from '../services/community';
 import { ownerIssueSummary } from '../services/issue-response';
 import { ownerInsights } from '../services/insights';
@@ -52,12 +55,16 @@ import { addResident, editReviewReply, endResident, ownerReviews, recordRent, re
 import { ownerVisits, setVisitFollowUp, setVisitStatus, visitSummary } from '../services/visits';
 import { ownerDeposits, recordDeposit, refundDeposit } from '../services/deposits';
 import { remindAllRent, remindRent } from '../services/rent-reminders';
+import { addTeamMember, hostelTeam, removeTeamMember, setTeamRole } from '../services/hostel-team';
 import { addExpense, deleteExpense, listExpenses, monthProfit } from '../services/hostel-expenses';
 
 const dateQuery = z.object({ date: z.string().refine(isValidDate).optional() });
+/** The week in a menu path; a malformed one is a 400, not an error deep in the date code. */
+const weekParam = (c: Context<AppEnv>) => parse(z.string().refine(isValidDate, 'Use a YYYY-MM-DD date'), c.req.param('weekStart'));
 
 export const ownerRoutes = new Hono<AppEnv>()
-  .use('/owner/*', requireAuth('owner'))
+  // Owners and admins; a hostel's manager or warden only on the routes their role grants (PRP-23).
+  .use('/owner/*', requireAuth(), ownerArea)
   .get('/owner/hostels', async (c) => c.json(await ownerHostels(c.get('user'))))
   .post('/owner/hostels', async (c) => c.json(await createHostel(c.get('user'), await parseBody(c, hostelInputSchema)), 201))
   .get('/owner/hostels/:id', async (c) => c.json(await ownerHostelDetail(c.get('user'), c.req.param('id'))))
@@ -117,13 +124,13 @@ export const ownerRoutes = new Hono<AppEnv>()
 
   // Food, headcount, subscribers, payouts (partners).
   .get('/owner/hostels/:id/menus/:weekStart', async (c) =>
-    c.json(await ownerMenu(c.get('user'), c.req.param('id'), c.req.param('weekStart'))),
+    c.json(await ownerMenu(c.get('user'), c.req.param('id'), weekParam(c))),
   )
   .put('/owner/hostels/:id/menus/:weekStart', async (c) =>
-    c.json(await saveMenu(c.get('user'), c.req.param('id'), c.req.param('weekStart'), await parseBody(c, menuWeekInputSchema))),
+    c.json(await saveMenu(c.get('user'), c.req.param('id'), weekParam(c), await parseBody(c, menuWeekInputSchema))),
   )
   .post('/owner/hostels/:id/menus/:weekStart/copy-last', async (c) =>
-    c.json(await copyLastWeek(c.get('user'), c.req.param('id'), c.req.param('weekStart'))),
+    c.json(await copyLastWeek(c.get('user'), c.req.param('id'), weekParam(c))),
   )
   .get('/owner/hostels/:id/headcount', async (c) => {
     const { date } = parseQuery(c, dateQuery);
@@ -160,6 +167,14 @@ export const ownerRoutes = new Hono<AppEnv>()
   .post('/owner/hostels/:id/rent/:rid/remind', async (c) =>
     c.json(await remindRent(c.get('user'), c.req.param('id'), c.req.param('rid'), await parseBody(c, rentReminderSchema)), 201),
   )
+  // The hostel's team (PRP-23): people with their own login and a role. Owner only.
+  .get('/owner/hostels/:id/team', async (c) => c.json(await hostelTeam(c.get('user'), c.req.param('id'))))
+  .post('/owner/hostels/:id/team', async (c) => c.json(await addTeamMember(c.get('user'), c.req.param('id'), await parseBody(c, teamMemberInputSchema)), 201))
+  .patch('/owner/hostels/:id/team/:mid', async (c) => {
+    const { role } = await parseBody(c, teamRoleSchema);
+    return c.json(await setTeamRole(c.get('user'), c.req.param('id'), c.req.param('mid'), role));
+  })
+  .delete('/owner/hostels/:id/team/:mid', async (c) => c.json(await removeTeamMember(c.get('user'), c.req.param('id'), c.req.param('mid'))))
   // Deposits (PRP-20): recorded for residents the owner added; a refund is final.
   .get('/owner/hostels/:id/deposits', async (c) => c.json(await ownerDeposits(c.get('user'), c.req.param('id'))))
   .put('/owner/hostels/:id/residents/:rid/deposit', async (c) =>
@@ -185,7 +200,7 @@ export const ownerRoutes = new Hono<AppEnv>()
   // Issues, reviews and reports across the owner's hostels.
   .get('/owner/issues', async (c) => c.json(await ownerIssues(c.get('user'))))
   .get('/owner/issues/summary', async (c) => c.json(await ownerIssueSummary(c.get('user'))))
-  .get('/owner/reports', async (c) => c.json(await openReports({ hostelIds: await hostelIdsOwnedBy(c.get('user').id) })))
+  .get('/owner/reports', async (c) => c.json(await openReports({ hostelIds: await hostelIdsFor(c.get('user'), 'community') })))
   .get('/owner/hostels/:id/reviews', async (c) => {
     const { page } = parseQuery(c, z.object({ page: z.coerce.number().int().min(1).max(500).default(1) }));
     return c.json(await ownerReviews(c.get('user'), c.req.param('id'), page));

@@ -120,6 +120,7 @@ import type {
 import type { Deposit, DepositInput, DepositRefundInput, OwnerDeposits } from './deposits';
 import type { HostelExpense, HostelExpenseInput, MonthProfit } from './hostel-expenses';
 import type { RemindAllResult, RentReminder, RentReminderInput } from './rent-reminders';
+import type { HostelTeamRole, MyTeamHostel, TeamMember, TeamMemberInput } from './hostel-team';
 import type { AdminFlat, AdminFlatReport, FlatCard, FlatDetail, FlatInput, FlatSearch, FlatStatus, FlatUpdate, MyFlat, MyFlats } from './flats';
 import type { AdminOffer, Brand, BrandInput, OfferClaim, OfferInput, OfferView } from './offers';
 import type { Meal } from './pricing';
@@ -220,6 +221,9 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
         request<Residency>(`/me/residencies/${id}`, { method: 'PATCH', body: { directoryOptIn } }),
       /** "Got it" on rent reminders for this stay; the owner sees them as seen. */
       rentRemindersSeen: (id: string) => request<{ seen: number }>(`/me/residencies/${seg(id)}/rent-reminders/seen`, { method: 'POST' }),
+      /** Hostels I help run on an owner's team (PRP-23), and leaving one. */
+      team: () => request<MyTeamHostel[]>('/me/team'),
+      leaveTeam: (memberId: string) => request<{ ok: true }>(`/me/team/${seg(memberId)}/leave`, { method: 'POST' }),
     },
     hostels: {
       search: (input: SearchInput = {}) => request<SearchResult>('/hostels', { query: input as Query }),
@@ -306,6 +310,11 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       remindRent: (id: string, rid: string, input: RentReminderInput) =>
         request<RentReminder>(`/owner/hostels/${seg(id)}/rent/${seg(rid)}/remind`, { body: input }),
       remindAllRent: (id: string, input: RentReminderInput) => request<RemindAllResult>(`/owner/hostels/${seg(id)}/rent/remind`, { body: input }),
+      /** The hostel's team: a manager or warden with their own login (PRP-23). */
+      team: (id: string) => request<TeamMember[]>(`/owner/hostels/${seg(id)}/team`),
+      addTeamMember: (id: string, input: TeamMemberInput) => request<TeamMember>(`/owner/hostels/${seg(id)}/team`, { body: input }),
+      setTeamRole: (id: string, mid: string, role: HostelTeamRole) => request<TeamMember>(`/owner/hostels/${seg(id)}/team/${seg(mid)}`, { method: 'PATCH', body: { role } }),
+      removeTeamMember: (id: string, mid: string) => request<{ ok: true }>(`/owner/hostels/${seg(id)}/team/${seg(mid)}`, { method: 'DELETE' }),
       /** Deposits for residents the owner added (PRP-20); a refund is final. */
       deposits: (id: string) => request<OwnerDeposits>(`/owner/hostels/${seg(id)}/deposits`),
       recordDeposit: (id: string, rid: string, input: DepositInput) =>

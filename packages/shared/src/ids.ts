@@ -48,7 +48,8 @@ export type IdPrefix =
   | 'lch'
   | 'pex'
   | 'fpc'
-  | 'rrm';
+  | 'rrm'
+  | 'htm';
 
 const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 

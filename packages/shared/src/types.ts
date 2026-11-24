@@ -1,4 +1,5 @@
 import type { Deposit } from './deposits';
+import type { HostelAccess } from './hostel-team';
 import type { Diet, Meal, MealPlan } from './pricing';
 import type { RentDue, RentReminderStatus } from './rent-reminders';
 import type { PartnerCheck } from './seeker';
@@ -124,6 +125,8 @@ export type User = {
   phoneVerified: boolean;
   hasPassword: boolean;
   isDemo: boolean;
+  /** Hostels this person helps run on an owner's team (PRP-23); sent by `GET /me` only. */
+  teamHostels?: number;
 };
 
 /** Which sign-in methods this server offers. `otp: 'stub'` means development, where the code is fixed. */
@@ -629,7 +632,8 @@ export type OwnerPlanInfo = {
 };
 
 export type PlanState = { plan: OwnerPlanTier; suspended: boolean; effective: OwnerPlanTier };
-export type OwnerHostelDetail = HostelDetail & { plan: PlanState };
+/** `access`: who is looking, the owner (or an admin for them) or a team member by role (PRP-23). */
+export type OwnerHostelDetail = HostelDetail & { plan: PlanState; access: HostelAccess };
 
 export type PaymentPage = {
   invoiceId: string;

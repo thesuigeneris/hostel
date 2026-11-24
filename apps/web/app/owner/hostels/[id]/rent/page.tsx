@@ -5,14 +5,14 @@ import { Upsell } from '@/components/Upsell';
 import { buttonClass, Card, Flash, Input, Select, Stat, StatusBadge, Table, Td } from '@/components/ui';
 import { api } from '@/lib/api';
 import { monthLabel, rupees, titleCase, whatsappLink } from '@/lib/format';
-import { ownerHostel } from '@/lib/owner';
+import { hostelFor } from '@/lib/owner';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ month?: string; error?: string; ok?: string }> };
 
 export default async function RentPage({ params, searchParams }: Props) {
   const { id } = await params;
   const q = await searchParams;
-  const h = await ownerHostel(id);
+  const h = await hostelFor(id, 'rent');
   const month = q.month && /^\d{4}-\d{2}$/.test(q.month) ? q.month : monthOf(istDate());
   const sheet = await (await api()).owner.rent(id, month).catch((e) => (e instanceof ApiError && e.code === 'plan_required' ? null : Promise.reject(e)));
   if (!sheet) return <Upsell hostelId={id} plan="pro" feature="The rent tracker" suspended={h.plan.suspended} />;

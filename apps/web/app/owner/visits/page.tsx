@@ -1,5 +1,6 @@
 import {
   addDays,
+  ApiError,
   istDate,
   type OwnerVisit,
   VISIT_ACTION_LABEL,
@@ -11,6 +12,7 @@ import {
   type VisitStatus,
 } from '@hostels/shared';
 import Link from 'next/link';
+import { notFound } from 'next/navigation';
 import { setVisitAction, visitFollowUpAction } from '@/app/owner/actions';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Badge, Card, Empty, Field, Flash, Input, PageHeader, pillClass, Select, StatusBadge, Textarea } from '@/components/ui';
@@ -26,7 +28,9 @@ export default async function VisitsPage({ searchParams }: Props) {
   const due = q.due === 'true';
   const status = !due && VISIT_STATUSES.includes(q.status as VisitStatus) ? (q.status as VisitStatus) : undefined;
   const client = await api();
-  const [visits, summary] = await Promise.all([client.owner.visits(status, { due }), client.owner.visitSummary()]);
+  // A warden's role does not cover enquiries (PRP-23): the page is not theirs.
+  const notTheirs = (e: unknown) => (e instanceof ApiError && e.status === 403 ? notFound() : Promise.reject(e));
+  const [visits, summary] = await Promise.all([client.owner.visits(status, { due }).catch(notTheirs), client.owner.visitSummary().catch(notTheirs)]);
   const here = due ? '/owner/visits?due=true' : status ? `/owner/visits?status=${status}` : '/owner/visits';
   const today = istDate();
   return (

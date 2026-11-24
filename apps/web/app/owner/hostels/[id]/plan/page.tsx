@@ -5,7 +5,7 @@ import { SubmitButton } from '@/components/SubmitButton';
 import { Badge, Card, Flash, LinkButton, StatusBadge, Table, Td } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dateLabel, PAYMENT_MODE_LABEL, rupees } from '@/lib/format';
-import { ownerHostel } from '@/lib/owner';
+import { ownerOnlyHostel } from '@/lib/owner';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string }> };
 
@@ -13,7 +13,8 @@ export default async function PlanPage({ params, searchParams }: Props) {
   const { id } = await params;
   const q = await searchParams;
   const client = await api();
-  const [info, hostel, partner] = await Promise.all([client.owner.plan(id), ownerHostel(id), client.owner.partnerInfo(id)]);
+  const hostel = await ownerOnlyHostel(id);
+  const [info, partner] = await Promise.all([client.owner.plan(id), client.owner.partnerInfo(id)]);
   const app = partner.application;
   const current = info.plan?.plan ?? 'free';
   const unpaid = info.bills.filter((b) => b.status === 'due').sort((a, b) => a.dueDate.localeCompare(b.dueDate));

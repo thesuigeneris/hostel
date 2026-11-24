@@ -1,3 +1,4 @@
+import { ApiError } from '@hostels/shared';
 import { Stack } from 'expo-router';
 import { RoleGate } from '@/components/owner/Gate';
 import { IssueCards } from '@/components/owner/IssueCard';
@@ -9,7 +10,7 @@ import { useLoad } from '@/lib/useLoad';
 
 export default function OwnerIssuesScreen() {
   return (
-    <RoleGate need="owner">
+    <RoleGate need="hostel">
       <Stack.Screen options={{ title: 'Issues' }} />
       <OwnerIssues />
     </RoleGate>
@@ -18,8 +19,13 @@ export default function OwnerIssuesScreen() {
 
 function OwnerIssues() {
   const s = useLoad(async () => {
-    const [issues, hostels] = await Promise.all([api.owner.issues(), api.owner.hostels()]);
-    return issuesByHostel(issues, hostels);
+    // Hostels the person owns and those they help run (PRP-23), for naming each group.
+    const [issues, owned, team] = await Promise.all([
+      api.owner.issues(),
+      api.owner.hostels().catch((e) => (e instanceof ApiError && e.status === 403 ? [] : Promise.reject(e))),
+      api.me.team(),
+    ]);
+    return issuesByHostel(issues, [...owned, ...team.map((t) => ({ id: t.hostelId, name: t.hostelName }))]);
   });
   const gate = whileLoading(s);
   if (gate) return gate;

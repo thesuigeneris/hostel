@@ -1,4 +1,4 @@
-import { dateLabel, type Deposit, istDate, phoneLabel, type Residency, residencyLabel, rupees, SHARING_LABEL } from '@hostels/shared';
+import { accessAllows, dateLabel, type Deposit, istDate, phoneLabel, type Residency, residencyLabel, rupees, SHARING_LABEL } from '@hostels/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { DepositPanel } from '@/components/owner/DepositPanel';
@@ -14,7 +14,7 @@ import { useLoad } from '@/lib/useLoad';
 
 export default function ResidentsScreen() {
   return (
-    <RoleGate need="owner">
+    <RoleGate need="hostel">
       <Stack.Screen options={{ title: 'Residents' }} />
       <Residents />
     </RoleGate>
@@ -26,8 +26,8 @@ function Residents() {
   const today = istDate();
   const s = useLoad(async () => {
     const [h, residents] = await Promise.all([api.owner.hostel(id), api.owner.residents(id)]);
-    // Deposits come with Pro and Partner, like the register itself.
-    const deposits = hasPlan(h.plan.effective, 'pro') ? await api.owner.deposits(id) : null;
+    // Deposits come with Pro and Partner, like the register itself; a warden sees the register only (PRP-23).
+    const deposits = hasPlan(h.plan.effective, 'pro') && accessAllows(h.access, 'deposits') ? await api.owner.deposits(id) : null;
     return { h, residents, deposits: new Map((deposits?.deposits ?? []).map((d) => [d.residencyId, d as Deposit])), held: deposits?.held ?? null };
   }, [id]);
   const a = useAction();
@@ -40,7 +40,8 @@ function Residents() {
   const gate = whileLoading(s);
   if (gate) return gate;
   const { h, residents, deposits, held } = s.data!;
-  const canAdd = hasPlan(h.plan.effective, 'pro');
+  const pro = hasPlan(h.plan.effective, 'pro');
+  const canAdd = pro && accessAllows(h.access, 'residents.edit');
   const room = (rid: string | null) => h.roomTypes.find((r) => r.id === rid);
   const current = residents.filter((r) => r.status === 'active' || r.status === 'invited');
   const past = residents.filter((r) => r.status === 'ended' || r.status === 'declined');
@@ -78,15 +79,15 @@ function Residents() {
           <Field label="Since" hint="YYYY-MM-DD" value={since} onChangeText={setSince} maxLength={10} />
           <Button title="Add resident" busy={a.busy === 'add'} disabled={phone.replace(/\D/g, '').length < 10} onPress={add} />
         </Card>
-      ) : (
+      ) : !pro ? (
         <Upsell hostelId={id} plan="pro" feature="The resident register" suspended={h.plan.suspended} />
-      )}
+      ) : null}
 
       <H2>Current residents</H2>
       <P muted>For a move-out date ahead, the resident keeps access to the board and issues until that day, then the stay ends on its own.</P>
       {held !== null && <P muted>Deposits held now: {rupees(held)}. Each resident sees the same record.</P>}
       {current.length === 0 ? <Empty title="No residents yet" /> : current.map((r) => (
-        <ResidentCard key={r.id} r={r} roomLabel={room(r.roomTypeId) ? SHARING_LABEL[room(r.roomTypeId)!.sharing] : '—'} hostelId={id} a={a} onEnded={s.reload} today={today}>
+        <ResidentCard key={r.id} canEdit={canAdd} r={r} roomLabel={room(r.roomTypeId) ? SHARING_LABEL[room(r.roomTypeId)!.sharing] : '—'} hostelId={id} a={a} onEnded={s.reload} today={today}>
           {held !== null && r.source === 'owner' && r.status === 'active' && <DepositPanel hostelId={id} r={r} d={deposits.get(r.id) ?? null} a={a} onSaved={s.reload} />}
         </ResidentCard>
       ))}
@@ -110,7 +111,7 @@ function Residents() {
   );
 }
 
-function ResidentCard({ r, roomLabel, hostelId, a, onEnded, today, children }: { r: Residency; roomLabel: string; hostelId: string; a: ReturnType<typeof useAction>; onEnded: () => void; today: string; children?: ReactNode }) {
+function ResidentCard({ r, canEdit, roomLabel, hostelId, a, onEnded, today, children }: { r: Residency; canEdit: boolean; roomLabel: string; hostelId: string; a: ReturnType<typeof useAction>; onEnded: () => void; today: string; children?: ReactNode }) {
   const [end, setEnd] = useState(r.endDate ?? today);
   const [open, setOpen] = useState(false);
   const label = residencyLabel(r, today);
@@ -132,10 +133,10 @@ function ResidentCard({ r, roomLabel, hostelId, a, onEnded, today, children }: {
       </Row>
       <P muted>{phoneLabel(r.phone)} · {roomLabel} · {rupees(r.monthlyRent)} · since {dateLabel(r.startDate)}</P>
       {r.source === 'subscription' && <P muted>Their stay ends with their plan.</P>}
-      {r.source === 'owner' && r.status === 'invited' && (
+      {canEdit && r.source === 'owner' && r.status === 'invited' && (
         <Button small title="Withdraw invite" variant="secondary" busy={a.busy === key} onPress={() => submit(today)} />
       )}
-      {r.source === 'owner' && r.status === 'active' && (open ? (
+      {canEdit && r.source === 'owner' && r.status === 'active' && (open ? (
         <>
           <Field label="Move-out date" hint="YYYY-MM-DD. A date ahead keeps them here until then." value={end} onChangeText={setEnd} maxLength={10} />
           <Row>

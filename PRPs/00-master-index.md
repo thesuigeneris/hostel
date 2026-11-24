@@ -29,6 +29,8 @@ Execute in this order. A PRP starts only after the ones it depends on are `done`
 | 20 | [Deposits](20-deposits.md): collected per resident, refunded with deductions at move-out (records only) | same request | 19 | done |
 | 21 | [Expenses and profit](21-expenses-and-profit.md): an owner's monthly costs against rent collected | same request | 20 | done |
 | 22 | [Rent reminders](22-rent-reminders.md): sent by the owner from the rent tracker, seen by the resident in the app and acknowledged (no paid SMS, no push) | same request | 21 | done |
+| 23 | [Hostel team](23-hostel-team.md): a manager or warden with their own login, deny by default by role, audited | same request; the staff/org question in 02 | 22 | done |
+| 24 | [Invite links](24-invite-links.md): claim an owner's invite (stay or team place) without SMS | the invite-link part of 02, deferred by 01 | 23 | planned |
 
 ## Decisions waiting on the owner
 
@@ -36,7 +38,7 @@ Execute in this order. A PRP starts only after the ones it depends on are `done`
   free, with no advance and no booking fee; money comes from owner plans and the partner fee. Default: unchanged until
   the owner picks a model and a price.
 - **Resident ID documents** (ID proof, police verification): storing ID copies has legal limits. Default: not built.
-- **Logins for an owner's own staff** (manager, warden): needs the access rules in PRP-02. Default: after PRP-22.
+- **Logins for an owner's own staff** (manager, warden): built as PRP-23 with the defaults in its open questions.
 
 ## Blocked items (owner approval or credentials)
 

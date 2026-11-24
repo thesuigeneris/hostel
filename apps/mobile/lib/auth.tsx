@@ -46,6 +46,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       signIn: async (token, u) => {
         await setToken(token);
         setUser(u);
+        // `/me` also says which hostels the person helps run (PRP-23).
+        void refresh();
       },
       signOut: async () => {
         await api.auth.logout().catch(() => undefined);

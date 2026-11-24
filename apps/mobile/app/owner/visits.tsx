@@ -31,7 +31,7 @@ type Run = ReturnType<typeof useAction>;
 
 export default function VisitsScreen() {
   return (
-    <RoleGate need="owner">
+    <RoleGate need="hostel">
       <Stack.Screen options={{ title: 'Visit requests' }} />
       <Visits />
     </RoleGate>

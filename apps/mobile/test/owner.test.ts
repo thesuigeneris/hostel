@@ -43,14 +43,22 @@ describe('plans and sections', () => {
 
   test('sections lock below their plan', () => {
     const locked = (p: 'free' | 'pro' | 'partner') => HOSTEL_SECTIONS.filter((s) => sectionLocked(s, { plan: p, effective: p })).map((s) => s.path);
-    expect(locked('free')).toEqual(['residents', 'rent', 'money', 'menu', 'kitchen']);
+    expect(locked('free')).toEqual(['residents', 'rent', 'money', 'menu', 'kitchen', 'team']);
     expect(locked('pro')).toEqual(['menu', 'kitchen']);
     expect(locked('partner')).toEqual([]);
   });
 
+  test('a manager and a warden see only their sections; the owner sees every one (PRP-23)', async () => {
+    const { sectionsFor } = await import('../lib/owner');
+    const paths = (a: Parameters<typeof sectionsFor>[0]) => sectionsFor(a).map((s) => s.path);
+    expect(paths('owner')).toEqual(HOSTEL_SECTIONS.map((s) => s.path));
+    expect(paths('manager')).toEqual(['residents', 'rent', 'community', 'menu', 'kitchen']);
+    expect(paths('warden')).toEqual(['residents', 'community', 'kitchen']);
+  });
+
   test('a paused Partner keeps the menu and kitchen for its existing subscribers, not the Pro tools (M10)', () => {
     const paused = HOSTEL_SECTIONS.filter((s) => sectionLocked(s, { plan: 'partner', effective: 'free' })).map((s) => s.path);
-    expect(paused).toEqual(['residents', 'rent', 'money']);
+    expect(paused).toEqual(['residents', 'rent', 'money', 'team']);
   });
 
   const info = (plan: OwnerPlanInfo['plan'], partnerStatus: OwnerPlanInfo['partnerStatus'] = 'none') => ({ plan, partnerStatus });

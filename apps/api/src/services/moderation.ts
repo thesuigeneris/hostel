@@ -3,6 +3,7 @@ import { firstNameAndInitial, publicFirstName } from '@hostels/shared';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { AppError, notFound } from '../lib/errors';
+import { hostelVoice, teamHistory, teamSpanAt } from './access';
 
 /**
  * Admin moderation of reviews (flags) and community posts and comments (reports). Hiding is the only lever: nothing
@@ -111,7 +112,7 @@ async function contentOf(targets: Target[]) {
       : [],
     commentIds.length
       ? db
-          .select({ row: schema.communityComments, name: schema.users.name, ownerId: schema.hostels.ownerId })
+          .select({ row: schema.communityComments, name: schema.users.name, ownerId: schema.hostels.ownerId, hostelId: schema.hostels.id })
           .from(schema.communityComments)
           .innerJoin(schema.users, eq(schema.users.id, schema.communityComments.authorId))
           .innerJoin(schema.communityPosts, eq(schema.communityPosts.id, schema.communityComments.postId))
@@ -121,8 +122,13 @@ async function contentOf(targets: Target[]) {
   ]);
   const out = new Map<string, { body: string; author: string; hidden: boolean; createdAt: string }>();
   // The board's own words: the hostel's posts read "Hostel", residents by first name, as residents see them.
-  for (const p of posts) out.set(`post:${p.row.id}`, view(p.row, p.row.authorId === p.ownerId ? 'Hostel' : publicFirstName(p.name)));
-  for (const c of comments) out.set(`comment:${c.row.id}`, view(c.row, c.row.authorId === c.ownerId ? 'Hostel' : publicFirstName(c.name)));
+  const team = await teamHistory([...new Set([...posts.map((p) => p.row.hostelId), ...comments.map((c) => c.hostelId)])]);
+  const voice = (hostelId: string, ownerId: string, authorId: string, name: string, at: Date) => {
+    const span = teamSpanAt(team, hostelId, authorId, at);
+    return authorId === ownerId || span ? hostelVoice(span, publicFirstName) : publicFirstName(name);
+  };
+  for (const p of posts) out.set(`post:${p.row.id}`, view(p.row, voice(p.row.hostelId, p.ownerId, p.row.authorId, p.name, p.row.createdAt)));
+  for (const c of comments) out.set(`comment:${c.row.id}`, view(c.row, voice(c.hostelId, c.ownerId, c.row.authorId, c.name, c.row.createdAt)));
   return out;
 }
 
