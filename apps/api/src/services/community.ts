@@ -6,7 +6,7 @@ import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { AppError, forbidden, notFound } from '../lib/errors';
 import { claimUpload, photoUrl } from '../lib/uploads';
-import { requireMember, requirePlan } from './access';
+import { hostelVoice, requireMember, requirePlan, teamHistory, teamSpanAt } from './access';
 import { createOnce } from './dedupe';
 
 // Issues live in ./issues; these names are still imported from here by routes and jobs.
@@ -91,7 +91,12 @@ export async function feed(user: User, hostelId: string) {
     : [];
   const likesFor = new Map(likes.map((l) => [l.postId, l]));
   const [hostel] = await db.select({ ownerId: schema.hostels.ownerId }).from(schema.hostels).where(eq(schema.hostels.id, hostelId));
-  const author = (id: string, name: string) => (id === hostel!.ownerId ? 'Hostel' : publicFirstName(name));
+  const team = await teamHistory([hostelId]);
+  // The hostel's own words read "Hostel", or "Hostel · Ravi" from its manager or warden (PRP-23).
+  const author = (id: string, name: string, at: Date) => {
+    const span = teamSpanAt(team, hostelId, id, at);
+    return id === hostel!.ownerId || span ? hostelVoice(span, publicFirstName) : publicFirstName(name);
+  };
   return posts.map(({ post, authorName }) => ({
     id: post.id,
     kind: post.kind,
@@ -100,7 +105,7 @@ export async function feed(user: User, hostelId: string) {
     pinned: post.pinned,
     hidden: post.hidden,
     createdAt: post.createdAt.toISOString(),
-    author: author(post.authorId, authorName),
+    author: author(post.authorId, authorName, post.createdAt),
     mine: post.authorId === user.id,
     likes: likesFor.get(post.id)?.n ?? 0,
     likedByMe: likesFor.get(post.id)?.mine ?? false,
@@ -111,7 +116,7 @@ export async function feed(user: User, hostelId: string) {
         body: comment.body,
         hidden: comment.hidden,
         createdAt: comment.createdAt.toISOString(),
-        author: author(comment.authorId, n),
+        author: author(comment.authorId, n, comment.createdAt),
         mine: comment.authorId === user.id,
       })),
   }));

@@ -1,4 +1,5 @@
 import type {
+  HostelAccess,
   Hostel,
   HostelDetail,
   HostelUpdateInput,
@@ -28,7 +29,7 @@ import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { claimUpload } from '../lib/uploads';
-import { isBookable, ownedHostel, planFor } from './access';
+import { isBookable, ownedHostel, planFor, teamRoleAt } from './access';
 import { toHostel, toPhoto, toRoomType } from './mappers';
 import { recordMaterialEdit } from './listing-changes';
 import { closeApplication, openApplication } from './partners';
@@ -455,8 +456,11 @@ export async function ownerHostels(user: User): Promise<Hostel[]> {
 
 export async function ownerHostelDetail(user: User, hostelId: string) {
   const h = await ownedHostel(user, hostelId);
-  const [detail, plan] = await Promise.all([hostelDetail(h), planFor(h.id)]);
-  return { ...detail, plan };
+  const [detail, plan, role] = await Promise.all([hostelDetail(h), planFor(h.id), h.ownerId === user.id ? null : teamRoleAt(user, h.id)]);
+  // Who is looking decides which parts of the workspace the screens show (PRP-23).
+  const access: HostelAccess | null = h.ownerId === user.id ? 'owner' : user.role === 'admin' ? 'admin' : role;
+  if (!access) throw notFound('Hostel');
+  return { ...detail, plan, access };
 }
 
 export async function listAreas() {

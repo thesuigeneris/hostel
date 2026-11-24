@@ -13,7 +13,7 @@ import { useLoad } from '@/lib/useLoad';
 
 export default function OwnerIssueScreen() {
   return (
-    <RoleGate need="owner">
+    <RoleGate need="hostel">
       <Stack.Screen options={{ title: 'Issue' }} />
       <OwnerIssue />
     </RoleGate>

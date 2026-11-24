@@ -2,9 +2,11 @@ import { istDate, type NextStep, OWNER_PLANS, ownerNextStep, rupees } from '@hos
 import { router, Stack } from 'expo-router';
 import { Pressable, Text, View } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
+import { TeamHome, TeamHostelRows } from '@/components/owner/TeamHome';
 import { NavRow, Stat, StatGrid, whileLoading } from '@/components/owner/parts';
-import { Badge, Button, Card, Empty, ErrorText, P, Row, Screen, StatusBadge } from '@/components/ui';
+import { Badge, Button, Card, Empty, ErrorText, H2, P, Row, Screen, StatusBadge } from '@/components/ui';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { dashboardStats, minRent, sectionPath, waitingLabel } from '@/lib/owner';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
@@ -18,30 +20,37 @@ const STEP_TONE: Record<NextStep['tone'], { bg: string; border: string }> = {
 
 export default function OwnerHomeScreen() {
   return (
-    <RoleGate need="owner">
+    <RoleGate need="hostel">
       <Stack.Screen options={{ title: 'Your hostels' }} />
-      <OwnerHome />
+      <OwnerOrTeam />
     </RoleGate>
   );
 }
 
+/** Someone who owns no hostel but is on a hostel's team sees only the hostels they help run (PRP-23). */
+function OwnerOrTeam() {
+  const { user } = useAuth();
+  return user?.role === 'owner' || user?.role === 'admin' ? <OwnerHome /> : <TeamHome />;
+}
+
 function OwnerHome() {
   const s = useLoad(async () => {
-    const [hostels, visits, issues, summary] = await Promise.all([
+    const [hostels, visits, issues, summary, team] = await Promise.all([
       api.owner.hostels(),
       api.owner.visits('new'),
       api.owner.issues(),
       api.owner.issueSummary().catch(() => ({ needsResponse: 0, byHostel: {} as Record<string, number> })),
+      api.me.team(),
     ]);
     const [details, insights] = await Promise.all([
       Promise.all(hostels.map((h) => api.owner.hostel(h.id))),
       Promise.all(hostels.map((h) => api.owner.insights(h.id).catch(() => null))),
     ]);
-    return { details, insights, visits, issues, summary };
+    return { details, insights, visits, issues, summary, team };
   });
   const gate = whileLoading(s);
   if (gate) return gate;
-  const { details, insights, visits, issues, summary } = s.data!;
+  const { details, insights, visits, issues, summary, team } = s.data!;
   const stats = dashboardStats(details, visits.length, issues);
   const today = istDate();
 
@@ -128,6 +137,12 @@ function OwnerHome() {
       />
       <NavRow title="Payouts" hint="Online rent and food, minus the platform fee" onPress={() => router.push('/owner/payouts')} />
       <NavRow title="Plans for owners" hint="Free, Pro and Partner" onPress={() => router.push('/owner/join')} />
+    {team.length > 0 && (
+        <>
+          <H2>Hostels you help run</H2>
+          <TeamHostelRows team={team} />
+        </>
+      )}
     </Screen>
   );
 }

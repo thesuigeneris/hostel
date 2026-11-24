@@ -1,23 +1,24 @@
-import { addDays, istDate, isValidDate } from '@hostels/shared';
+import { accessAllows, addDays, istDate, isValidDate } from '@hostels/shared';
 import Link from 'next/link';
 import { Upsell } from '@/components/Upsell';
 import { Card, Empty, LinkButton, StatusBadge, Table, Td } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dateLabel, planLabel, SHARING_LABEL, weekday } from '@/lib/format';
-import { hasPlan, ownerHostel } from '@/lib/owner';
+import { hasPlan, hostelFor } from '@/lib/owner';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ date?: string }> };
 
 export default async function KitchenPage({ params, searchParams }: Props) {
   const { id } = await params;
   const q = await searchParams;
-  const h = await ownerHostel(id);
+  const h = await hostelFor(id, 'kitchen');
   // The plan tier, not the effective plan: a paused Partner still feeds its existing subscribers.
   if (!hasPlan(h.plan.plan, 'partner')) return <Upsell hostelId={id} plan="partner" feature="Subscriptions and kitchen headcount" />;
   const today = istDate();
   const date = q.date && isValidDate(q.date) ? q.date : today;
   const client = await api();
-  const [count, subs] = await Promise.all([client.owner.headcount(id, date), client.owner.subscribers(id)]);
+  // A warden sees the headcount; the subscriber list (phones and plans) is for the owner and a manager (PRP-23).
+  const [count, subs] = await Promise.all([client.owner.headcount(id, date), accessAllows(h.access, 'subscribers') ? client.owner.subscribers(id) : Promise.resolve(null)]);
   const base = `/owner/hostels/${id}/kitchen`;
 
   return (
@@ -49,7 +50,7 @@ export default async function KitchenPage({ params, searchParams }: Props) {
         </div>
         <p className="mt-2 text-xs text-ink-muted">Counts lock at each meal&apos;s cut-off, so the number you see after it is final.</p>
       </section>
-      <section>
+      {subs && <section>
         <h2 className="mb-3 text-lg font-semibold">Subscribers</h2>
         {subs.length === 0 ? <Empty title="No subscribers yet">Verified partner hostels appear first in search with a Subscribe button.</Empty> : (
           <Table head={['Name', 'Phone', 'Room', 'Food', 'Since', 'Status']}>
@@ -65,7 +66,7 @@ export default async function KitchenPage({ params, searchParams }: Props) {
             ))}
           </Table>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

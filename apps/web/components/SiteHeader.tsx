@@ -21,6 +21,8 @@ function navFor(user: User | null, signals: MySignals | null): NavItem[] {
   // Anyone signed in can share a home's rent and bills (PRP-15).
   if (user) links.push({ href: '/households', label: 'Shared home' }, { href: '/offers', label: 'Offers' });
   if (user?.role === 'owner' || user?.role === 'admin') links.push({ href: '/owner', label: 'Owner dashboard' });
+  // A hostel's manager or warden (PRP-23) reaches the hostels they help run.
+  else if (user?.teamHostels) links.push({ href: '/owner', label: 'Hostel team' });
   if (user?.role === 'admin' || user?.role === 'staff') links.push({ href: '/admin', label: 'Admin' });
   return links;
 }

@@ -1,8 +1,8 @@
 import 'server-only';
-import { ApiError, type OwnerIssueSummary, type OwnerPlanTier, type OwnerSection } from '@hostels/shared';
+import { accessAllows, ApiError, type OwnerIssueSummary, type OwnerPlanTier, type OwnerSection, type TeamArea } from '@hostels/shared';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
-import { api } from './api';
+import { api, currentUser } from './api';
 
 export const ownerHostel = cache(async (id: string) => {
   try {
@@ -12,6 +12,26 @@ export const ownerHostel = cache(async (id: string) => {
     throw e;
   }
 });
+
+/** Owner-only sections answer "not found" to a hostel's manager or warden (PRP-23). */
+export async function ownerOnlyHostel(id: string) {
+  const h = await ownerHostel(id);
+  if (h.access !== 'owner' && h.access !== 'admin') notFound();
+  return h;
+}
+
+/** A section a team role may open when it grants the area; anyone else gets "not found". */
+export async function hostelFor(id: string, area: TeamArea) {
+  const h = await ownerHostel(id);
+  if (!accessAllows(h.access, area)) notFound();
+  return h;
+}
+
+/** Pages across all of an owner's hostels (payouts, a new listing) are for owners and admins only. */
+export async function requireOwnerRole() {
+  const user = await currentUser();
+  if (user?.role !== 'owner' && user?.role !== 'admin') notFound();
+}
 
 /** Issues waiting over a day for the owner's answer, for the Issues tab badges. A failure only hides the badge. */
 export const issueSummary = cache(async (): Promise<OwnerIssueSummary> => {

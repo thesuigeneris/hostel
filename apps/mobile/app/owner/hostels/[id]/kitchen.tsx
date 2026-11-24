@@ -1,4 +1,4 @@
-import { addDays, dateLabel, FOOD_PLANS, istDate, SHARING_LABEL, weekday } from '@hostels/shared';
+import { accessAllows, addDays, dateLabel, FOOD_PLANS, istDate, SHARING_LABEL, weekday } from '@hostels/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Text } from 'react-native';
@@ -12,7 +12,7 @@ import { useLoad } from '@/lib/useLoad';
 
 export default function KitchenScreen() {
   return (
-    <RoleGate need="owner">
+    <RoleGate need="hostel">
       <Stack.Screen options={{ title: 'Kitchen and subscribers' }} />
       <Kitchen />
     </RoleGate>
@@ -26,8 +26,9 @@ function Kitchen() {
   const s = useLoad(async () => {
     const h = await api.owner.hostel(id);
     // The plan tier, not the effective plan: a paused Partner still feeds its existing subscribers.
-    if (!hasPlan(h.plan.plan, 'partner')) return { h, count: null, subs: [] };
-    const [count, subs] = await Promise.all([api.owner.headcount(id, date), api.owner.subscribers(id)]);
+    if (!hasPlan(h.plan.plan, 'partner')) return { h, count: null, subs: null };
+    // A warden sees the headcount; the subscriber list is for the owner and a manager (PRP-23).
+    const [count, subs] = await Promise.all([api.owner.headcount(id, date), accessAllows(h.access, 'subscribers') ? api.owner.subscribers(id) : Promise.resolve(null)]);
     return { h, count, subs };
   }, [id, date]);
   const gate = whileLoading(s);
@@ -50,8 +51,8 @@ function Kitchen() {
           </StatGrid>
           <Muted>Counts lock at each meal's cut-off, so the number you see after it is final.</Muted>
 
-          <H2>Subscribers</H2>
-          {subs.length === 0 ? <Empty title="No subscribers yet">Verified partner hostels appear first in search with a Subscribe button.</Empty> : subs.map((sub) => (
+          {subs && <H2>Subscribers</H2>}
+          {!subs ? null : subs.length === 0 ? <Empty title="No subscribers yet">Verified partner hostels appear first in search with a Subscribe button.</Empty> : subs.map((sub) => (
             <Card key={sub.subscription.id}>
               <Row style={{ justifyContent: 'space-between' }}>
                 <Text style={{ color: theme.colors.text, fontWeight: '600', flex: 1 }}>{sub.user.name || '—'}</Text>

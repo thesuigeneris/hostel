@@ -1,4 +1,4 @@
-import { ISSUE_CATEGORIES } from '@hostels/shared';
+import { ApiError, ISSUE_CATEGORIES } from '@hostels/shared';
 import Link from 'next/link';
 import { IssueList } from '@/components/Community';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
@@ -9,8 +9,13 @@ const DAY = 24 * 3600_000;
 
 export default async function OwnerIssuesPage() {
   const client = await api();
-  const [issues, hostels] = await Promise.all([client.owner.issues(), client.owner.hostels()]);
-  const name = new Map(hostels.map((h) => [h.id, h.name]));
+  // Hostels the person owns and those they help run (PRP-23), for naming each issue's hostel.
+  const [issues, owned, team] = await Promise.all([
+    client.owner.issues(),
+    client.owner.hostels().catch((e) => (e instanceof ApiError && e.status === 403 ? [] : Promise.reject(e))),
+    client.me.team(),
+  ]);
+  const name = new Map([...owned.map((h) => [h.id, h.name] as const), ...team.map((t) => [t.hostelId, t.hostelName] as const)]);
   const byHostel = [...new Set(issues.map((i) => i.hostelId))];
   const open = issues.filter((i) => i.status !== 'resolved' && i.status !== 'closed');
   // Longest wait first. A reopened issue waits from the reopen, not from the first report.

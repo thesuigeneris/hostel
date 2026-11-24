@@ -20,6 +20,7 @@ import { cancelFoodChange, scheduleFoodChange } from '../services/food-plan';
 import { cancelMove, myMoves, scheduleMove } from '../services/moves';
 import { myReceipt } from '../services/receipts';
 import { markRentRemindersSeen } from '../services/rent-reminders';
+import { leaveTeam, myTeam } from '../services/hostel-team';
 import {
   flagReview,
   moveOut,
@@ -78,6 +79,9 @@ export const tenantRoutes = new Hono<AppEnv>()
   .post('/me/residencies/:id/accept', signedIn, async (c) => c.json(await respondToInvite(c.get('user'), c.req.param('id'), true)))
   .post('/me/residencies/:id/decline', signedIn, async (c) => c.json(await respondToInvite(c.get('user'), c.req.param('id'), false)))
   .post('/me/residencies/:id/move-out', signedIn, async (c) => c.json(await moveOut(c.get('user'), c.req.param('id'))))
+  // Hostels I help run on an owner's team (PRP-23).
+  .get('/me/team', signedIn, async (c) => c.json(await myTeam(c.get('user'))))
+  .post('/me/team/:mid/leave', signedIn, async (c) => c.json(await leaveTeam(c.get('user'), c.req.param('mid'))))
   .post('/me/residencies/:id/rent-reminders/seen', signedIn, async (c) => c.json(await markRentRemindersSeen(c.get('user'), c.req.param('id'))))
   .patch('/me/residencies/:id', signedIn, async (c) => {
     const { directoryOptIn } = await parseBody(c, directorySchema);

@@ -26,6 +26,7 @@ import {
   verifyOtp,
 } from '../services/auth';
 import { deleteMyAccount, deletionStatus, exportMyData } from '../services/privacy';
+import { myTeamRows } from '../services/access';
 
 export const authRoutes = new Hono<AppEnv>()
   .get('/auth/methods', async (c) => c.json(await authMethods()))
@@ -64,5 +65,6 @@ export const authRoutes = new Hono<AppEnv>()
     const { code } = await parseBody(c, handoffRedeemSchema);
     return c.json(await redeemHandoff(code));
   })
-  .get('/me', requireAuth(), (c) => c.json(c.get('user')))
+  // `teamHostels`: hostels this person helps run (PRP-23), so the apps can show the way in.
+  .get('/me', requireAuth(), async (c) => c.json({ ...c.get('user'), teamHostels: (await myTeamRows(c.get('user'))).length }))
   .patch('/me', requireAuth(), async (c) => c.json(await updateMe(c.get('user'), await parseBody(c, updateMeSchema))));

@@ -2,8 +2,10 @@ import { createHostelAction } from '@/app/owner/actions';
 import { HostelForm } from '@/components/HostelForm';
 import { ListingProgress } from '@/components/ListingProgress';
 import { Card, Flash, PageHeader } from '@/components/ui';
+import { requireOwnerRole } from '@/lib/owner';
 
 export default async function NewHostelPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
+  await requireOwnerRole();
   const { error } = await searchParams;
   return (
     <div className="mx-auto max-w-3xl">

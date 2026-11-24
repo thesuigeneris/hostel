@@ -4,13 +4,13 @@ import { RoleGate } from '@/components/owner/Gate';
 import { HostelHeader, NavRow, whileLoading } from '@/components/owner/parts';
 import { Badge, Button, Card, ErrorText, H2, Notice, P, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
-import { HOSTEL_SECTIONS, missingForSubmit, sectionLocked, waitingLabel } from '@/lib/owner';
+import { missingForSubmit, sectionLocked, sectionsFor, waitingLabel } from '@/lib/owner';
 import { useAction } from '@/lib/ownerAction';
 import { useLoad } from '@/lib/useLoad';
 
 export default function OwnerHostelScreen() {
   return (
-    <RoleGate need="owner">
+    <RoleGate need="hostel">
       <Stack.Screen options={{ title: 'Manage hostel' }} />
       <OwnerHostel />
     </RoleGate>
@@ -28,6 +28,8 @@ function OwnerHostel() {
   if (gate) return gate;
   const h = s.data!;
   const missing = missingForSubmit(h);
+  // A manager or warden sees only their sections, and none of the listing steps (PRP-23).
+  const owner = h.access === 'owner' || h.access === 'admin';
 
   return (
     <Screen refreshing={s.refreshing} onRefresh={s.refresh}>
@@ -36,7 +38,7 @@ function OwnerHostel() {
       <ErrorText>{a.error ?? s.error}</ErrorText>
       <Notice>{a.ok}</Notice>
 
-      {(h.status === 'draft' || h.status === 'rejected') && (
+      {owner && (h.status === 'draft' || h.status === 'rejected') && (
         <Card tone="brand">
           <H2>{h.status === 'rejected' ? 'Fix and resubmit' : 'Ready to go live?'}</H2>
           <P>
@@ -51,9 +53,9 @@ function OwnerHostel() {
           />
         </Card>
       )}
-      {h.status === 'pending' && <Card tone="food"><P>Your listing is in review. You can keep editing meanwhile.</P></Card>}
+      {owner && h.status === 'pending' && <Card tone="food"><P>Your listing is in review. You can keep editing meanwhile.</P></Card>}
 
-      {HOSTEL_SECTIONS.map((sec) => (
+      {sectionsFor(h.access).map((sec) => (
         <NavRow
           key={sec.path}
           title={sec.label}

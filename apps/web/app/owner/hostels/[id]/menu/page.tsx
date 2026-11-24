@@ -6,14 +6,14 @@ import { Upsell } from '@/components/Upsell';
 import { Card, Flash, Input, LinkButton, Select } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dateLabel, weekday } from '@/lib/format';
-import { hasPlan, ownerHostel } from '@/lib/owner';
+import { hasPlan, hostelFor } from '@/lib/owner';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ week?: string; error?: string; ok?: string }> };
 
 export default async function MenuPage({ params, searchParams }: Props) {
   const { id } = await params;
   const q = await searchParams;
-  const h = await ownerHostel(id);
+  const h = await hostelFor(id, 'menu');
   // The plan tier, not the effective plan: a paused Partner still feeds its existing subscribers.
   if (!hasPlan(h.plan.plan, 'partner')) return <Upsell hostelId={id} plan="partner" feature="Weekly menus" />;
   const thisWeek = weekStart(istDate());

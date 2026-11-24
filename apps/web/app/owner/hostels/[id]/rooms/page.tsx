@@ -3,14 +3,14 @@ import { addRoomAction, deleteRoomAction, updateRoomAction } from '@/app/owner/a
 import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Card, Field, Flash, Input, Select } from '@/components/ui';
 import { SHARING_LABEL, timeAgo } from '@/lib/format';
-import { ownerHostel } from '@/lib/owner';
+import { ownerOnlyHostel } from '@/lib/owner';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string }> };
 
 export default async function RoomsPage({ params, searchParams }: Props) {
   const { id } = await params;
   const q = await searchParams;
-  const h = await ownerHostel(id);
+  const h = await ownerOnlyHostel(id);
   const path = `/owner/hostels/${id}/rooms`;
   const unused = SHARING_TYPES.filter((s) => !h.roomTypes.some((r) => r.sharing === s));
 

@@ -1,8 +1,10 @@
 import { Empty, PageHeader, StatusBadge, Table, Td } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dateLabel, monthLabel, notCountedLabel, rupees } from '@/lib/format';
+import { requireOwnerRole } from '@/lib/owner';
 
 export default async function PayoutsPage() {
+  await requireOwnerRole();
   const data = await (await api()).owner.payouts();
   const leftOut = notCountedLabel(data.thisMonth.notCounted);
   return (

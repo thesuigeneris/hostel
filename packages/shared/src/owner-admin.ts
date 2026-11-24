@@ -135,6 +135,7 @@ export const AUDIT_ACTIONS = [
   'flat.visited',
   'flat.takedown',
   'flat.dismiss',
+  'team.action',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -172,6 +173,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'flat.visited': 'Flat or room visited by our team',
   'flat.takedown': 'Flat or room taken down after a report',
   'flat.dismiss': 'Flat or room report dismissed',
+  'team.action': 'Change by a hostel’s manager or warden',
 };
 
 // ---------------------------------------------------------------------------

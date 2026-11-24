@@ -1,4 +1,7 @@
 import {
+  accessAllows,
+  type HostelAccess,
+  type TeamArea,
   addDays,
   type GenderType,
   type Hostel,
@@ -33,23 +36,28 @@ import {
 const RANK: Record<OwnerPlanTier, number> = { free: 0, pro: 1, partner: 2 };
 export const hasPlan = (effective: OwnerPlanTier, needed: OwnerPlanTier) => RANK[effective] >= RANK[needed];
 
-/** `byTier`: the section serves existing subscribers, so a plan paused for an overdue bill keeps it. */
-export type HostelSection = { path: string; label: string; hint: string; needs?: OwnerPlanTier; byTier?: boolean };
+/** `byTier`: the section serves existing subscribers, so a plan paused for an overdue bill keeps it. `area`: a hostel team role may open it (PRP-23). */
+export type HostelSection = { path: string; label: string; hint: string; needs?: OwnerPlanTier; byTier?: boolean; area?: TeamArea };
 
 /** The website's owner tabs, as rows on the hostel screen. `needs` locks a row below that plan. */
 export const HOSTEL_SECTIONS: HostelSection[] = [
   { path: 'listing', label: 'Listing and photos', hint: 'Details, map pin, amenities, photos' },
   { path: 'rooms', label: 'Rooms and free beds', hint: 'Rent, advance and beds per room type' },
-  { path: 'residents', label: 'Residents', hint: 'Resident register with phone invites', needs: 'pro' },
-  { path: 'rent', label: 'Rent tracker', hint: 'Who paid this month, who is due', needs: 'pro' },
+  { path: 'residents', label: 'Residents', hint: 'Resident register with phone invites', needs: 'pro', area: 'residents' },
+  { path: 'rent', label: 'Rent tracker', hint: 'Who paid this month, who is due', needs: 'pro', area: 'rent' },
   { path: 'money', label: 'Expenses and profit', hint: 'What the hostel costs, and what it made this month', needs: 'pro' },
-  { path: 'community', label: 'Issues and community', hint: 'Answer issues, post announcements' },
+  { path: 'community', label: 'Issues and community', hint: 'Answer issues, post announcements', area: 'issues' },
   { path: 'reviews', label: 'Reviews', hint: 'Reply to verified residents' },
-  { path: 'menu', label: 'Weekly menu', hint: 'Meals subscribers see in their app', needs: 'partner', byTier: true },
-  { path: 'kitchen', label: 'Kitchen and subscribers', hint: 'Daily headcount and subscriber list', needs: 'partner', byTier: true },
+  { path: 'menu', label: 'Weekly menu', hint: 'Meals subscribers see in their app', needs: 'partner', byTier: true, area: 'menu' },
+  { path: 'kitchen', label: 'Kitchen and subscribers', hint: 'Daily headcount and subscriber list', needs: 'partner', byTier: true, area: 'kitchen' },
+  { path: 'team', label: 'Team', hint: 'A manager or warden with their own login', needs: 'pro' },
   { path: 'dashboard', label: 'Dashboard', hint: 'What you owe, what you earned, occupancy and issues' },
   { path: 'plan', label: 'Plan and billing', hint: 'Change plan, pay your bill' },
 ];
+
+/** The sections a viewer sees: every one for the owner, only their role's for a manager or warden (PRP-23). */
+export const sectionsFor = (access: HostelAccess) =>
+  HOSTEL_SECTIONS.filter((s) => access === 'owner' || access === 'admin' || (s.area !== undefined && accessAllows(access, s.area)));
 
 /** Locked below the section's plan. Paused plans count by what they are paying for only where `byTier` says so. */
 /** "3 issues waiting for your reply", for screen readers next to a count badge. */

@@ -711,9 +711,29 @@ in one run (an owner-home step got a dropped API fetch and the seven tests after
 | RR-APP | The same in the app: rent tracker actions and WhatsApp button, the resident card with "Got it", a "Rent reminder" button on My Stay, the tab badge counts it; "Still unpaid" shows rupees outstanding (it showed the count of unpaid residents as rupees) | `app/owner/hostels/[id]/rent.tsx`, `app/home/[hostelId].tsx`, `app/(tabs)/stay.tsx`, `lib/signals.ts` | `apps/mobile/e2e/rent-reminders.spec.ts` (asserts the outstanding figure); `test/stay.test.ts` › in-app signals | verified on the web build |
 | FIX-SECTIONS | The app's section-lock test still listed the sections before PRP-21 added "Expenses and profit" | `apps/mobile/test/owner.test.ts` (amended into the PRP-21 commit) | `bun test` in `apps/mobile` 59/59 | verified |
 
+## PRP-23: hostel team, logins for an owner's manager and warden (2026-11-24)
+
+Spec: `PRPs/23-hostel-team.md`. Open questions taken at their defaults: Pro and Partner only; a manager does not
+reply to reviews. Deny by default: a team member reaches only the owner routes in `TEAM_ROUTES` their role grants.
+Gates: typecheck 4/4; lint 492 files; shared **88/88**; app unit **60/60**; API **380/380**; web **102/103** in one run
+(the failure is HYD-418 on `/admin/billing`; `workspaces.spec.ts` alone **4/4**); app **16/16**.
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| TEAM-LIST | The owner adds (phone, name, role), re-roles and removes people; one place per phone; at most 10, held under two adds at once; never the owner's own number or a platform account; Free 402, another owner 404, a tenant 403 | `hostel_team` table (migration `0027`, partial unique index while not removed); `services/hostel-team.ts` `addTeamMember` (hostel row lock), `setTeamRole`, `removeTeamMember`, `hostelTeam` | `hostel-team.test.ts` › the team list (3) | verified |
+| TEAM-LINK | A membership links to an account only once its phone is proved with a code (M3) | `access.ts` `myTeamRows` | `hostel-team.test.ts` › a phone joins the team only once…. Red: failed with the verified-phone condition removed (mutation, restored) | verified |
+| TEAM-ROUTES | A manager reaches residents, rent and reminders, deposits, enquiries, issues, the board, menu and kitchen; a warden issues, the board, the residents list and the headcount; every other owner route answers 403, another hostel 404; every `TEAM_ROUTES` entry is a real route | `middleware/owner-area.ts` `ownerArea` (deny by default), `TEAM_ROUTES`, `ownedHostel` admitting a role that grants the route's area, `teamAllows` | `hostel-team.test.ts` › what each role reaches (4), › deny by default (every owner route, both roles). Red: 6 tests failed with the guard's refusals removed (mutation, restored) | verified |
+| TEAM-VOICE | A team member's replies, posts and comments count as the hostel's, signed "Hostel · Name", only while they were on the team; their reply answers an issue after a reopen | `teamHistory`, `teamSpanAt`, `hostelVoice`; `issues.ts`, `issue-response.ts` (`byHostelTeam`), `community.ts`, `moderation.ts`; `requireMember` | `hostel-team.test.ts` › a warden answers issues…. Red: failed with the team clause removed from the response query (mutation, restored) | verified |
+| TEAM-LISTS | Enquiries, issues and reports across hostels cover only the hostels a role grants | `hostelIdsFor` in `visits.ts`, `issues.ts`, `issue-response.ts`, `GET /owner/reports` | `hostel-team.test.ts` › lists across hostels | verified |
+| TEAM-NOW | A role change or removal applies on the next request; a member can leave | membership read on every request (`myTeamRows`) | `hostel-team.test.ts` › changes take effect at once | verified |
+| TEAM-AUDIT | Every change a team member makes is in the audit log with their name, role and hostel | `middleware/admin-audit.ts` (`team.action`), `noteTeamActing` | `hostel-team.test.ts` › accountability | verified |
+| TEAM-WEB | Owner: "Team" tab to add, re-role and remove. Member: "Hostel team" in the menu, "Hostels you help run", only their tabs, owner-only pages answer 404, a warden sees no add form, deposits or subscriber list | `app/owner/hostels/[id]/team/page.tsx`, team actions, `lib/owner.ts` `ownerOnlyHostel`/`hostelFor`/`requireOwnerRole`, `app/owner/layout.tsx`, `app/owner/page.tsx`, `components/TeamHostels.tsx`, hostel `layout.tsx`, `SiteHeader.tsx` | `e2e/hostel-team.spec.ts` with axe | verified |
+| TEAM-APP | Owner: Team screen. Member: the owner area opens to the hostels they help run, the hostel menu shows only their sections, a warden answers an issue as the hostel | `components/owner/Gate.tsx` (`hostel`), `components/owner/TeamHome.tsx`, `app/owner/hostels/[id]/team.tsx`, `lib/owner.ts` `sectionsFor`, `lib/auth.tsx` | `apps/mobile/e2e/hostel-team.spec.ts`; `test/owner.test.ts` › sections per role; `packages/shared/test/hostel-team.test.ts` | verified on the web build |
+| FIX-MENU-WEEK | A malformed week in a menu path answered 500 | `routes/owner.ts` `weekParam` (400) | `hostel-team.test.ts` › deny by default (calls each route with a malformed week; no server error is logged) | verified |
+
 | Open | Next | Status |
 |---|---|---|
-| HYD-418 | React hydration error #418, intermittent, late in full runs, on different pages (`/stay/[id]`, `/hostels-in/[area]`); not flats code | open: reproduce in development mode with a real Chrome profile to get React's mismatch message |
+| HYD-418 | React hydration error #418, intermittent, late in full runs, on different pages (`/stay/[id]`, `/hostels-in/[area]`, `/admin/billing` again on 2026-11-24); the minified arguments name an HTML (element) mismatch, not text | open: reproduce in development mode with a real Chrome profile to get React's mismatch message |
 
 The first full app run failed 2 tests (seeker, team) only because the laptop slept mid-run (one "took" 4.9 hours); the
 keep-awake script was broken (PowerShell 5.1 read `0x80000001` as a negative number). Fixed, and the re-run passed 11/11.

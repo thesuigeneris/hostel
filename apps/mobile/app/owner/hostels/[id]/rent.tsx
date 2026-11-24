@@ -27,7 +27,7 @@ import { useLoad } from '@/lib/useLoad';
 
 export default function RentScreen() {
   return (
-    <RoleGate need="owner">
+    <RoleGate need="hostel">
       <Stack.Screen options={{ title: 'Rent tracker' }} />
       <Rent />
     </RoleGate>

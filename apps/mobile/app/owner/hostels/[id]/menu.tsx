@@ -13,7 +13,7 @@ import { useLoad } from '@/lib/useLoad';
 
 export default function MenuScreen() {
   return (
-    <RoleGate need="owner">
+    <RoleGate need="hostel">
       <Stack.Screen options={{ title: 'Weekly menu' }} />
       <Menu />
     </RoleGate>

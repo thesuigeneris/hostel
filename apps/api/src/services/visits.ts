@@ -5,7 +5,7 @@ import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
-import { hostelIdsOwnedBy, ownedHostel, planFor, requirePlan } from './access';
+import { hostelIdsFor, ownedHostel, planFor, requirePlan } from './access';
 
 type VisitRow = typeof schema.visitRequests.$inferSelect;
 
@@ -105,7 +105,7 @@ async function toOwnerVisits(rows: OwnerRow[]): Promise<OwnerVisit[]> {
 
 /** The inbox, newest first; `due` lists open enquiries to call back today or earlier, oldest date first. */
 export async function ownerVisits(user: User, filter: { status?: VisitStatus; due?: boolean } = {}): Promise<OwnerVisit[]> {
-  const ids = await hostelIdsOwnedBy(user.id);
+  const ids = await hostelIdsFor(user, 'enquiries');
   if (!ids.length) return [];
   const rows = await ownerRows(and(inArray(vr.hostelId, ids), filter.status ? eq(vr.status, filter.status) : undefined, filter.due ? isDue() : undefined)).orderBy(
     ...(filter.due ? [asc(vr.followUpOn), asc(vr.createdAt)] : [desc(vr.createdAt)]),
@@ -115,7 +115,7 @@ export async function ownerVisits(user: User, filter: { status?: VisitStatus; du
 
 /** Enquiries and joins over the last 90 days, and call-backs due now, in one pass. */
 export async function visitSummary(user: User): Promise<VisitSummary> {
-  const ids = await hostelIdsOwnedBy(user.id);
+  const ids = await hostelIdsFor(user, 'enquiries');
   if (!ids.length) return { received: 0, joined: 0, due: 0 };
   const since = new Date(clock.now().getTime() - 90 * 86_400_000);
   const count = (where: SQL | undefined) => sql<number>`(count(*) filter (where ${where}))::int`;

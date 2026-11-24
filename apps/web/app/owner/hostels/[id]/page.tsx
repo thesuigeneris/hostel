@@ -2,14 +2,14 @@ import { coverPhotoAction, deletePhotoAction, submitHostelAction, updateHostelAc
 import { HostelForm } from '@/components/HostelForm';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Card, Flash } from '@/components/ui';
-import { ownerHostel } from '@/lib/owner';
+import { ownerOnlyHostel } from '@/lib/owner';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string }> };
 
 export default async function OwnerHostelPage({ params, searchParams }: Props) {
   const { id } = await params;
   const q = await searchParams;
-  const h = await ownerHostel(id);
+  const h = await ownerOnlyHostel(id);
   const missing = [!h.roomTypes.length && 'a room type', !h.photos.length && 'a photo'].filter(Boolean);
   const order = h.photos.map((p) => p.id).join(',');
   // A live listing (or one in review) keeps at least one photo; the API refuses to remove the last one.

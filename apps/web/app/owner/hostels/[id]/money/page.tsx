@@ -5,7 +5,7 @@ import { Upsell } from '@/components/Upsell';
 import { Card, cx, Field, Flash, Input, Select, Table, Td } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dateLabel, monthLabel, rupees } from '@/lib/format';
-import { hasPlan, ownerHostel } from '@/lib/owner';
+import { hasPlan, ownerOnlyHostel } from '@/lib/owner';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ month?: string; error?: string; ok?: string }> };
 
@@ -13,7 +13,7 @@ type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ month?: 
 export default async function MoneyPage({ params, searchParams }: Props) {
   const { id } = await params;
   const q = await searchParams;
-  const h = await ownerHostel(id);
+  const h = await ownerOnlyHostel(id);
   if (!hasPlan(h.plan.effective, 'pro')) return <Upsell hostelId={id} plan="pro" feature="Expenses and profit" suspended={h.plan.suspended} />;
   const today = istDate();
   const month = q.month && /^\d{4}-\d{2}$/.test(q.month) ? q.month : monthOf(today);
