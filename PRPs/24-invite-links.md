@@ -1,5 +1,5 @@
 name: "PRP-24: Invite links: claiming a stay or a team place without SMS"
-status: planned
+status: done (see LEDGER.md, PRP-24 section)
 confidence: 8/10. Completes the part of PRP-02 that PRP-01 deferred ("invite links that don't need phone ownership").
 
 ## Goal
@@ -33,18 +33,19 @@ used_at, used_by. One live link per target (making a new one marks the old one u
 | POST | `/invites/:token/claim` | Claim it as the signed-in person |
 
 ## Screens
-- **Owner:** "Share invite link" on an invited resident and on a team member not yet signed in, opening WhatsApp
-  with the link, and "Copy link".
+- **Owner:** "Share invite link" on an invited resident and on a team member not yet signed in: on the website the
+  link is shown once with "Send on WhatsApp"; in the app it goes to the phone's share sheet.
 - **Website:** `/join/[token]`: what it is, sign in to claim, claim, then go to the stay or the hostel workspace.
-- **App:** the same screen at `join/[token]`, reached from the link when the app is installed, or by pasting the code.
+- **App:** the same screen at `join/[token]`, reached by pasting the link under "Have an invite link?" on the
+  profile. Opening links straight into the installed app needs app links configured with the release build.
 
 ## Success criteria
-- [ ] A password account (phone not verified) claims a stay with the link and can then accept it → API test
-- [ ] A different phone, a used, replaced or expired link, and an unknown token are all refused → API tests
-- [ ] A team place claimed by link gives the role at once → API test
-- [ ] Only the hostel's owner (or an admin) makes links → API tests
-- [ ] Website: owner shares a link; a password-only resident claims and accepts → e2e
-- [ ] App: the claim screen claims a stay → app e2e
+- [x] A password account (phone not verified) claims a stay with the link and can then accept it → API test
+- [x] A different phone, a used, replaced or expired link, and an unknown token are all refused → API tests
+- [x] A team place claimed by link gives the role at once → API test
+- [x] Only the hostel's owner, an admin, or a manager (stays only) makes links → API tests
+- [x] Website: owner shares a link; a password-only resident claims and accepts → e2e
+- [x] App: the claim screen claims a stay → app e2e
 
 ## Open questions
 1. Should a claim also mark the phone verified? Default: no. The link proves one invite, not the phone.

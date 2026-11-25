@@ -731,6 +731,22 @@ Gates: typecheck 4/4; lint 492 files; shared **88/88**; app unit **60/60**; API 
 | TEAM-APP | Owner: Team screen. Member: the owner area opens to the hostels they help run, the hostel menu shows only their sections, a warden answers an issue as the hostel | `components/owner/Gate.tsx` (`hostel`), `components/owner/TeamHome.tsx`, `app/owner/hostels/[id]/team.tsx`, `lib/owner.ts` `sectionsFor`, `lib/auth.tsx` | `apps/mobile/e2e/hostel-team.spec.ts`; `test/owner.test.ts` › sections per role; `packages/shared/test/hostel-team.test.ts` | verified on the web build |
 | FIX-MENU-WEEK | A malformed week in a menu path answered 500 | `routes/owner.ts` `weekParam` (400) | `hostel-team.test.ts` › deny by default (calls each route with a malformed week; no server error is logged) | verified |
 
+## PRP-24: invite links, claiming a stay or a team place without SMS (2026-11-24)
+
+Spec: `PRPs/24-invite-links.md`. Open question taken at its default: a claim does not mark the phone verified; the link
+proves one invite only. Production has no free SMS, so without this a resident who signs up with a password never sees
+the stay an owner added (M3 keeps phone linking to verified phones).
+Gates: typecheck 4/4; lint 505 files; shared **90/90**; app unit **60/60**; API **384/384**; web **103/104** in one run
+(the failure is HYD-418 in the owner workspace sweep; `workspaces.spec.ts` alone **4/4**); app **17/17**.
+
+| Req | Requirement | Implementation | Test (red → green) | Status |
+|---|---|---|---|---|
+| INV-MAKE | The owner (or a manager, for stays) makes a link for an open invite or a team place not yet signed in; a new link replaces the old; it works for 7 days; only the token's hash is stored | `invite_links` table (migration `0028`, unique hash); `services/invite-links.ts` `stayInviteLink`, `teamInviteLink`, `issue`; `TEAM_ROUTES` entry for the stay link | `invite-links.test.ts` › who makes links | verified |
+| INV-CLAIM | A signed-in person whose account phone is the invited one claims the stay (then accepts) or the team place (role at once); the link is dead the moment it is used | `claimInvite` (one transaction, row lock, conditional link of `user_id`) | `invite-links.test.ts` › claiming a stay, › claiming a team place. Red: failed with the "used once" write removed (mutation, restored) | verified |
+| INV-SAFE | Another phone is told only the last four digits to use; replaced, expired and unknown links give one identical 404, so links can't be probed; platform accounts can't claim | `liveTarget`, `dead()` | `invite-links.test.ts` › another phone…. Red: failed with the phone check removed and with the expiry removed (mutations, restored) | verified |
+| INV-WEB | Owner: "Share invite link" on open invites and on team members not signed in, shown once with "Send on WhatsApp"; `/join/[token]`: what it is for, sign in or create an account, join; dead links say so | `components/InviteLinkPanel.tsx`, `shareStayInviteAction`, `shareTeamInviteAction`, residents and Team pages, `app/join/[token]/page.tsx`, `app/join/actions.ts` | `e2e/invite-links.spec.ts` with axe (password-only resident claims and accepts) | verified |
+| INV-APP | The same share buttons through the phone's share sheet (WhatsApp where sharing is missing); "Have an invite link?" on the profile; the join screen | `lib/invites.ts`, `components/InviteCodeCard.tsx`, `app/join/[token].tsx`, residents and team screens | `apps/mobile/e2e/invite-links.spec.ts`; `packages/shared/test/invite-links.test.ts` | verified on the web build |
+
 | Open | Next | Status |
 |---|---|---|
 | HYD-418 | React hydration error #418, intermittent, late in full runs, on different pages (`/stay/[id]`, `/hostels-in/[area]`, `/admin/billing` again on 2026-11-24); the minified arguments name an HTML (element) mismatch, not text | open: reproduce in development mode with a real Chrome profile to get React's mismatch message |

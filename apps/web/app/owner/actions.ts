@@ -159,6 +159,23 @@ export async function recordRentAction(form: FormData) {
   }), { ok: 'Rent recorded' });
 }
 
+/** A private invite link (PRP-24): the page shows it once, ready to send. */
+export async function shareStayInviteAction(form: FormData) {
+  const id = str(form, 'hostelId');
+  const rid = str(form, 'residencyId');
+  await run(`/owner/hostels/${id}/residents`, async () => (await api()).owner.stayInviteLink(id, rid), {
+    to: (l) => `/owner/hostels/${id}/residents?for=${encodeURIComponent(rid)}&link=${encodeURIComponent(l.url)}`,
+  });
+}
+
+export async function shareTeamInviteAction(form: FormData) {
+  const id = str(form, 'hostelId');
+  const mid = str(form, 'memberId');
+  await run(`/owner/hostels/${id}/team`, async () => (await api()).owner.teamInviteLink(id, mid), {
+    to: (l) => `/owner/hostels/${id}/team?for=${encodeURIComponent(mid)}&link=${encodeURIComponent(l.url)}`,
+  });
+}
+
 /** The hostel's team (PRP-23): add, change role, remove. */
 export async function addTeamMemberAction(form: FormData) {
   const id = str(form, 'hostelId');

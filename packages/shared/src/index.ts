@@ -7,6 +7,7 @@ export * from './household';
 export * from './hostel-team';
 export * from './offers';
 export * from './ids';
+export * from './invite-links';
 export * from './passwords';
 export * from './owner-admin';
 export * from './pricing';
