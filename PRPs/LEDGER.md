@@ -432,16 +432,16 @@ questions recorded there with safe defaults). Migration `0016_account_deletion`.
 
 | PRP | Area | Status |
 |---|---|---|
-| 02 | Authorization and invite links | planned |
-| 03 | Bed allocation and dates (lost update M5, transaction call M6) | M5 and M6 verified (Backend fixes above); dates planned |
+| 02 | Authorization and invite links | done: see PRP-13, PRP-23 and PRP-24 sections; `trust-boundaries.test.ts` |
+| 03 | Bed allocation and dates (lost update M5, transaction call M6) | M5 and M6 verified (Backend fixes above); dates verified in `time.test.ts` and `resident.test.ts` |
 | 04 | Payment mode separation (M7), late payments (edge case M1) | done: see the PRP-04 section above (mobile screens unverified) |
-| 05 | Workflow completeness against the spec | planned |
+| 05 | Workflow completeness against the spec | done: persona audits above, and PRP-14 to PRP-24 |
 | 06 | Uploads: private attachments, relative URLs, metadata stripping, photo loading (M8–M10) | M8–M10 verified (Backend fixes above); object storage still open |
-| 07 | Responsive and accessible web (M11) | partly covered by PRP-12 (axe + overflow tests added) |
+| 07 | Responsive and accessible web (M11) | done: axe in 17 browser specs, overflow at five widths |
 | 08 | Mobile runtime verification | planned |
 | 09 | Zero-cost deployment configuration (M12) | done (see Deployment and backups) |
 | 10 | Backup and recovery (M13) | done (see Deployment and backups) |
-| 11 | General rate limiting, CSP nonces, review weighting (M4, M14) | planned |
+| 11 | General rate limiting, CSP nonces, review weighting (M4, M14) | done: `rate-limits.test.ts`, `csp.spec.ts`, TRUST-RENT |
 | EXT-SMS | Live MSG91 | blocked: paid, needs approval |
 | EXT-RZP | Razorpay test and live | blocked: account needs approval |
 | EXT-DEPLOY | Public deployment | blocked: needs approval |
