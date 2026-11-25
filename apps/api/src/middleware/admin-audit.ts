@@ -31,6 +31,8 @@ const DESCRIBE: Record<string, string> = {
   'POST /owner/hostels/:id/residents/:rid/deposit/refund': 'Recorded a deposit refund',
   'POST /owner/hostels/:id/expenses': 'Added an expense',
   'DELETE /owner/hostels/:id/expenses/:eid': 'Deleted an expense',
+  'POST /owner/hostels/:id/residents/:rid/invite-link': 'Made an invite link for a resident',
+  'POST /owner/hostels/:id/team/:mid/invite-link': 'Made an invite link for a team member',
   'POST /owner/reviews/:id/reply': 'Replied to a review',
   'POST /issues/:id/updates': 'Updated an issue',
   'PATCH /posts/:id': 'Hid, showed or pinned a post',

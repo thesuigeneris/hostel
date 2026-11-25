@@ -59,6 +59,7 @@ import {
   SUBSCRIPTION_STATUSES,
   HOSTEL_EXPENSE_CATEGORIES,
   HOSTEL_TEAM_ROLES,
+  INVITE_KINDS,
   VISIT_OUTCOMES,
   VISIT_STATUSES,
 } from '@hostels/shared';
@@ -828,6 +829,26 @@ export const hostelTeam = pgTable(
     index('hostel_team_user_idx').on(t.userId),
     index('hostel_team_phone_idx').on(t.phone),
   ],
+);
+
+/** PRP-24: a private link to claim an invited stay or a team place without SMS. Only the token's hash is kept. */
+export const inviteKindEnum = pgEnum('invite_kind', INVITE_KINDS);
+export const inviteLinks = pgTable(
+  'invite_links',
+  {
+    id: text('id').primaryKey(),
+    kind: inviteKindEnum('kind').notNull(),
+    targetId: text('target_id').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    usedBy: text('used_by').references(() => users.id),
+  },
+  (t) => [uniqueIndex('invite_links_token').on(t.tokenHash), index('invite_links_target_idx').on(t.kind, t.targetId)],
 );
 
 /** PRP-22: an owner's in-app reminder about a month's unpaid rent; one per stay, month and IST day. */

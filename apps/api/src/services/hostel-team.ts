@@ -18,6 +18,7 @@ export const TEAM_ROUTES: ReadonlyMap<string, TeamArea> = new Map<string, TeamAr
   ['GET /owner/hostels/:id/residents', 'residents'],
   ['POST /owner/hostels/:id/residents', 'residents.edit'],
   ['POST /owner/hostels/:id/residents/:rid/end', 'residents.edit'],
+  ['POST /owner/hostels/:id/residents/:rid/invite-link', 'residents.edit'],
   ['GET /owner/hostels/:id/rent', 'rent'],
   ['PUT /owner/hostels/:id/rent/:rid', 'rent'],
   ['POST /owner/hostels/:id/rent/remind', 'rent'],

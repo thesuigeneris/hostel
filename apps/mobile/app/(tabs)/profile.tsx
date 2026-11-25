@@ -2,6 +2,7 @@ import { dateLabel, istDate, type MyVisit, titleCase, VISIT_STATUS_LABEL, visitN
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, Share, Text } from 'react-native';
+import { InviteCodeCard } from '@/components/InviteCodeCard';
 import { Badge, Button, Card, Empty, ErrorText, Field, H2, Loading, Notice, P, Row, Screen } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -96,6 +97,7 @@ export default function Profile() {
         <Button title="Save" variant="secondary" onPress={save} busy={busy} disabled={!name.trim()} />
       </Card>
 
+      {user.role !== 'staff' && user.role !== 'admin' && <InviteCodeCard />}
       <Card tone="brand">
         {/* Staff (field reps) don't own hostels: they get the console only. */}
         {user.role !== 'staff' && (

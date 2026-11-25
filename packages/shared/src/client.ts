@@ -121,6 +121,7 @@ import type { Deposit, DepositInput, DepositRefundInput, OwnerDeposits } from '.
 import type { HostelExpense, HostelExpenseInput, MonthProfit } from './hostel-expenses';
 import type { RemindAllResult, RentReminder, RentReminderInput } from './rent-reminders';
 import type { HostelTeamRole, MyTeamHostel, TeamMember, TeamMemberInput } from './hostel-team';
+import type { InviteClaim, InviteInfo, InviteLink } from './invite-links';
 import type { AdminFlat, AdminFlatReport, FlatCard, FlatDetail, FlatInput, FlatSearch, FlatStatus, FlatUpdate, MyFlat, MyFlats } from './flats';
 import type { AdminOffer, Brand, BrandInput, OfferClaim, OfferInput, OfferView } from './offers';
 import type { Meal } from './pricing';
@@ -221,6 +222,9 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
         request<Residency>(`/me/residencies/${id}`, { method: 'PATCH', body: { directoryOptIn } }),
       /** "Got it" on rent reminders for this stay; the owner sees them as seen. */
       rentRemindersSeen: (id: string) => request<{ seen: number }>(`/me/residencies/${seg(id)}/rent-reminders/seen`, { method: 'POST' }),
+      /** What an invite link is for, and claiming it as the signed-in person (PRP-24). */
+      invite: (token: string) => request<InviteInfo>(`/invites/${seg(token)}`),
+      claimInvite: (token: string) => request<InviteClaim>(`/invites/${seg(token)}/claim`, { method: 'POST' }),
       /** Hostels I help run on an owner's team (PRP-23), and leaving one. */
       team: () => request<MyTeamHostel[]>('/me/team'),
       leaveTeam: (memberId: string) => request<{ ok: true }>(`/me/team/${seg(memberId)}/leave`, { method: 'POST' }),
@@ -315,6 +319,9 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       addTeamMember: (id: string, input: TeamMemberInput) => request<TeamMember>(`/owner/hostels/${seg(id)}/team`, { body: input }),
       setTeamRole: (id: string, mid: string, role: HostelTeamRole) => request<TeamMember>(`/owner/hostels/${seg(id)}/team/${seg(mid)}`, { method: 'PATCH', body: { role } }),
       removeTeamMember: (id: string, mid: string) => request<{ ok: true }>(`/owner/hostels/${seg(id)}/team/${seg(mid)}`, { method: 'DELETE' }),
+      /** A private link to claim an invited stay or a team place without SMS (PRP-24); a new one replaces the old. */
+      stayInviteLink: (id: string, rid: string) => request<InviteLink>(`/owner/hostels/${seg(id)}/residents/${seg(rid)}/invite-link`, { method: 'POST' }),
+      teamInviteLink: (id: string, mid: string) => request<InviteLink>(`/owner/hostels/${seg(id)}/team/${seg(mid)}/invite-link`, { method: 'POST' }),
       /** Deposits for residents the owner added (PRP-20); a refund is final. */
       deposits: (id: string) => request<OwnerDeposits>(`/owner/hostels/${seg(id)}/deposits`),
       recordDeposit: (id: string, rid: string, input: DepositInput) =>

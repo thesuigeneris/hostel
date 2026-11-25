@@ -11,6 +11,7 @@ import { listAreas, liveHostelRow, liveSlugs, publicHostelBySlug } from '../serv
 import { recordView } from '../services/insights';
 import { hostelReviews } from '../services/residents';
 import { searchHostels, suggest } from '../services/search';
+import { inviteInfo } from '../services/invite-links';
 
 export const publicRoutes = new Hono<AppEnv>()
   .get('/', async (c) => c.json(await health()))
@@ -18,6 +19,8 @@ export const publicRoutes = new Hono<AppEnv>()
   // Not under /hostels/: a hostel could be called "suggest".
   .get('/suggest', async (c) => c.json(await suggest(parseQuery(c, suggestSchema))))
   .get('/areas', async (c) => c.json(await listAreas()))
+  // What an invite link is for, before signing in to claim it (PRP-24).
+  .get('/invites/:token', async (c) => c.json(await inviteInfo(c.req.param('token'))))
   .get('/sitemap-data', async (c) => c.json({ hostels: await liveSlugs(), areas: await listAreas() }))
   .get('/food-partners', async (c) => c.json(await listFoodPartners(true)))
   .get('/hostels/:slug', async (c) => c.json(await publicHostelBySlug(c.req.param('slug'))))

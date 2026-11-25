@@ -7,6 +7,7 @@ import { RoleGate } from '@/components/owner/Gate';
 import { Choice, HostelHeader, Upsell, whileLoading } from '@/components/owner/parts';
 import { Badge, Button, Card, Empty, ErrorText, Field, H2, Notice, P, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
+import { shareInvite } from '@/lib/invites';
 import { checkResident, hasPlan, isDate } from '@/lib/owner';
 import { useAction } from '@/lib/ownerAction';
 import { theme } from '@/lib/theme';
@@ -87,7 +88,7 @@ function Residents() {
       <P muted>For a move-out date ahead, the resident keeps access to the board and issues until that day, then the stay ends on its own.</P>
       {held !== null && <P muted>Deposits held now: {rupees(held)}. Each resident sees the same record.</P>}
       {current.length === 0 ? <Empty title="No residents yet" /> : current.map((r) => (
-        <ResidentCard key={r.id} canEdit={canAdd} r={r} roomLabel={room(r.roomTypeId) ? SHARING_LABEL[room(r.roomTypeId)!.sharing] : '—'} hostelId={id} a={a} onEnded={s.reload} today={today}>
+        <ResidentCard key={r.id} canEdit={canAdd} hostelName={h.name} r={r} roomLabel={room(r.roomTypeId) ? SHARING_LABEL[room(r.roomTypeId)!.sharing] : '—'} hostelId={id} a={a} onEnded={s.reload} today={today}>
           {held !== null && r.source === 'owner' && r.status === 'active' && <DepositPanel hostelId={id} r={r} d={deposits.get(r.id) ?? null} a={a} onSaved={s.reload} />}
         </ResidentCard>
       ))}
@@ -111,7 +112,7 @@ function Residents() {
   );
 }
 
-function ResidentCard({ r, canEdit, roomLabel, hostelId, a, onEnded, today, children }: { r: Residency; canEdit: boolean; roomLabel: string; hostelId: string; a: ReturnType<typeof useAction>; onEnded: () => void; today: string; children?: ReactNode }) {
+function ResidentCard({ r, canEdit, hostelName, roomLabel, hostelId, a, onEnded, today, children }: { r: Residency; canEdit: boolean; hostelName: string; roomLabel: string; hostelId: string; a: ReturnType<typeof useAction>; onEnded: () => void; today: string; children?: ReactNode }) {
   const [end, setEnd] = useState(r.endDate ?? today);
   const [open, setOpen] = useState(false);
   const label = residencyLabel(r, today);
@@ -133,6 +134,16 @@ function ResidentCard({ r, canEdit, roomLabel, hostelId, a, onEnded, today, chil
       </Row>
       <P muted>{phoneLabel(r.phone)} · {roomLabel} · {rupees(r.monthlyRent)} · since {dateLabel(r.startDate)}</P>
       {r.source === 'subscription' && <P muted>Their stay ends with their plan.</P>}
+      {canEdit && r.source === 'owner' && r.status === 'invited' && !r.userId && (
+        <Button
+          small
+          variant="secondary"
+          title="Share invite link"
+          label={`Share an invite link with ${r.name || phoneLabel(r.phone)}`}
+          busy={a.busy === `link-${r.id}`}
+          onPress={() => a.run(`link-${r.id}`, async () => shareInvite('stay', hostelName, r.phone, await api.owner.stayInviteLink(hostelId, r.id)), 'Invite link made. It works once, for 7 days.')}
+        />
+      )}
       {canEdit && r.source === 'owner' && r.status === 'invited' && (
         <Button small title="Withdraw invite" variant="secondary" busy={a.busy === key} onPress={() => submit(today)} />
       )}

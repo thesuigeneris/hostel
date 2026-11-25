@@ -6,6 +6,7 @@ import { RoleGate } from '@/components/owner/Gate';
 import { Choice, HostelHeader, Upsell, whileLoading } from '@/components/owner/parts';
 import { Badge, Button, Card, Empty, ErrorText, Field, H2, Notice, P, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
+import { shareInvite } from '@/lib/invites';
 import { hasPlan } from '@/lib/owner';
 import { confirm, useAction } from '@/lib/ownerAction';
 import { theme } from '@/lib/theme';
@@ -84,6 +85,16 @@ function Team() {
                 options={ROLE_OPTIONS}
                 onChange={(r) => a.run(`role-${m.id}`, async () => { await api.owner.setTeamRole(id, m.id, r); await s.reload(); }, 'Role changed')}
               />
+              {!m.signedIn && (
+                <Button
+                  small
+                  variant="secondary"
+                  title="Share invite link"
+                  label={`Share an invite link with ${m.name}`}
+                  busy={a.busy === `link-${m.id}`}
+                  onPress={() => a.run(`link-${m.id}`, async () => shareInvite('team', h.name, m.phone, await api.owner.teamInviteLink(id, m.id)), 'Invite link made. It works once, for 7 days.')}
+                />
+              )}
               <Button
                 small
                 variant="ghost"

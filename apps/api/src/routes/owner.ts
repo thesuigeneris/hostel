@@ -56,6 +56,7 @@ import { ownerVisits, setVisitFollowUp, setVisitStatus, visitSummary } from '../
 import { ownerDeposits, recordDeposit, refundDeposit } from '../services/deposits';
 import { remindAllRent, remindRent } from '../services/rent-reminders';
 import { addTeamMember, hostelTeam, removeTeamMember, setTeamRole } from '../services/hostel-team';
+import { stayInviteLink, teamInviteLink } from '../services/invite-links';
 import { addExpense, deleteExpense, listExpenses, monthProfit } from '../services/hostel-expenses';
 
 const dateQuery = z.object({ date: z.string().refine(isValidDate).optional() });
@@ -175,6 +176,9 @@ export const ownerRoutes = new Hono<AppEnv>()
     return c.json(await setTeamRole(c.get('user'), c.req.param('id'), c.req.param('mid'), role));
   })
   .delete('/owner/hostels/:id/team/:mid', async (c) => c.json(await removeTeamMember(c.get('user'), c.req.param('id'), c.req.param('mid'))))
+  // Invite links (PRP-24): claim an invited stay or a team place without SMS; a new link replaces the old one.
+  .post('/owner/hostels/:id/residents/:rid/invite-link', async (c) => c.json(await stayInviteLink(c.get('user'), c.req.param('id'), c.req.param('rid')), 201))
+  .post('/owner/hostels/:id/team/:mid/invite-link', async (c) => c.json(await teamInviteLink(c.get('user'), c.req.param('id'), c.req.param('mid')), 201))
   // Deposits (PRP-20): recorded for residents the owner added; a refund is final.
   .get('/owner/hostels/:id/deposits', async (c) => c.json(await ownerDeposits(c.get('user'), c.req.param('id'))))
   .put('/owner/hostels/:id/residents/:rid/deposit', async (c) =>

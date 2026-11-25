@@ -1,5 +1,6 @@
 import { accessAllows, istDate, phoneLabel, residencyLabel } from '@hostels/shared';
-import { addResidentAction, endResidentAction } from '@/app/owner/actions';
+import { addResidentAction, endResidentAction, shareStayInviteAction } from '@/app/owner/actions';
+import { InviteLinkPanel } from '@/components/InviteLinkPanel';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Upsell } from '@/components/Upsell';
 import { Badge, Card, Field, Flash, Input, Select, Table, Td } from '@/components/ui';
@@ -8,7 +9,7 @@ import { dateLabel, rupees, SHARING_LABEL } from '@/lib/format';
 import { hasPlan, hostelFor } from '@/lib/owner';
 import { Deposits } from './Deposits';
 
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string; for?: string; link?: string }> };
 
 export default async function ResidentsPage({ params, searchParams }: Props) {
   const { id } = await params;
@@ -30,6 +31,10 @@ export default async function ResidentsPage({ params, searchParams }: Props) {
   return (
     <div className="space-y-6">
       <Flash error={q.error} ok={q.ok} />
+      {(() => {
+        const r = q.link && residents.find((x) => x.id === q.for);
+        return r ? <InviteLinkPanel kind="stay" hostelName={h.name} name={r.name} phone={r.phone} url={q.link!} /> : null;
+      })()}
       {!pro ? (
         <Upsell hostelId={id} plan="pro" feature="The resident register" suspended={h.plan.suspended} />
       ) : canAdd ? (
@@ -81,6 +86,14 @@ export default async function ResidentsPage({ params, searchParams }: Props) {
                   {canAdd &&
                     r.source === 'owner' &&
                     (r.status === 'invited' ? (
+                      <div className="flex flex-wrap items-center gap-2">
+                      {!r.userId && (
+                        <form action={shareStayInviteAction}>
+                          <input type="hidden" name="hostelId" value={id} />
+                          <input type="hidden" name="residencyId" value={r.id} />
+                          <SubmitButton size="sm" variant="secondary" aria-label={`Share an invite link with ${r.name || phoneLabel(r.phone)}`}>Share invite link</SubmitButton>
+                        </form>
+                      )}
                       <form action={endResidentAction}>
                         <input type="hidden" name="hostelId" value={id} />
                         <input type="hidden" name="residencyId" value={r.id} />
@@ -88,6 +101,7 @@ export default async function ResidentsPage({ params, searchParams }: Props) {
                         <input type="hidden" name="endDate" value={today} />
                         <SubmitButton size="sm" variant="ghost" confirm={`Withdraw the invite to +91 ${r.phone}?`}>Withdraw invite</SubmitButton>
                       </form>
+                      </div>
                     ) : (
                       <form action={endResidentAction} className="flex flex-wrap items-center gap-2">
                         <input type="hidden" name="hostelId" value={id} />

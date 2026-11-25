@@ -77,6 +77,10 @@ export const LIMITED: [method: 'GET' | 'POST' | 'PUT', path: string, rule: RateL
   ['POST', '/owner/hostels/:id/rent/:rid/remind', 'write', 'person'],
   ['POST', '/me/residencies/:id/rent-reminders/seen', 'write', 'person'],
   ['POST', '/owner/hostels/:id/team', 'write', 'person'],
+  ['GET', '/invites/:token', 'view', 'ip'],
+  ['POST', '/invites/:token/claim', 'write', 'person'],
+  ['POST', '/owner/hostels/:id/residents/:rid/invite-link', 'write', 'person'],
+  ['POST', '/owner/hostels/:id/team/:mid/invite-link', 'write', 'person'],
   ['GET', '/uploads/:key', 'photo', 'ip'],
 ];
 

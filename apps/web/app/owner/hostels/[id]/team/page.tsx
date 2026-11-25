@@ -1,12 +1,13 @@
 import { HOSTEL_TEAM_MAX, HOSTEL_TEAM_ROLE_LABEL, HOSTEL_TEAM_ROLE_SUMMARY, HOSTEL_TEAM_ROLES, phoneLabel } from '@hostels/shared';
-import { addTeamMemberAction, removeTeamMemberAction, setTeamRoleAction } from '@/app/owner/actions';
+import { addTeamMemberAction, removeTeamMemberAction, setTeamRoleAction, shareTeamInviteAction } from '@/app/owner/actions';
+import { InviteLinkPanel } from '@/components/InviteLinkPanel';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Upsell } from '@/components/Upsell';
 import { Badge, Card, Field, Flash, Input, Select, Table, Td } from '@/components/ui';
 import { api } from '@/lib/api';
 import { hasPlan, ownerOnlyHostel } from '@/lib/owner';
 
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string; for?: string; link?: string }> };
 
 export default async function TeamPage({ params, searchParams }: Props) {
   const { id } = await params;
@@ -14,10 +15,12 @@ export default async function TeamPage({ params, searchParams }: Props) {
   const h = await ownerOnlyHostel(id);
   if (!hasPlan(h.plan.effective, 'pro')) return <Upsell hostelId={id} plan="pro" feature="A team with its own logins" suspended={h.plan.suspended} />;
   const team = await (await api()).owner.team(id);
+  const sharing = q.link ? team.find((m) => m.id === q.for) : undefined;
 
   return (
     <div className="space-y-6">
       <Flash error={q.error} ok={q.ok} />
+      {sharing && q.link && <InviteLinkPanel kind="team" hostelName={h.name} name={sharing.name} phone={sharing.phone} url={q.link} />}
       <Card>
         <h2 className="font-semibold">Add someone to the team</h2>
         <p className="mt-1 text-sm text-ink-soft">
@@ -68,7 +71,14 @@ export default async function TeamPage({ params, searchParams }: Props) {
                   </form>
                 </Td>
                 <Td>{m.signedIn ? <Badge tone="green">Signed in</Badge> : <Badge tone="gray">Not signed in yet</Badge>}</Td>
-                <Td>
+                <Td className="space-y-2">
+                  {!m.signedIn && (
+                    <form action={shareTeamInviteAction}>
+                      <input type="hidden" name="hostelId" value={id} />
+                      <input type="hidden" name="memberId" value={m.id} />
+                      <SubmitButton size="sm" variant="secondary" aria-label={`Share an invite link with ${m.name}`}>Share invite link</SubmitButton>
+                    </form>
+                  )}
                   <form action={removeTeamMemberAction}>
                     <input type="hidden" name="hostelId" value={id} />
                     <input type="hidden" name="memberId" value={m.id} />
