@@ -35,3 +35,12 @@ describe('format', () => {
     expect(refundMessage({ ...late, paymentMode: 'simulated' })).toEndWith('It was a simulated payment, so no money moved.');
   });
 });
+
+describe('failure titles', () => {
+  test('a server fault, a refused request and a lost connection read differently', async () => {
+    const { ApiError, failureTitle } = await import('../src/client');
+    expect(failureTitle(new ApiError(500, 'internal', 'Something went wrong'))).toBe('Hostels is having trouble');
+    expect(failureTitle(new ApiError(404, 'not_found', 'Not found'))).toBe('Something went wrong');
+    expect(failureTitle(new TypeError('fetch failed'))).toBe("Can't reach Hostels");
+  });
+});

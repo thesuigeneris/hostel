@@ -104,7 +104,8 @@ can't run on, restore the backup taken just before the upgrade instead.
 
 ## Operating it
 
-- **Health:** `https://api.example.in/` (`db`, payment and OTP modes); the containers have health checks and restart
+- **Health:** `https://api.example.in/` (`db`, payment and OTP modes, HTTP 200); `https://api.example.in/ready` answers
+  503 while the database is unreachable, and the API container's health check uses it. The containers restart
   on failure.
 - **Logs:** `docker compose … logs -f api` (jobs log what they changed, e.g. `[jobs] tenantInvoices=2`).
 - **Refunds:** payments that arrived after their bill closed are listed under Payments to refund on the admin billing

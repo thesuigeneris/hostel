@@ -6,7 +6,7 @@ import { parseQuery } from '../lib/validate';
 import { type AppEnv, bearerToken } from '../middleware/auth';
 import { listFoodPartners, publicMenu } from '../services/food';
 import { getSessionUser } from '../services/auth';
-import { health } from '../services/health';
+import { health, readiness } from '../services/health';
 import { listAreas, liveHostelRow, liveSlugs, publicHostelBySlug } from '../services/listings';
 import { recordView } from '../services/insights';
 import { hostelReviews } from '../services/residents';
@@ -15,6 +15,11 @@ import { inviteInfo } from '../services/invite-links';
 
 export const publicRoutes = new Hono<AppEnv>()
   .get('/', async (c) => c.json(await health()))
+  // Readiness for deploy and uptime checks: 503 while the database is unreachable.
+  .get('/ready', async (c) => {
+    const ready = await readiness();
+    return c.json(ready, ready.ok ? 200 : 503);
+  })
   .get('/hostels', async (c) => c.json(await searchHostels(parseQuery(c, searchSchema))))
   // Not under /hostels/: a hostel could be called "suggest".
   .get('/suggest', async (c) => c.json(await suggest(parseQuery(c, suggestSchema))))
