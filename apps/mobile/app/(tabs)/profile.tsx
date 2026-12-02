@@ -1,5 +1,5 @@
 import { dateLabel, istDate, type MyVisit, titleCase, VISIT_STATUS_LABEL, visitNextStep } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, Share, Text } from 'react-native';
 import { InviteCodeCard } from '@/components/InviteCodeCard';

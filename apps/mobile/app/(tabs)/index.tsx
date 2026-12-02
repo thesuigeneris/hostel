@@ -1,6 +1,7 @@
 import { type Area, GENDER_LABEL, GENDER_TYPES, type HostelSummary, rupees, SHARING_LABEL, SHARING_TYPES, type Suggestion, suggestionDetail } from '@hostels/shared';
 import * as Location from 'expo-location';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { HostelCard } from '@/components/HostelCard';

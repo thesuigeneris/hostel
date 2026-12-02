@@ -1,5 +1,5 @@
 import { dateLabel, DIETS, type Diet, FOOD_PLANS, type MealPlan, rupees } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text } from 'react-native';
 import { Button, Card, Chip, Empty, ErrorState, ErrorText, H2, Loading, P, Row, Screen } from '@/components/ui';

@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import { type ComponentRef, createContext, type ReactNode, useCallback, useContext, useEffect, useRef } from 'react';
 import {
   ActivityIndicator,
+  Dimensions,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,17 +18,47 @@ import { theme } from '@/lib/theme';
 const c = theme.colors;
 const sp = theme.spacing;
 
+/** Scrolls the screen so a point given in window coordinates is in view. */
+const RevealContext = createContext<((windowY: number) => void) | null>(null);
+const REVEAL_MARGIN = 96;
+
 export function Screen({ children, refreshing, onRefresh, padded = true }: { children: ReactNode; refreshing?: boolean; onRefresh?: () => void; padded?: boolean }) {
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const offset = useRef(0);
+  const reveal = useCallback((windowY: number) => {
+    const { height } = Dimensions.get('window');
+    if (windowY >= REVEAL_MARGIN && windowY <= height - REVEAL_MARGIN) return;
+    scroll.current?.scrollTo({ y: Math.max(0, offset.current + windowY - height / 3), animated: true });
+  }, []);
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: c.bg }}
-      contentContainerStyle={padded ? { padding: sp.lg, paddingBottom: sp.xxl * 2, gap: sp.lg } : undefined}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={c.brand} /> : undefined}
-    >
-      {children}
-    </ScrollView>
+    <RevealContext.Provider value={reveal}>
+      <ScrollView
+        ref={scroll}
+        onScroll={(e) => {
+          offset.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={32}
+        style={{ flex: 1, backgroundColor: c.bg }}
+        contentContainerStyle={padded ? { padding: sp.lg, paddingBottom: sp.xxl * 2, gap: sp.lg } : undefined}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={c.brand} /> : undefined}
+      >
+        {children}
+      </ScrollView>
+    </RevealContext.Provider>
   );
+}
+
+/** A message that appears off-screen, such as an error above a long form, is scrolled into view. */
+function useRevealed(message: ReactNode) {
+  const reveal = useContext(RevealContext);
+  const ref = useRef<ComponentRef<typeof Text>>(null);
+  useEffect(() => {
+    if (!message || !reveal) return;
+    const t = setTimeout(() => ref.current?.measureInWindow((_x: number, y: number) => reveal(y)), 60);
+    return () => clearTimeout(t);
+  }, [message, reveal]);
+  return ref;
 }
 
 export function Card({ children, style, tone }: { children: ReactNode; style?: ViewStyle; tone?: 'brand' | 'food' | 'danger' }) {
@@ -124,13 +155,15 @@ export function Field({ label, hint, ...props }: TextInputProps & { label: strin
 }
 
 export function ErrorText({ children }: { children: ReactNode }) {
+  const ref = useRevealed(children);
   if (!children) return null;
-  return <Text accessibilityRole="alert" style={{ color: c.danger, fontSize: 14 }}>{children}</Text>;
+  return <Text ref={ref} accessibilityRole="alert" style={{ color: c.danger, fontSize: 14 }}>{children}</Text>;
 }
 
 export function Notice({ children }: { children: ReactNode }) {
+  const ref = useRevealed(children);
   if (!children) return null;
-  return <Text style={{ color: c.brand, fontSize: 14, backgroundColor: c.brandSoft, padding: sp.md, borderRadius: theme.radius.sm, overflow: 'hidden' }}>{children}</Text>;
+  return <Text ref={ref} style={{ color: c.brand, fontSize: 14, backgroundColor: c.brandSoft, padding: sp.md, borderRadius: theme.radius.sm, overflow: 'hidden' }}>{children}</Text>;
 }
 
 export function Loading() {

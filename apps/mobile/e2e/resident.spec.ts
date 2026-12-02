@@ -24,6 +24,25 @@ test('a resident logs in with a code and sees their plan and hostel', async ({ p
   expect(errors).toEqual([]);
 });
 
+test('a new review starts unscored, and its button says what is missing', async ({ page }) => {
+  const errors = pageErrors(page);
+  await logIn(page, PHONE.tenant);
+  await page.goto('/stay');
+  await page.getByRole('button', { name: 'Hostel community' }).click();
+  await page.getByText('Review', { exact: true }).click();
+  await page.getByRole('textbox', { name: 'Your review' }).fill('Clean rooms, quick WiFi fixes and good food.');
+  const post = page.getByRole('button', { name: 'Post review' });
+  await post.click();
+  await expect(page.getByText('Choose a score for Overall')).toBeInViewport();
+
+  // Overall, cleanliness, safety and owner response are required; food keeps "Didn't eat here".
+  const fives = page.getByRole('button', { name: '★★★★★', exact: true });
+  for (const i of [0, 1, 3, 4]) await fives.nth(i).click();
+  await post.click();
+  await expect(page.getByText('Thanks! Your review is live.')).toBeInViewport();
+  expect(errors).toEqual([]);
+});
+
 test('an account without a password is deleted only with a fresh texted code', async ({ page }) => {
   const errors = pageErrors(page);
   await logIn(page, '9555500101');

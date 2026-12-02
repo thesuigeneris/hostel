@@ -75,8 +75,10 @@ export function issueMoves(issue: IssueState, canManage: boolean, now: number = 
   return [...moves, ...reporter].map((s) => ({ status: s, label: MOVE_LABEL[s], primary: s !== 'open' }));
 }
 
-export type Scores = { rating: number; cleanliness: number; food: number | null; safety: number; responsiveness: number };
-export const DEFAULT_SCORES: Scores = { rating: 4, cleanliness: 4, food: null, safety: 4, responsiveness: 4 };
+export type Scores = { rating: number | null; cleanliness: number | null; food: number | null; safety: number | null; responsiveness: number | null };
+/** A new review starts unscored, so no score counts toward a rating unless the resident chose it. */
+export const DEFAULT_SCORES: Scores = { rating: null, cleanliness: null, food: null, safety: null, responsiveness: null };
+const REQUIRED_SCORES = [['rating', 'Overall'], ['cleanliness', 'Cleanliness'], ['safety', 'Safety'], ['responsiveness', 'Owner response']] as const;
 
 /** The form starts from your existing review, so editing changes it rather than starting over. */
 export function scoresFrom(review: MyResidency['review']): Scores {
@@ -87,6 +89,8 @@ export function scoresFrom(review: MyResidency['review']): Scores {
 
 /** Builds the review to send, or the first problem to show. Same rules as the API. */
 export function buildReview(scores: Scores, body: string): { ok: true; input: ReviewInput } | { ok: false; error: string } {
+  const unscored = REQUIRED_SCORES.find(([key]) => scores[key] === null);
+  if (unscored) return { ok: false, error: `Choose a score for ${unscored[1]}` };
   const parsed = reviewInputSchema.safeParse({ ...scores, body });
   if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? 'Check your review' };
   return { ok: true, input: parsed.data };

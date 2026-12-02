@@ -100,7 +100,7 @@ export default async function OwnerHome() {
                     {h.partnerStatus === 'applied' && <Badge tone="food">Partner review pending</Badge>}
                   </div>
                   <div className="mt-3 text-sm text-ink-soft">
-                    {h.roomTypes.length} room types · {h.roomTypes.reduce((n, r) => n + r.bedsAvailable, 0)} beds free · from{' '}
+                    {h.roomTypes.length} {h.roomTypes.length === 1 ? 'room type' : 'room types'} · {h.roomTypes.reduce((n, r) => n + r.bedsAvailable, 0)} beds free · from{' '}
                     {rupees(h.roomTypes.length ? Math.min(...h.roomTypes.map((r) => r.monthlyRent)) : null)}
                     {h.ratings.rating !== null && ` · ★ ${h.ratings.rating.toFixed(1)} (${h.ratings.reviewCount})`}
                   </div>

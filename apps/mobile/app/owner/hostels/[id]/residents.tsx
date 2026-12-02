@@ -35,7 +35,7 @@ function Residents() {
   const [phone, setPhone] = useState('');
   const [name, setName] = useState('');
   const [roomTypeId, setRoomTypeId] = useState<string>('');
-  const [rent, setRent] = useState('');
+  const [rent, setRent] = useState<string | null>(null);
   const [since, setSince] = useState(today);
   const [showPast, setShowPast] = useState(false);
   const gate = whileLoading(s);
@@ -46,7 +46,8 @@ function Residents() {
   const room = (rid: string | null) => h.roomTypes.find((r) => r.id === rid);
   const current = residents.filter((r) => r.status === 'active' || r.status === 'invited');
   const past = residents.filter((r) => r.status === 'ended' || r.status === 'declined');
-  const rentValue = rent || String(room(roomTypeId || null)?.monthlyRent ?? h.roomTypes[0]?.monthlyRent ?? '');
+  // The room's rent shows until the owner types, and a cleared field stays cleared.
+  const rentValue = rent ?? String(room(roomTypeId || null)?.monthlyRent ?? h.roomTypes[0]?.monthlyRent ?? '');
 
   function add() {
     if (!/^\d+$/.test(rentValue)) return a.setError('Enter the monthly rent in rupees');
@@ -57,7 +58,7 @@ function Residents() {
       await api.owner.addResident(id, c.value);
       setPhone('');
       setName('');
-      setRent('');
+      setRent(null);
       await s.reload();
     }, 'Resident added. They get an invite when they log in with this number.');
   }
@@ -132,7 +133,7 @@ function ResidentCard({ r, canEdit, hostelName, roomLabel, hostelId, a, onEnded,
         <Badge label={label} tone={r.status === 'invited' || leaving ? 'food' : 'green'} />
         {r.source === 'subscription' && <Badge label="Subscriber" tone="green" />}
       </Row>
-      <P muted>{phoneLabel(r.phone)} · {roomLabel} · {rupees(r.monthlyRent)} · since {dateLabel(r.startDate)}</P>
+      <P muted>{[phoneLabel(r.phone), roomLabel, r.monthlyRent === null ? null : rupees(r.monthlyRent), `since ${dateLabel(r.startDate)}`].filter(Boolean).join(' · ')}</P>
       {r.source === 'subscription' && <P muted>Their stay ends with their plan.</P>}
       {canEdit && r.source === 'owner' && r.status === 'invited' && !r.userId && (
         <Button

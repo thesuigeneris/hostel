@@ -52,6 +52,7 @@ function Rent() {
   const { h, sheet } = s.data!;
   const dueNow = month <= today.slice(0, 7);
   const unpaid = sheet ? sheet.rows.filter((r) => r.status !== 'paid').length : 0;
+  const rowAction = !!a.last && a.last !== 'remind-all';
 
   async function remindAll() {
     const result = await a.run('remind-all', () => api.owner.remindAllRent(id, { month, message: note }));
@@ -73,8 +74,8 @@ function Rent() {
             <Stat label="Collected" value={rupees(sheet.totals.collected)} />
             <Stat label="Still unpaid" value={rupees(Math.max(0, sheet.totals.due - sheet.totals.collected))} hint={`${sheet.totals.unpaid} of ${sheet.rows.length} residents`} />
           </StatGrid>
-          <ErrorText>{a.error ?? s.error}</ErrorText>
-          <Notice>{a.ok}</Notice>
+          <ErrorText>{(rowAction ? null : a.error) ?? s.error}</ErrorText>
+          <Notice>{rowAction ? null : a.ok}</Notice>
           {unpaid > 0 && dueNow && (
             <Card>
               <H2>Remind in the app</H2>
@@ -98,11 +99,14 @@ function Rent() {
 type RowProps = { row: RentSheet['rows'][number]; month: string; today: string; hostel: { id: string; name: string }; a: ReturnType<typeof useAction>; onSaved: () => Promise<void> | void };
 
 function RentRow({ row, month, today, hostel, a, onSaved }: RowProps) {
-  const [d, setD] = useState(() => rentDraft(row, today));
+  const [d, setD] = useState(() => rentDraft(row));
+  const [invalid, setInvalid] = useState<string | null>(null);
   const who = row.name || phoneLabel(row.phone);
+  const mine = a.last === `rent-${row.residencyId}` || a.last === `remind-${row.residencyId}`;
   function save() {
     const c = rentInput(d, month);
-    if (!c.ok) return a.setError(c.error);
+    setInvalid(c.ok ? null : c.error);
+    if (!c.ok) return;
     a.run(`rent-${row.residencyId}`, async () => {
       await api.owner.recordRent(hostel.id, row.residencyId, c.value);
       await onSaved();
@@ -123,8 +127,8 @@ function RentRow({ row, month, today, hostel, a, onSaved }: RowProps) {
       </Row>
       <P muted>{phoneLabel(row.phone)} · due {rupees(row.amountDue)}</P>
       {row.reminder ? <P muted>{reminderStatusLabel(row.reminder)}</P> : null}
-      <Field label="Amount paid" keyboardType="number-pad" value={d.amountPaid} onChangeText={(v) => setD({ ...d, amountPaid: v.replace(/\D/g, '') })} maxLength={7} />
-      <Field label="Paid on" hint="YYYY-MM-DD. Leave empty if not paid." value={d.paidOn} onChangeText={(v) => setD({ ...d, paidOn: v })} maxLength={10} />
+      <Field label="Amount paid" keyboardType="number-pad" placeholder="0" value={d.amountPaid} onChangeText={(v) => setD({ ...d, amountPaid: v.replace(/\D/g, '') })} maxLength={7} />
+      <Field label="Paid on" hint="YYYY-MM-DD. Left empty, a payment is dated today." value={d.paidOn} onChangeText={(v) => setD({ ...d, paidOn: v })} maxLength={10} />
       <Choice label="How" value={d.method} options={RENT_METHODS.map((m) => ({ value: m, label: m === 'upi' ? 'UPI' : titleCase(m) }))} onChange={(method) => setD({ ...d, method })} />
       <Field label="Note" value={d.note} onChangeText={(note) => setD({ ...d, note })} maxLength={300} />
       <Row>
@@ -136,6 +140,8 @@ function RentRow({ row, month, today, hostel, a, onSaved }: RowProps) {
           <Button small title="WhatsApp" variant="ghost" label={`Remind ${who} on WhatsApp`} onPress={() => Linking.openURL(whatsappLink(row.phone, whatsappText))} />
         )}
       </Row>
+      <ErrorText>{invalid ?? (mine ? a.error : null)}</ErrorText>
+      <Notice>{mine ? a.ok : null}</Notice>
     </Card>
   );
 }

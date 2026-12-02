@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { ADMIN, DEMO_OWNER, apiGet, publicGet, signIn } from './helpers';
+import { ADMIN, DEMO_OWNER, apiGet, publicGet, scoreReview, signIn } from './helpers';
 
 /**
  * Six persona flows through the website, each checking what the other side sees:
@@ -198,7 +198,7 @@ test('5. resident reviews the hostel; the owner replies publicly', async ({ brow
   const reply = `Thank you! WiFi upgrade is next (${run}).`;
 
   const resident = await signIn(browser, RESIDENT, { next: `/stay/${home.id}?tab=review` });
-  await resident.locator('select[name=rating]').selectOption('5');
+  await scoreReview(resident, '5');
   await resident.locator('select[name=food]').selectOption('4');
   await resident.locator('textarea[name=body]').fill(body);
   await resident.getByRole('button', { name: 'Post review' }).click();

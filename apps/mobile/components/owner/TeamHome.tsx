@@ -1,5 +1,5 @@
 import { accessAllows, HOSTEL_TEAM_ROLE_LABEL, HOSTEL_TEAM_ROLE_SUMMARY, type MyTeamHostel } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import { NavRow, whileLoading } from '@/components/owner/parts';
 import { Button, Empty, ErrorText, H2, P, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';

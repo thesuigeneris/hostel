@@ -33,8 +33,8 @@ const PAST_TABS: Tab[] = ['issues', 'review'];
 function RatingSelect({ name, label, optional, value }: { name: string; label: string; optional?: boolean; value?: number | null }) {
   return (
     <Field label={label}>
-      <Select name={name} defaultValue={value ? String(value) : optional ? '' : '4'} required={!optional}>
-        {optional && <option value="">Didn't eat here</option>}
+      <Select name={name} defaultValue={value ? String(value) : ''} required={!optional}>
+        {optional ? <option value="">Didn't eat here</option> : <option value="" disabled>Choose a score</option>}
         {[5, 4, 3, 2, 1].map((n) => <option key={n} value={n}>{'★'.repeat(n)} {n} of 5</option>)}
       </Select>
     </Field>

@@ -1,5 +1,6 @@
 import { ApiError, HOSTEL_TEAM_ROLE_LABEL, INVITE_LINK_DAYS, type InviteInfo } from '@hostels/shared';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Button, Card, Empty, ErrorText, H2, Loading, P, Screen } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';

@@ -13,7 +13,8 @@ import {
   type VisitOutcome,
   type VisitStatus,
 } from '@hostels/shared';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Linking, Text } from 'react-native';
 import { DateChips } from '@/components/DateChips';

@@ -1,5 +1,5 @@
 import { type HostelSummary, rupees, SHARING_LABEL, GENDER_LABEL } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import { Image, Pressable, Text, View } from 'react-native';
 import { theme } from '@/lib/theme';
 import { Rating } from './Rating';

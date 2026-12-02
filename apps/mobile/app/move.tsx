@@ -1,5 +1,5 @@
 import { addDays, istDate, type PublicHostelDetail, rupees, SHARING_LABEL } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text } from 'react-native';
 import { DateChips } from '@/components/DateChips';

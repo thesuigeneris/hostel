@@ -1,5 +1,5 @@
 import type { HostelSummary } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import { LeafletView } from './LeafletView';
 
 const HYDERABAD = { lat: 17.4435, lng: 78.3772 };

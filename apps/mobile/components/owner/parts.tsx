@@ -1,5 +1,5 @@
 import { OWNER_PLANS, type OwnerHostelDetail, type OwnerPlanTier } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import type { ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Badge, Button, Card, Chip, ErrorText, H2, Loading, P, Row, Screen, StatusBadge } from '@/components/ui';

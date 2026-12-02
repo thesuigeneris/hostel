@@ -11,7 +11,8 @@ import {
   rupees,
   SHARING_LABEL,
 } from '@hostels/shared';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Pressable, Text } from 'react-native';
 import { Button, Card, Empty, ErrorState, ErrorText, H1, H2, Loading, Notice, P, Row, Screen, Segmented } from '@/components/ui';

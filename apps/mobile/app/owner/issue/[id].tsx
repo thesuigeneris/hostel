@@ -66,8 +66,7 @@ function OwnerIssue() {
       {issue.updates.length === 0 ? <P muted>No updates yet.</P> : issue.updates.map((u) => (
         <Card key={u.id}>
           <Row>
-            <Text style={{ fontWeight: '600', color: theme.colors.text }}>{u.author}</Text>
-            {u.byOwner && <Badge label="Hostel" tone="green" />}
+            <Text style={{ fontWeight: '600', color: u.byOwner ? theme.colors.brand : theme.colors.text }}>{u.author}</Text>
             {u.toStatus && <StatusBadge status={u.toStatus} />}
             <P muted>{timeAgo(u.createdAt)}</P>
           </Row>

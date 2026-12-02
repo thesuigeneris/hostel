@@ -1,4 +1,5 @@
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { RoleGate } from '@/components/owner/Gate';
 import { HostelForm } from '@/components/owner/HostelForm';
 import { Card, ErrorText, P, Screen } from '@/components/ui';

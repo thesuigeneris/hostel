@@ -1,5 +1,6 @@
 import { DEFAULT_PLATFORM_FEE_PCT, OWNER_PLANS, rupees } from '@hostels/shared';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { type ReactNode, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, ErrorText, Field, H1, H2, Notice, P, Screen } from '@/components/ui';
