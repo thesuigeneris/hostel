@@ -11,6 +11,17 @@ export function tabBadge(signals: MySignals | null | undefined): number | undefi
   return n > 0 ? n : undefined;
 }
 
+/** The My Stay tab's spoken label, naming issue updates and rent reminders separately. */
+export function tabBadgeLabel(signals: MySignals | null | undefined): string {
+  const issues = signals?.issuesWithUpdates ?? 0;
+  const rent = signals?.rentReminders ?? 0;
+  const news = [
+    issues > 0 ? `${issues} ${issues === 1 ? 'issue has' : 'issues have'} new updates` : null,
+    rent > 0 ? `${rent} new rent ${rent === 1 ? 'reminder' : 'reminders'}` : null,
+  ].filter(Boolean);
+  return news.length ? `My Stay, ${news.join(', ')}` : 'My Stay';
+}
+
 /** A rent reminder on this stay the resident hasn't acknowledged yet (PRP-22). */
 export const hasUnseenRent = (s: Pick<MyResidency, 'rentDue'>) => s.rentDue.some((d) => !d.seen);
 

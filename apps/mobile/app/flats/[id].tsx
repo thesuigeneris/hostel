@@ -1,5 +1,6 @@
 import { addDays, dateLabel, FLAT_AMENITY_LABEL, FLAT_SUITS_LABEL, flatSummary, istDate, rupees } from '@hostels/shared';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Image, Linking, ScrollView } from 'react-native';
 import { DateChips } from '@/components/DateChips';

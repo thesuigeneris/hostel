@@ -1,5 +1,5 @@
 import type { User } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import type { ReactNode } from 'react';
 import { Button, Empty, Loading, Screen } from '@/components/ui';
 import { useAuth } from '@/lib/auth';

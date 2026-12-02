@@ -8,7 +8,18 @@ test('an admin sees every console section, and fees on partners', async ({ page 
   await logIn(page, PHONE.admin);
   await page.goto('/admin');
   for (const name of ['Listings to review', 'Flagged reviews', 'Refunds due']) await expect(page.getByRole('button', { name })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Run jobs now' })).toBeVisible();
+  await page.getByRole('button', { name: 'Run jobs now' }).click();
+  await expect(page.getByText(/^Jobs ran\./)).toBeVisible();
+
+  // The run just made is in the audit log, found by its action; a search that matches nothing says so.
+  await page.getByText('Audit log', { exact: true }).click();
+  await page.getByRole('button', { name: 'Filter by action' }).click();
+  await page.getByRole('button', { name: 'Jobs Run' }).click();
+  await expect(page.getByText('Jobs Run', { exact: true }).first()).toBeVisible();
+  await page.getByRole('textbox', { name: 'Search' }).fill('no-such-entry-anywhere');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText('Nothing logged yet')).toBeVisible();
+
   await page.goto('/admin/partners');
   await expect(page.getByRole('heading', { name: 'Verified partners' })).toBeVisible();
   await expect(page.getByLabel('Fee %').first()).toBeVisible();
@@ -21,7 +32,7 @@ test('staff see work queues only: no fees, money, moderation or partner decision
   await page.goto('/admin');
   await expect(page.getByRole('button', { name: 'Listings to review' })).toBeVisible();
   for (const name of ['Flagged reviews', 'Refunds due', 'Overdue bills', 'Run jobs now']) await expect(page.getByRole('button', { name })).toHaveCount(0);
-  for (const section of ['Payouts', 'Moderation', 'Food partners', 'Subscriptions and bills']) await expect(page.getByText(section, { exact: true })).toHaveCount(0);
+  for (const section of ['Payouts', 'Moderation', 'Food partners', 'Subscriptions and bills', 'Audit log']) await expect(page.getByText(section, { exact: true })).toHaveCount(0);
 
   await page.goto('/admin/partners');
   await expect(page.getByRole('heading', { name: 'Verified partners' })).toBeVisible();
@@ -30,6 +41,8 @@ test('staff see work queues only: no fees, money, moderation or partner decision
 
   // A screen they can't use says so, even if they type its address.
   await page.goto('/admin/payouts');
+  await expect(page.getByText('Admins only')).toBeVisible();
+  await page.goto('/admin/audit');
   await expect(page.getByText('Admins only')).toBeVisible();
 
   await page.goto('/profile');

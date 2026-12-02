@@ -1,5 +1,6 @@
 import { AREAS, FLAT_KIND_LABEL, FLAT_KINDS, type FlatKind, flatSummary, rupees } from '@hostels/shared';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import { whileLoading } from '@/components/owner/parts';

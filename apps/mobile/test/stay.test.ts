@@ -5,6 +5,7 @@ import { photoPart, photoProblem } from '../lib/photo';
 import { buildReview, charCount, DEFAULT_SCORES, groupStays, issueMoves, pickTab, scoresFrom, skipControl, tabsFor, textProblem } from '../lib/stay';
 
 const stay = (id: string, status: MyResidency['status']) => ({ id, status }) as MyResidency;
+const SCORED = { rating: 4, cleanliness: 4, food: null, safety: 4, responsiveness: 4 };
 
 describe('my stay', () => {
   test('residencies split into invites, current and past', () => {
@@ -58,13 +59,20 @@ describe('review form', () => {
     expect(scoresFrom(null)).toEqual(DEFAULT_SCORES);
   });
 
+  test('a new review starts unscored and asks for every required score', () => {
+    expect(Object.values(DEFAULT_SCORES).every((s) => s === null)).toBe(true);
+    const body = 'Clean rooms, quick fixes, friendly staff.';
+    expect(buildReview(DEFAULT_SCORES, body)).toEqual({ ok: false, error: 'Choose a score for Overall' });
+    expect(buildReview({ ...SCORED, safety: null }, body)).toEqual({ ok: false, error: 'Choose a score for Safety' });
+  });
+
   test('a short review is refused with the API message', () => {
-    const r = buildReview(DEFAULT_SCORES, 'Too short');
+    const r = buildReview(SCORED, 'Too short');
     expect(r).toEqual({ ok: false, error: 'Write at least 20 characters' });
   });
 
   test('a full review is trimmed and food may be skipped', () => {
-    const r = buildReview({ ...DEFAULT_SCORES, rating: 5 }, '  Clean rooms, quick fixes, friendly staff.  ');
+    const r = buildReview({ ...SCORED, rating: 5 }, '  Clean rooms, quick fixes, friendly staff.  ');
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.input).toMatchObject({ rating: 5, food: null, body: 'Clean rooms, quick fixes, friendly staff.' });
   });
@@ -163,6 +171,13 @@ describe('in-app signals (1b)', () => {
     expect(tabBadge({ issuesWithUpdates: 0, issueUpdates: 0, rentReminders: 0 })).toBeUndefined();
     expect(tabBadge({ issuesWithUpdates: 2, issueUpdates: 5, rentReminders: 0 })).toBe(2);
     expect(tabBadge({ issuesWithUpdates: 2, issueUpdates: 5, rentReminders: 1 })).toBe(3);
+  });
+  test('the tab label names a rent reminder as a rent reminder, not an issue update', async () => {
+    const { tabBadgeLabel } = await import('../lib/signals');
+    expect(tabBadgeLabel(null)).toBe('My Stay');
+    expect(tabBadgeLabel({ issuesWithUpdates: 0, issueUpdates: 0, rentReminders: 1 })).toBe('My Stay, 1 new rent reminder');
+    expect(tabBadgeLabel({ issuesWithUpdates: 1, issueUpdates: 2, rentReminders: 0 })).toBe('My Stay, 1 issue has new updates');
+    expect(tabBadgeLabel({ issuesWithUpdates: 2, issueUpdates: 3, rentReminders: 2 })).toBe('My Stay, 2 issues have new updates, 2 new rent reminders');
   });
   test('a stay shows a rent reminder until every reminded month is acknowledged', async () => {
     const { hasUnseenRent } = await import('../lib/signals');

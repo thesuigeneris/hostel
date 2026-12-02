@@ -1,5 +1,6 @@
 import { FOOD_LABEL, monthLabel, OCCUPATION_LABEL, type RoommateCard, type RoommateRequestView, rupees, SLEEP_LABEL, SMOKING_LABEL } from '@hostels/shared';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Linking } from 'react-native';
 import { whileLoading } from '@/components/owner/parts';

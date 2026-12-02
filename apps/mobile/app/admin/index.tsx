@@ -1,4 +1,5 @@
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { RoleGate } from '@/components/owner/Gate';
 import { NavRow, Stat, StatGrid, whileLoading } from '@/components/owner/parts';
 import { Button, Card, ErrorText, H2, Notice, P, Screen } from '@/components/ui';
@@ -51,6 +52,7 @@ function AdminHome() {
       <NavRow title="Flats and rooms" hint={isAdmin ? 'Review flat and room listings, and reports' : 'Review flat and room listings, mark visits'} onPress={go('/admin/flats')} />
       <NavRow title="Recently changed listings" hint="Name, address, pin and phone edits of live listings" onPress={go('/admin/changes')} />
       {isAdmin && <NavRow title="Food partners" hint="Cloud kitchens for partner menus" onPress={go('/admin/food')} />}
+      {isAdmin && <NavRow title="Audit log" hint="Who approved, verified, paid, moderated or acted for a hostel" onPress={go('/admin/audit')} />}
 
       {isAdmin && <JobsCard a={a} reload={s.reload} />}
     </Screen>

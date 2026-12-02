@@ -1,5 +1,6 @@
 import { type AdminListing, dateLabel, GENDER_LABEL, HOSTEL_STATUSES, type HostelStatus, titleCase } from '@hostels/shared';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Image, ScrollView, Text } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';

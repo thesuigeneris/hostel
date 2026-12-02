@@ -37,13 +37,13 @@ const RANK: Record<OwnerPlanTier, number> = { free: 0, pro: 1, partner: 2 };
 export const hasPlan = (effective: OwnerPlanTier, needed: OwnerPlanTier) => RANK[effective] >= RANK[needed];
 
 /** `byTier`: the section serves existing subscribers, so a plan paused for an overdue bill keeps it. `area`: a hostel team role may open it (PRP-23). */
-export type HostelSection = { path: string; label: string; hint: string; needs?: OwnerPlanTier; byTier?: boolean; area?: TeamArea };
+export type HostelSection = { path: string; label: string; hint: string; viewHint?: string; editArea?: TeamArea; needs?: OwnerPlanTier; byTier?: boolean; area?: TeamArea };
 
 /** The website's owner tabs, as rows on the hostel screen. `needs` locks a row below that plan. */
 export const HOSTEL_SECTIONS: HostelSection[] = [
   { path: 'listing', label: 'Listing and photos', hint: 'Details, map pin, amenities, photos' },
   { path: 'rooms', label: 'Rooms and free beds', hint: 'Rent, advance and beds per room type' },
-  { path: 'residents', label: 'Residents', hint: 'Resident register with phone invites', needs: 'pro', area: 'residents' },
+  { path: 'residents', label: 'Residents', hint: 'Resident register with phone invites', viewHint: 'Who lives here, and since when', editArea: 'residents.edit', needs: 'pro', area: 'residents' },
   { path: 'rent', label: 'Rent tracker', hint: 'Who paid this month, who is due', needs: 'pro', area: 'rent' },
   { path: 'money', label: 'Expenses and profit', hint: 'What the hostel costs, and what it made this month', needs: 'pro' },
   { path: 'community', label: 'Issues and community', hint: 'Answer issues, post announcements', area: 'issues' },
@@ -57,7 +57,9 @@ export const HOSTEL_SECTIONS: HostelSection[] = [
 
 /** The sections a viewer sees: every one for the owner, only their role's for a manager or warden (PRP-23). */
 export const sectionsFor = (access: HostelAccess) =>
-  HOSTEL_SECTIONS.filter((s) => access === 'owner' || access === 'admin' || (s.area !== undefined && accessAllows(access, s.area)));
+  HOSTEL_SECTIONS.filter((s) => access === 'owner' || access === 'admin' || (s.area !== undefined && accessAllows(access, s.area))).map((s) =>
+    s.viewHint && s.editArea && !accessAllows(access, s.editArea) ? { ...s, hint: s.viewHint } : s,
+  );
 
 /** Locked below the section's plan. Paused plans count by what they are paying for only where `byTier` says so. */
 /** "3 issues waiting for your reply", for screen readers next to a count badge. */
@@ -260,14 +262,16 @@ export function checkResident(input: ResidentInput): Checked<ResidentInput> {
 export type RentDraft = { amountPaid: string; paidOn: string; method: RentMethod; note: string };
 
 /** Starting values for a rent row: what was recorded, or the full amount paid today by UPI. */
-export function rentDraft(row: RentSheet['rows'][number], today: string): RentDraft {
-  return { amountPaid: String(row.amountPaid || row.amountDue), paidOn: row.paidOn ?? today, method: row.method ?? 'upi', note: row.note };
+export function rentDraft(row: RentSheet['rows'][number]): RentDraft {
+  // An unpaid row starts empty so saving a note never records rent that was not received.
+  return { amountPaid: row.amountPaid ? String(row.amountPaid) : '', paidOn: row.paidOn ?? '', method: row.method ?? 'upi', note: row.note };
 }
 
 export function rentInput(d: RentDraft, month: string): Checked<RentRecordInput> {
+  const amount = d.amountPaid.trim();
   const input: RentRecordInput = {
     month,
-    amountPaid: /^\d+$/.test(d.amountPaid.trim()) ? Number(d.amountPaid.trim()) : Number.NaN,
+    amountPaid: amount === '' ? 0 : /^\d+$/.test(amount) ? Number(amount) : Number.NaN,
     paidOn: d.paidOn.trim() || null,
     method: d.method,
     note: d.note,

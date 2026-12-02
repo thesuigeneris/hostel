@@ -1,5 +1,5 @@
 import { inviteToken } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Button, Card, ErrorText, Field, H2, P } from '@/components/ui';
 

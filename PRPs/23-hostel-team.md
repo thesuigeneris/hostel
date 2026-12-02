@@ -80,3 +80,5 @@ where their role grants that area. `requireMember` treats a manager or warden as
 ## Open questions
 1. Should Free owners add a team? Default: no, Pro and Partner, as for the tools a team would use.
 2. Should a manager reply to reviews? Default: no; a review reply speaks for the owner in public.
+3. Should a warden see each resident's rent on the register? Default: no; rent belongs to the rent area, which the
+   warden role does not have, so the register sent to a warden carries no rent amounts.

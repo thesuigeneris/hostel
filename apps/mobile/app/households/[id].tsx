@@ -9,7 +9,8 @@ import {
   rupees,
   upiPayLink,
 } from '@hostels/shared';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Linking } from 'react-native';
 import { Choice, Toggle, whileLoading } from '@/components/owner/parts';

@@ -26,7 +26,8 @@ import {
   TRANSPARENCY_HIDDEN_NOTE,
   weekday,
 } from '@hostels/shared';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Linking, Pressable, Text, View } from 'react-native';
 import { DateChips } from '@/components/DateChips';

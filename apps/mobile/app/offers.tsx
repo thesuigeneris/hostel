@@ -1,5 +1,6 @@
 import { dateLabel } from '@hostels/shared';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { Linking, Text } from 'react-native';
 import { whileLoading } from '@/components/owner/parts';
 import { Button, Card, Empty, ErrorText, H2, Loading, Notice, P, Screen } from '@/components/ui';

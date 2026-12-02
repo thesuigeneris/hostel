@@ -72,8 +72,8 @@ export default async function RentPage({ params, searchParams }: Props) {
                   <input type="hidden" name="hostelId" value={id} />
                   <input type="hidden" name="month" value={month} />
                   <input type="hidden" name="residencyId" value={r.residencyId} />
-                  <Input type="number" name="amountPaid" min={0} defaultValue={r.amountPaid || r.amountDue} className="h-8" aria-label="Amount paid" />
-                  <Input type="date" name="paidOn" defaultValue={r.paidOn ?? today} className="h-8" aria-label="Paid on" />
+                  <Input type="number" name="amountPaid" min={0} defaultValue={r.amountPaid || ''} placeholder="0" className="h-8" aria-label="Amount paid" />
+                  <Input type="date" name="paidOn" defaultValue={r.paidOn ?? ''} className="h-8" aria-label="Paid on" />
                   <Select name="method" defaultValue={r.method ?? 'upi'} className="h-8" aria-label="Method">
                     {RENT_METHODS.map((m) => <option key={m} value={m}>{m === 'upi' ? 'UPI' : titleCase(m)}</option>)}
                   </Select>

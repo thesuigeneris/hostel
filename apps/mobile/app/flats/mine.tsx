@@ -1,5 +1,6 @@
 import { dateLabel, FLAT_STATUS_LABEL, type FlatRequestView, flatSummary, type MyFlat, rupees } from '@hostels/shared';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { Linking } from 'react-native';
 import { whileLoading } from '@/components/owner/parts';
 import { Badge, Button, Card, Empty, ErrorText, H2, Loading, Notice, P, Row, Screen } from '@/components/ui';

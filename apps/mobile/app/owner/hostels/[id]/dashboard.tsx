@@ -1,5 +1,6 @@
 import { dateLabel, istDate, monthLabel, monthOf, notCountedLabel, rupees } from '@hostels/shared';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { RoleGate } from '@/components/owner/Gate';
 import { HostelHeader, Muted, Stat, StatGrid, Stepper, Upsell, whileLoading } from '@/components/owner/parts';

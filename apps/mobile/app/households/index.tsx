@@ -1,5 +1,6 @@
 import { HOUSEHOLD_KIND_LABEL, HOUSEHOLD_KINDS, type HouseholdKind, rupees } from '@hostels/shared';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Choice, whileLoading } from '@/components/owner/parts';
 import { Button, Card, Empty, ErrorText, Field, H2, Loading, Notice, P, Row, Screen } from '@/components/ui';

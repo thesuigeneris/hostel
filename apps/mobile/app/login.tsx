@@ -1,5 +1,6 @@
-import { type AuthMethods, type AuthSession, PASSWORD_MIN_LENGTH } from '@hostels/shared';
-import { router, useLocalSearchParams } from 'expo-router';
+import { type AuthMethods, type AuthSession, failureTitle, PASSWORD_MIN_LENGTH } from '@hostels/shared';
+import { useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Button, ErrorState, ErrorText, Field, H1, Loading, Notice, P, Screen } from '@/components/ui';
@@ -23,6 +24,7 @@ export default function Login() {
   const [devOtp, setDevOtp] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorTitle, setErrorTitle] = useState("Can't reach Hostels");
 
   const loadMethods = () => {
     setError(null);
@@ -33,7 +35,11 @@ export default function Login() {
         // Text-message code first when this server offers it, otherwise password.
         setView(m.otp !== 'off' ? 'otp' : 'password');
       })
-      .catch((e) => setError(errorMessage(e)));
+      .catch((e) => {
+        // A server fault and a lost connection need different words.
+        setErrorTitle(failureTitle(e));
+        setError(errorMessage(e));
+      });
   };
   // Load once on open; Try again calls it again.
   useEffect(loadMethods, []);
@@ -75,7 +81,7 @@ export default function Login() {
     return (
       <Screen>
         <H1>Log in</H1>
-        {error ? <ErrorState title="Can't reach Hostels" message={error} onRetry={loadMethods} /> : <Loading />}
+        {error ? <ErrorState title={errorTitle} message={error} onRetry={loadMethods} /> : <Loading />}
       </Screen>
     );
   }

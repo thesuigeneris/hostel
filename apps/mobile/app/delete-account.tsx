@@ -1,5 +1,5 @@
 import type { DeletionStatus } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Button, Card, ErrorState, ErrorText, Field, H2, Loading, P, Screen } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';

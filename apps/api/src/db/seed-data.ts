@@ -34,7 +34,7 @@ export const HOSTELS: SeedHostel[] = [
   {
     name: 'Sunrise Residency', area: 'Gachibowli', lat: 17.4412, lng: 78.3496, address: 'Plot 21, Telecom Nagar, Gachibowli',
     genderType: 'boys', partner: true, foodAvailable: true,
-    description: '2-sharing AC rooms five minutes from DLF Cyber City. In-house kitchen, weekly themed menus.',
+    description: '2- and 3-sharing AC rooms five minutes from DLF Cyber City. In-house kitchen, weekly themed menus.',
     amenities: ['WiFi', 'AC', 'Laundry', 'Power backup', '24x7 security', 'Housekeeping'],
     rooms: [{ sharing: '2-sharing', rent: 11000, advance: 0, beds: 24, free: 4 }, { sharing: '3-sharing', rent: 8500, advance: 0, beds: 18, free: 3 }],
   },

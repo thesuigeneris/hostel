@@ -103,7 +103,9 @@ describe('what each role reaches', () => {
     const as = (path: string, opts: { method?: string; body?: unknown } = {}) => call(path, { token: m.token, ...opts });
 
     expect((await as(`/owner/hostels/${h}`)).body).toMatchObject({ id: h, access: 'manager' });
-    expect((await as(`/owner/hostels/${h}/residents`)).status).toBe(200);
+    const register = await as(`/owner/hostels/${h}/residents`);
+    expect(register.status).toBe(200);
+    expect(register.body.find((x: { id: string }) => x.id === r.rid)).toMatchObject({ id: r.rid, monthlyRent: 7000 });
     expect((await as(`/owner/hostels/${h}/residents`, { body: { phone: nextPhone(), name: 'New Person', monthlyRent: 6000, startDate: '2026-11-20' } })).status).toBe(201);
     expect((await as(`/owner/hostels/${h}/rent/${r.rid}`, { method: 'PUT', body: { month: '2026-11', amountPaid: 7000, method: 'cash' } })).status).toBe(200);
     expect((await as(`/owner/hostels/${h}/rent?month=2026-11`)).body.totals.collected).toBe(7000);
@@ -133,7 +135,10 @@ describe('what each role reaches', () => {
     const r = await resident(h);
     const as = (path: string, opts: { method?: string; body?: unknown } = {}) => call(path, { token: w.token, ...opts });
 
-    expect((await as(`/owner/hostels/${h}/residents`)).status).toBe(200);
+    const register = await as(`/owner/hostels/${h}/residents`);
+    expect(register.status).toBe(200);
+    // The warden has no rent area, so the register names the residents without their rent.
+    expect(register.body.find((x: { id: string }) => x.id === r.rid)).toMatchObject({ id: r.rid, monthlyRent: null });
     expect((await as(`/owner/hostels/${h}/residents`, { body: { phone: nextPhone(), name: 'X', monthlyRent: 6000, startDate: '2026-11-20' } })).status).toBe(403);
     expect((await as(`/owner/hostels/${h}/rent`)).status).toBe(403);
     expect((await as(`/owner/hostels/${h}/deposits`)).status).toBe(403);

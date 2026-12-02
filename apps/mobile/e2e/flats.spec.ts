@@ -31,6 +31,9 @@ test('a resident lists a flat in the app, and it waits for review', async ({ pag
   await page.getByRole('button', { name: 'Kondapur', exact: true }).click();
   await page.getByLabel('Address').fill('Plot 7, Kondapur main road');
   await page.getByLabel('Rent (₹ a month)').fill('15000');
+  // The refusal shows above a long form, so the screen scrolls it into view instead of leaving the tap unanswered.
+  await page.getByRole('button', { name: 'Send for review' }).click();
+  await expect(page.getByText('Use a YYYY-MM-DD date')).toBeInViewport();
   await page.getByLabel('Available from (YYYY-MM-DD)').fill('2026-12-20');
   await page.getByRole('button', { name: 'Send for review' }).click();
   await expect(page.getByText('Waiting for review')).toBeVisible();

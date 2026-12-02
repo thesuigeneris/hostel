@@ -11,7 +11,7 @@ import {
   SHARING_LABEL,
   weekday,
 } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import { useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Badge, Button, Card, Empty, ErrorState, ErrorText, H2, Loading, Notice, P, Row, Screen, StatusBadge } from '@/components/ui';

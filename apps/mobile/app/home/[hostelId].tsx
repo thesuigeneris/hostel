@@ -1,5 +1,6 @@
 import { ApiError, type CommunityPost, dateLabel, depositSummary, EDITED_AFTER_REPLY, type IssueView, type MyResidency, rentDueSummary, reviewEdits, SHARING_LABEL } from '@hostels/shared';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { type Act, Feed, IssueForm, IssueList } from '@/components/Community';
@@ -48,6 +49,8 @@ export default function HostelLife() {
 
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // The review form ends far below the top banner, so its result shows beside its own button.
+  const [last, setLast] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [scores, setScores] = useState<Scores | null>(null);
   const [review, setReview] = useState<string | null>(null);
@@ -61,6 +64,7 @@ export default function HostelLife() {
 
   const act: Act = async (key, fn, done) => {
     setBusy(key);
+    setLast(key);
     setErr(null);
     setMsg(null);
     try {
@@ -122,6 +126,7 @@ export default function HostelLife() {
   const edits = stay.review ? reviewEdits(stay.review) : null;
   const sendReview = () => {
     const built = buildReview(form, body);
+    setLast('review');
     if (!built.ok) return setErr(built.error);
     act('review', () => api.hostels.review(hostelId, built.input), 'Thanks! Your review is live.');
   };
@@ -162,8 +167,8 @@ export default function HostelLife() {
         </Card>
       ) : null}
       <Segmented value={current} onChange={setTab} options={tabsFor(active).map((t) => ({ value: t, label: TAB_LABEL[t] }))} />
-      <ErrorText>{err}</ErrorText>
-      <Notice>{msg}</Notice>
+      <ErrorText>{last === 'review' ? null : err}</ErrorText>
+      <Notice>{last === 'review' ? null : msg}</Notice>
 
       {current === 'issues' &&
         (active ? (
@@ -253,6 +258,8 @@ export default function HostelLife() {
               placeholder="What was it like to live here?"
               hint={`20 to 2,000 characters. Be fair and specific. ${charCount(body, 2000)}`}
             />
+            <ErrorText>{last === 'review' ? err : null}</ErrorText>
+            <Notice>{last === 'review' ? msg : null}</Notice>
             <Button title={stay.review ? 'Update review' : 'Post review'} busy={busy === 'review'} disabled={!!busy} onPress={sendReview} />
             {stay.review && (
               <P muted>Posted {dateLabel(stay.review.createdAt)}{edits?.edited ? `, last edited ${dateLabel(stay.review.updatedAt)}` : ''}</P>

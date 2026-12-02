@@ -1,5 +1,6 @@
 import { OWNER_PLANS } from '@hostels/shared';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { RoleGate } from '@/components/owner/Gate';
 import { HostelHeader, NavRow, whileLoading } from '@/components/owner/parts';
 import { Badge, Button, Card, ErrorText, H2, Notice, P, Screen } from '@/components/ui';

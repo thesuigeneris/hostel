@@ -1,5 +1,6 @@
 import { istDate, type NextStep, OWNER_PLANS, ownerNextStep, rupees } from '@hostels/shared';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { Pressable, Text, View } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
 import { TeamHome, TeamHostelRows } from '@/components/owner/TeamHome';
@@ -104,7 +105,7 @@ function OwnerHome() {
                 {h.partnerStatus === 'applied' && <Badge label="Partner review pending" tone="food" />}
               </Row>
               <P muted>
-                {h.roomTypes.length} room types · {h.roomTypes.reduce((x, r) => x + r.bedsAvailable, 0)} beds free · from {rupees(minRent(h.roomTypes))}
+                {h.roomTypes.length} {h.roomTypes.length === 1 ? 'room type' : 'room types'} · {h.roomTypes.reduce((x, r) => x + r.bedsAvailable, 0)} beds free · from {rupees(minRent(h.roomTypes))}
                 {h.ratings.rating !== null ? ` · ★ ${h.ratings.rating.toFixed(1)} (${h.ratings.reviewCount})` : ''}
               </P>
             </Pressable>

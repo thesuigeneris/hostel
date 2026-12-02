@@ -10,6 +10,7 @@ import {
   type rentRecordSchema,
   type residentInputSchema,
   type reviewInputSchema,
+  teamAllows,
 } from '@hostels/shared';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -17,7 +18,7 @@ import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
-import { ownedHostel, requirePlan } from './access';
+import { ownedHostel, requirePlan, teamRoleAt } from './access';
 import { depositsFor } from './deposits';
 import { inApp, reminderStatuses, rentDueFor } from './rent-reminders';
 
@@ -146,7 +147,10 @@ export async function roster(user: User, hostelId: string) {
       .orderBy(sql`${r.endDate} desc nulls last`, desc(r.createdAt))
       .limit(50),
   ]);
-  return [...current, ...past].map(toResidency);
+  // A team role without the rent area sees who lives here, not what each resident pays (PRP-23).
+  const role = h.ownerId === user.id || user.role === 'admin' ? null : await teamRoleAt(user, h.id, db);
+  const seesRent = role === null || teamAllows(role, 'rent');
+  return [...current, ...past].map((x) => ({ ...toResidency(x), monthlyRent: seesRent ? x.monthlyRent : null }));
 }
 
 export async function addResident(user: User, hostelId: string, input: z.output<typeof residentInputSchema>) {

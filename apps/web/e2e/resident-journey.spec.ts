@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { apiPost, istToday, pageProblems, setApiClock } from './a11y';
-import { API, apiGet, apiToken, signIn } from './helpers';
+import { API, apiGet, apiToken, scoreReview, signIn } from './helpers';
 
 /**
  * The resident journey, R1 to R4 in docs/product/acceptance.md, on one owner-added resident:
@@ -172,7 +172,7 @@ test('4. the review opens 14 days after the hostel added the resident', async ({
     await page.getByRole('link', { name: 'Write a review' }).click();
     await expect(page.getByRole('heading', { name: 'Review your stay' })).toBeVisible();
     const body = `Rooms are cleaned daily and the owner fixed the corridor light properly in the end (${run}).`;
-    await page.locator('select[name=rating]').selectOption('4');
+    await scoreReview(page, '4');
     await page.locator('select[name=food]').selectOption('3');
     await page.locator('textarea[name=body]').fill(body);
     await page.getByRole('button', { name: 'Post review' }).click();

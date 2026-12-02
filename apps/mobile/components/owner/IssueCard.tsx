@@ -1,5 +1,5 @@
 import { type IssueView, timeAgo, titleCase } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import { Pressable, Text } from 'react-native';
 import { Badge, Card, Empty, P, Row, StatusBadge } from '@/components/ui';
 import { theme } from '@/lib/theme';

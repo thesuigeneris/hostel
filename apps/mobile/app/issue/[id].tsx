@@ -96,8 +96,7 @@ export default function IssueScreen() {
       {issue.updates.map((u) => (
         <Card key={u.id}>
           <Row>
-            <Text style={{ fontWeight: '600', color: theme.colors.text }}>{u.author}</Text>
-            {u.byOwner && <Badge label="Hostel" tone="green" />}
+            <Text style={{ fontWeight: '600', color: u.byOwner ? theme.colors.brand : theme.colors.text }}>{u.author}</Text>
             {u.isNew && <Badge label="New" tone="food" />}
             {u.toStatus && <><P muted>moved it to</P><StatusBadge status={u.toStatus} /></>}
             <P muted>{timeAgo(u.createdAt)}</P>

@@ -182,7 +182,7 @@ test('owner to admin to tenant to resident', async ({ browser }) => {
 
     const reviewText = `Clean rooms and the owner fixed our tap within a day (${run}).`;
     await resident.goto(`/stay/${homeId}?tab=review`);
-    await resident.locator('select[name=rating]').selectOption('5');
+    for (const score of ['rating', 'cleanliness', 'safety', 'responsiveness']) await resident.locator(`select[name=${score}]`).selectOption('5');
     await resident.locator('textarea[name=body]').fill(reviewText);
     await resident.getByRole('button', { name: /Post review|Update review/ }).click();
     await expect(resident.getByText('Thanks! Your review is live.')).toBeVisible();

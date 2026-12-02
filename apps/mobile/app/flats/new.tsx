@@ -1,4 +1,5 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { FlatForm, type FlatSubmit } from '@/components/FlatForm';
 import { whileLoading } from '@/components/owner/parts';
 import { Button, Card, Empty, ErrorText, Loading, P, Screen } from '@/components/ui';
