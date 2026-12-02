@@ -13,7 +13,7 @@ Execute in this order. A PRP starts only after the ones it depends on are `done`
 | 05 | Workflow completeness: booking, stay, complaint and review flows checked line by line against the spec, gaps filled | spec §3–6, addendum §2–6 | 02, 03, 04 | done: checked persona by persona (seeker, resident, owner, admin audits in LEDGER), gaps filled there and in 14 to 24 |
 | 06 | Uploads: relative keys, private attachments behind auth, metadata stripping, fallback images, local demo photos | M8, M9, M10, photo loading | 02 | done for M8 to M10 (LEDGER BF-M8 to BF-M10); object storage waits for the hosting decision |
 | 07 | Responsive and accessible web: automated accessibility checks in Playwright, mobile-width checks per page, fixes | M11 | 05, 06 | done: axe checks in 17 browser specs, overflow checks at five widths (`design.spec.ts`, `workspaces.spec.ts`) |
-| 08 | Mobile runtime verification: Expo web build driven in Chromium against the API, smoke flows; native device checklist | mobile unverified items | 01, 06 | done for the web build (`apps/mobile/e2e`, every persona); native device blocked |
+| 08 | Mobile runtime verification: Expo web build driven in Chromium against the API, smoke flows; native device checklist | mobile unverified items | 01, 06 | done: the web build (`apps/mobile/e2e`, every persona) and the Android release build on an emulator, every role (LEDGER "Native Android"); iOS unverified |
 | 09 | Zero-cost deployment configuration: Dockerfiles, production compose with TLS proxy, env hardening, free-tier research (no deploy) | M12 | 06 | done: `deploy/` (Dockerfiles, production compose, Caddy TLS), `docs/DEPLOY.md`; no deploy |
 | 10 | Backup and recovery: `pg_dump` and upload backup scripts, restore drill on a disposable DB, runbook | M13 | 09 | done: `deploy/backup.sh`, `deploy/restore.sh` with a restore drill (LEDGER "Deployment and backups") |
 | 11 | Remaining hardening and spec items: general rate limiting, nonce-based CSP, review weighting for owner-added residents (open question) | M4 (general), M14 | 01–10 | done: general limits in `middleware/rate-limit.ts` (`rate-limits.test.ts`), nonce-based CSP (`csp.spec.ts`), owner-added reviews weighted by a rent record (LEDGER TRUST-RENT) |
@@ -45,7 +45,7 @@ Execute in this order. A PRP starts only after the ones it depends on are `done`
 - **Live SMS (MSG91):** paid. PRP-01 makes it optional.
 - **Razorpay test and live:** needs an account; PRP-04 makes the mode explicit so records stay correct when keys arrive.
 - **Public deployment:** needs hosting approval; PRP-09 delivers configuration only.
-- **Native mobile run:** needs your device, or an emulator runner; PRP-08 delivers a checklist and a web runtime check.
+- **Native mobile run:** Android is covered on an emulator with the release build (LEDGER "Native Android"); iOS needs a Mac or a cloud build, and a physical Android phone is still unverified.
 
 ## Rules
 - Generate each PRP with `.claude/commands/generate-prp.md`, review it with that file's checklist, then execute it with

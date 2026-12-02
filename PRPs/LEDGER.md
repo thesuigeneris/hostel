@@ -754,3 +754,45 @@ Gates: typecheck 4/4; lint 505 files; shared **90/90**; app unit **60/60**; API 
 The first full app run failed 2 tests (seeker, team) only because the laptop slept mid-run (one "took" 4.9 hours); the
 keep-awake script was broken (PowerShell 5.1 read `0x80000001` as a negative number). Fixed, and the re-run passed 11/11.
 
+## Native Android: the release build and the fixes it led to (2026-12-02)
+
+The release APK (`preview` variant, Hermes, arm64-v8a and x86_64, signed with the debug key) is built with Gradle and run
+on an Android 17 (API 37) emulator against the API on a disposable database (`hostels_device`) through `adb reverse`.
+Every role was driven through its main flows on the device, with the API request log and logcat saved for the run.
+Gates: typecheck 4/4; lint 511 files; shared **91/91**; app unit **64/64**; API **385/385**; app **18/18**; web **103/104**
+(the failure is RENT-REMIND-FLAKE below; `rent-reminders.spec.ts` alone **1/1** twice, and it passed in the full run before).
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| OPS-READY | `/ready` answers 503 while the database is unreachable; `/` reports `ok: false` with 200; the API container's health check uses `/ready` | `services/health.ts` `readiness`, `routes/public.ts`, `deploy/api.Dockerfile` | `routes.test.ts` (database mocked down); an API started against an unreachable database answered `/ready` 503 | verified |
+| APP-FAIL-TITLE | The app's login failure heading tells a server fault ("Hostels is having trouble") from no connection ("Can't reach Hostels") | `packages/shared/src/client.ts` `failureTitle`, `app/login.tsx` | `packages/shared/test/format.test.ts` › failure titles | verified by unit test; unverified on the device, where the database stayed up |
+| WEB-DB-BANNER | The website shows a banner when the API reports its database down | `apps/web/app/layout.tsx` | none | unverified: no browser test stops the database |
+| RENT-DRAFT | An unpaid rent row starts empty on the website and in the app; saving only a note records ₹0, never the full rent as paid today | `lib/owner.ts` `rentDraft`, `rentInput`; `apps/web/app/owner/hostels/[id]/rent/page.tsx` | `apps/mobile/test/owner.test.ts` › an unpaid rent row starts empty; device: a note-only save stored `amount_paid` 0 with no `paid_on` | verified |
+| REVIEW-UNSCORED | A new review starts unscored on the website and in the app; each required score must be chosen | `lib/stay.ts` `DEFAULT_SCORES`, `buildReview`; `apps/web/app/stay/[hostelId]/page.tsx` `RatingSelect` | `stay.test.ts` › a new review starts unscored; `apps/mobile/e2e/resident.spec.ts`; `apps/web/e2e/golden-path.spec.ts` | verified |
+| RENT-FIELD | The add-resident Rent field keeps an emptied value instead of restoring the room's rent | `app/owner/hostels/[id]/residents.tsx` | device: clearing the field and typing 6500 gave `6500` | verified on the device |
+| TAB-LABEL | The My Stay tab names unseen rent reminders and issue updates separately for screen readers | `lib/signals.ts` `tabBadgeLabel` | `stay.test.ts` › the tab label names a rent reminder; device: "My Stay, 1 new rent reminder" | verified |
+| ACTION-RESULT | A result shows where the action was taken: rent rows inline, the review beside its button, and any other message on a long screen scrolled into view | `lib/ownerAction.ts` `last`; `rent.tsx`; `app/home/[hostelId].tsx`; `components/ui.tsx` `Screen`, `useRevealed` | `apps/mobile/e2e/flats.spec.ts` (date error in view); `resident.spec.ts` (review messages in view); device: inline rent confirmation | verified |
+| TEAM-RENT-HIDDEN | A team role without the rent area receives the residents register without rent amounts (PRP-23, open question 3) | `services/residents.ts` `roster` | `hostel-team.test.ts` › a manager…, › a warden…; device API: owner ₹7,000, warden `null`, warden rent tracker 403 | verified |
+| APP-AUDIT | The admin console in the app lists the audit log, filtered by action and searched; staff are refused | `app/admin/audit.tsx`, `app/admin/index.tsx` | `apps/mobile/e2e/team.spec.ts`; device: a warden's status change listed under Team Action | verified |
+| APP-PERMISSIONS | The release app requests no microphone, overlay or biometric permission | `app.json` `blockedPermissions`, image picker `microphonePermission: false` | `aapt2 dump badging app-release.apk`: location, camera, storage up to API 32, internet and vibrate only | verified |
+| APP-ROUTER | Navigation keeps working after Android recreates the activity (font size, display size or language); the release app crashed on the next navigating tap | `lib/router.tsx` `RouterBridge`, `router`; `lib/liveBinding.ts`; 38 call sites import `router` from `@/lib/router` | `apps/mobile/test/liveBinding.test.ts`; device: two font size changes, each followed by a navigating tap, without a crash | verified |
+| APP-WINDOWS-BUILD | The release APK builds on Windows | `plugins/withCmakeObjectPathMax.js`; `docs/RUN.md` | `gradlew assembleRelease`: BUILD SUCCESSFUL; prebuild writes the CMake argument once | verified |
+| APP-LABELS | "1 room type"; an owner's issue update reads "Hostel" once; the warden's Residents row reads "Who lives here, and since when"; the map WebView receives no unsupported style | `app/owner/index.tsx`, `apps/web/app/owner/page.tsx`, the issue screens, `lib/owner.ts` `sectionsFor`, `components/LeafletView.tsx` | `owner.test.ts` › sections by role; device screens | verified |
+
+| Role | Flows on the release APK | Result |
+|---|---|---|
+| Seeker | Explore list, area search, filter chip, hostel page, Subscribe signed out leads to login, flats list and a flat's public page with the address hidden | pass |
+| Resident | Code login, meal skip and undo, rent reminder acknowledged, new review, a flat listed for review | pass |
+| Owner | Rent tracker (note-only save, reminder in the app), add-resident form, team member added with the share sheet, issue comment | pass |
+| Warden | Sign-in by phone match, hostel menu limited to residents, issues and kitchen, register without rent, issue moved to in progress | pass |
+| Admin | Scheduled jobs run, audit log by action, flat approved | pass |
+| Staff | Console limited to work queues; `/admin/audit` and `/admin/payouts` answer 403 | pass |
+
+Logcat for the release run holds no JavaScript error once `APP-ROUTER` is in place. The API log's non-2xx responses are
+the intended refusals: 403 by role, 429 on the code request limit, and 400 on a flat without an availability date.
+
+| Open | Next | Status |
+|---|---|---|
+| RENT-REMIND-FLAKE | Late in one full web run, "Remind all unpaid in the app" submitted just after `page.reload()` produced no result and the page kept the earlier flash; the step passed in the other full run and alone twice | open: keep the trace of the next failure to see whether the form posted |
+| APP-RECREATE-STATE | After Android recreates the activity the app returns to Explore, losing the screen the person was on; the activity does not handle `fontScale`, `density` or `locale` itself | open: decide between handling those changes in the activity and restoring navigation state |
+
