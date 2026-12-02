@@ -141,6 +141,12 @@ export class ApiError extends Error {
   }
 }
 
+/** A heading for a failed load: the server answered with a fault, or it could not be reached at all. */
+export function failureTitle(e: unknown): string {
+  if (e instanceof ApiError) return e.status >= 500 ? 'Hostels is having trouble' : 'Something went wrong';
+  return "Can't reach Hostels";
+}
+
 type TokenSource = () => string | null | undefined | Promise<string | null | undefined>;
 type Query = Record<string, string | number | boolean | undefined | null>;
 

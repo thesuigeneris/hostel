@@ -360,7 +360,8 @@ export type AuthSession = { user: User; token: string; expiresAt: string };
 export type OtpSent = { ok: true; expiresInSeconds: number; devOtp?: string };
 
 export type Health = {
-  ok: true;
+  /** True only when the database answers; `/ready` turns the same check into a 503 for deploy checks. */
+  ok: boolean;
   service: 'hostels-api';
   version: string;
   db: 'up' | 'down';
