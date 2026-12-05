@@ -759,7 +759,7 @@ keep-awake script was broken (PowerShell 5.1 read `0x80000001` as a negative num
 The release APK (`preview` variant, Hermes, arm64-v8a and x86_64, signed with the debug key) is built with Gradle and run
 on an Android 17 (API 37) emulator against the API on a disposable database (`hostels_device`) through `adb reverse`.
 Every role was driven through its main flows on the device, with the API request log and logcat saved for the run.
-Gates: typecheck 4/4; lint 511 files; shared **91/91**; app unit **64/64**; API **385/385**; app **18/18**; web **103/104**
+Gates: typecheck 4/4; lint 513 files; shared **91/91**; app unit **67/67**; API **385/385**; app **18/18**; web **103/104**
 (the failure is RENT-REMIND-FLAKE below; `rent-reminders.spec.ts` alone **1/1** twice, and it passed in the full run before).
 
 | Req | Requirement | Implementation | Test | Status |
@@ -776,6 +776,7 @@ Gates: typecheck 4/4; lint 511 files; shared **91/91**; app unit **64/64**; API 
 | APP-AUDIT | The admin console in the app lists the audit log, filtered by action and searched; staff are refused | `app/admin/audit.tsx`, `app/admin/index.tsx` | `apps/mobile/e2e/team.spec.ts`; device: a warden's status change listed under Team Action | verified |
 | APP-PERMISSIONS | The release app requests no microphone, overlay or biometric permission | `app.json` `blockedPermissions`, image picker `microphonePermission: false` | `aapt2 dump badging app-release.apk`: location, camera, storage up to API 32, internet and vibrate only | verified |
 | APP-ROUTER | Navigation keeps working after Android recreates the activity (font size, display size or language); the release app crashed on the next navigating tap | `lib/router.tsx` `RouterBridge`, `router`; `lib/liveBinding.ts`; 38 call sites import `router` from `@/lib/router` | `apps/mobile/test/liveBinding.test.ts`; device: two font size changes, each followed by a navigating tap, without a crash | verified |
+| APP-RECREATE-STATE | After Android recreates the activity, the app returns to the screen the person was on, with the new font size applied; the activity is left to recreate on `fontScale`, because handling it in place keeps text at the old size until a restart | `lib/lastLocation.ts` `locationMemory`; `lib/router.tsx` `RouterBridge` | `apps/mobile/test/lastLocation.test.ts`; device: Listings at font scale 1.3 stayed on Listings in the same process, text 51 px to 67 px, and Back returned to Explore | verified |
 | APP-WINDOWS-BUILD | The release APK builds on Windows | `plugins/withCmakeObjectPathMax.js`; `docs/RUN.md` | `gradlew assembleRelease`: BUILD SUCCESSFUL; prebuild writes the CMake argument once | verified |
 | APP-LABELS | "1 room type"; an owner's issue update reads "Hostel" once; the warden's Residents row reads "Who lives here, and since when"; the map WebView receives no unsupported style | `app/owner/index.tsx`, `apps/web/app/owner/page.tsx`, the issue screens, `lib/owner.ts` `sectionsFor`, `components/LeafletView.tsx` | `owner.test.ts` › sections by role; device screens | verified |
 
@@ -794,5 +795,3 @@ the intended refusals: 403 by role, 429 on the code request limit, and 400 on a 
 | Open | Next | Status |
 |---|---|---|
 | RENT-REMIND-FLAKE | Late in one full web run, "Remind all unpaid in the app" submitted just after `page.reload()` produced no result and the page kept the earlier flash; the step passed in the other full run and alone twice | open: keep the trace of the next failure to see whether the form posted |
-| APP-RECREATE-STATE | After Android recreates the activity the app returns to Explore, losing the screen the person was on; the activity does not handle `fontScale`, `density` or `locale` itself | open: decide between handling those changes in the activity and restoring navigation state |
-
