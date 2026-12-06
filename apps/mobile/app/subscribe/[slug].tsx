@@ -20,6 +20,7 @@ import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { openPayment } from '@/lib/pay';
 import { theme } from '@/lib/theme';
+import { useClearOnLeave } from '@/lib/useClearOnLeave';
 import { useLoad } from '@/lib/useLoad';
 
 export default function Subscribe() {
@@ -35,6 +36,7 @@ export default function Subscribe() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  useClearOnLeave(setErr, setOk);
 
   if (loading || !ready) return <Loading />;
   if (!data) return <Screen><ErrorState message={error} onRetry={reload} /></Screen>;

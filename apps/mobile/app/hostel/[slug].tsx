@@ -39,6 +39,7 @@ import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { dateProblem } from '@/lib/dates';
 import { theme } from '@/lib/theme';
+import { useClearOnLeave } from '@/lib/useClearOnLeave';
 import { useLoad } from '@/lib/useLoad';
 
 type Data = { h: PublicHostelDetail; reviews: Review[]; menu: MenuWeek | null; stay: MyResidency | null; openVisit: MyVisit | null };
@@ -78,6 +79,7 @@ export default function HostelScreen() {
   const [note, setNote] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  useClearOnLeave(setErr, setOk);
   const [busy, setBusy] = useState<string | null>(null);
   const [moreReviews, setMoreReviews] = useState(true);
   const [reporting, setReporting] = useState<string | null>(null);

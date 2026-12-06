@@ -68,6 +68,12 @@ test('simulated payments are shown apart and never counted as revenue or paid ou
   const month = new Date(Date.parse(paid.invoice.paidAt) + 5.5 * 3600_000).toISOString().slice(0, 7); // IST month
   await admin.goto(`/admin/payouts?month=${month}`);
   await expect(admin.getByText(/Not counted: ₹[\d,]+ simulated .*so it is never paid out/)).toBeVisible();
+
+  // No payment here is real money, so generating the finished month before says there is nothing to pay out.
+  const finished = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
+  await admin.goto(`/admin/payouts?month=${finished}`);
+  await admin.getByRole('button', { name: /^Generate for / }).click();
+  await expect(admin.getByRole('status')).toHaveText(/Nothing to pay out for \w{3} \d{4}: no bills were paid through live Razorpay that month\.$/);
   await admin.context().close();
 });
 

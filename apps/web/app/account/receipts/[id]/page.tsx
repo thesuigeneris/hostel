@@ -1,4 +1,4 @@
-import { ApiError, PAYMENT_MODE_LABEL, phoneLabel } from '@hostels/shared';
+import { ApiError, addressLabel, PAYMENT_MODE_LABEL, phoneLabel } from '@hostels/shared';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -37,7 +37,7 @@ export default async function ReceiptPage({ params }: Props) {
         <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
           <dt className="text-ink-soft">For</dt>
           <dd>
-            {r.hostel.name}, {r.hostel.address || r.hostel.area}, {r.hostel.city}
+            {r.hostel.name}, {addressLabel(r.hostel)}
           </dd>
           <dt className="text-ink-soft">Period</dt>
           <dd>{period}</dd>

@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 import { errorMessage } from './api';
+import { useClearOnLeave } from './useClearOnLeave';
 
 /** Runs owner and admin actions one at a time, with a busy key, an error and a success message for the screen. */
 export function useAction() {
@@ -8,6 +9,7 @@ export function useAction() {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [last, setLast] = useState<string | null>(null);
+  useClearOnLeave(setError, setOk);
 
   const run = useCallback(async <T,>(key: string, fn: () => Promise<T>, done?: string): Promise<T | undefined> => {
     setBusy(key);
@@ -26,8 +28,15 @@ export function useAction() {
     }
   }, []);
 
+  // A form check belongs to the screen and replaces any earlier result, as a new action does.
+  const fail = useCallback((message: string | null) => {
+    setLast(null);
+    setOk(null);
+    setError(message);
+  }, []);
+
   // `last` lets a row on a long list show its own result beside the button that was pressed.
-  return { busy, error, ok, last, run, setError, setOk };
+  return { busy, error, ok, last, run, setError: fail, setOk };
 }
 
 /** Asks before a step that is hard to undo. Alert buttons do nothing on web, so the preview uses the browser's dialog. */
