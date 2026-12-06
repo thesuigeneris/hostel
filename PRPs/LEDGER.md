@@ -795,3 +795,36 @@ the intended refusals: 403 by role, 429 on the code request limit, and 400 on a 
 | Open | Next | Status |
 |---|---|---|
 | RENT-REMIND-FLAKE | Late in one full web run, "Remind all unpaid in the app" submitted just after `page.reload()` produced no result and the page kept the earlier flash; the step passed in the other full run and alone twice | open: keep the trace of the next failure to see whether the form posted |
+
+## Native Android, second pass: the flows covered only on the web export (2026-12-06)
+
+The release APK, rebuilt with the fixes below, was driven on the API 37 emulator through the flows that the first pass
+covered only on the app's web export. Each step was checked on the screen and against the API log or the device database
+(`hostels_device`). To produce a payout, one November bill on `hostels_device` was set to `razorpay_live`; every other bill
+there is simulated. Gates: typecheck 4/4; lint 514 files; shared **93/93**; app unit **67/67**; API **385/385**;
+app **19/19**; web **104/104**.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| RECEIPT-ADDRESS | A receipt names the hostel's city once, also when the owner typed the city into the address | `packages/shared/src/format.ts` `addressLabel`; `apps/mobile/app/receipt/[id].tsx`; `apps/web/app/account/receipts/[id]/page.tsx` | `format.test.ts` › address line; `apps/mobile/e2e/resident.spec.ts`; `apps/web/e2e/receipts.spec.ts`; device: the receipt ends "Gachibowli, Hyderabad" | verified |
+| STALE-RESULT | An action's result leaves with its screen: after the person opens another screen and comes back, the earlier result is gone | `apps/mobile/lib/useClearOnLeave.ts` `useClearOnLeave`; `lib/ownerAction.ts` `useAction`; the My Stay, Profile, hostel, issue, subscribe and hostel life screens | `resident.spec.ts` › a result on My Stay is gone once the resident has been to another screen, which fails with the hook removed; device: no food plan notice after a move was scheduled | verified |
+| DEPOSIT-RESULT | A deposit or invite-link result shows in that resident's row on the register; a form check shows at the top of the screen and replaces any earlier result | `app/owner/hostels/[id]/residents.tsx` `rowAction`, `RowResult`; `lib/ownerAction.ts` `useAction` `setError` | `apps/mobile/e2e/deposits.spec.ts`, which fails with the row results disabled; device: "Deposit saved" directly under "Deposit: ₹12,000 received on 6 Dec 2026 by UPI" in the row | verified |
+| PAYOUT-RESULT | Generating payouts states how many were made, or that nothing is paid out because no bill was paid through live Razorpay that month, on the website and in the app | `packages/shared/src/format.ts` `payoutsGeneratedText`; `apps/mobile/app/admin/payouts.tsx`; `apps/web/app/admin/actions.ts` `generatePayoutsAction` | `format.test.ts` › payouts generated; `apps/mobile/e2e/team.spec.ts`; `apps/web/e2e/payments.spec.ts`; device: "1 payout for Nov 2026" (collected ₹17,000, fee ₹1,700, net ₹15,300), marked paid, then "Nothing to pay out for Oct 2026" | verified |
+
+| Role | Flows on the release APK | Result |
+|---|---|---|
+| Seeker | Visit request at a hostel that is not a partner, listed on Profile and withdrawn; Subscribe, the website hand-off page, simulated payment and the plan active on My Stay; the database holds the paid ₹15,000 bill and the active plan | 10/10 |
+| Resident | Receipt; food plan change and cancel; move scheduled and cancelled; shared home with an invited housemate, a ₹900 expense split ₹450 each and settled; roommate match without the number, request, number after accept; data export to the share sheet; account deletion with a fresh code, after which no `users` row holds the number | 24/24; the offer code by screenshot and its `offer_claims` row |
+| Owner | Enquiry note, call-back and close as Joined; deposit recorded, shown in the row and seen by the resident; expense counted in the month's profit; invite link joined by a resident who signs in with a password; payouts and history; hostel dashboard | 15/15 |
+| Admin | Payouts generated for the one live bill and marked paid; a month without real money; food partner added and deactivated | 7/7 |
+
+On the host GPU (gfxstream on Intel Iris Xe), System UI and the app showed "isn't responding" dialogs. The ANR records
+show the app's main thread in `DrawFrameTask::drawFrame`, its render thread waiting in `libEGL_emulation.so` for a display
+buffer, and the emulator's composer HAL at 96% CPU in the kernel; the emulator later exited with GPU errors. The same flows
+on a cold boot with `-gpu swiftshader_indirect` ran without an app ANR, and logcat held no JavaScript error. The website
+hand-off code lasts 120 seconds (`HANDOFF_TTL_SECONDS`); Chrome's first-run screens on the cold emulator outlasted it once,
+the page said "This link has expired. Open it again from the app.", and Pay on My Stay then opened a working checkout.
+
+| Open | Next | Status |
+|---|---|---|
+| DEVICE-PHYSICAL | The ANR diagnosis rests on two emulator GPU modes; a physical Android phone settles it | open: run the release APK on a phone |
