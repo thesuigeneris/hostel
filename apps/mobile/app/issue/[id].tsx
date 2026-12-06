@@ -7,6 +7,7 @@ import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { issueMoves } from '@/lib/stay';
 import { theme } from '@/lib/theme';
+import { useClearOnLeave } from '@/lib/useClearOnLeave';
 import { useLoad } from '@/lib/useLoad';
 
 export default function IssueScreen() {
@@ -22,6 +23,7 @@ export default function IssueScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  useClearOnLeave(setErr, setOk);
   // A ref, not state: two taps in the same frame both see the old state, but not the old ref.
   const inFlight = useRef(false);
 

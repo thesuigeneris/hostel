@@ -1,4 +1,4 @@
-import { dateLabel, istDate, monthLabel, notCountedLabel, rupees } from '@hostels/shared';
+import { dateLabel, istDate, monthLabel, notCountedLabel, payoutsGeneratedText, rupees } from '@hostels/shared';
 import { Stack } from 'expo-router';
 import { useState } from 'react';
 import { Text } from 'react-native';
@@ -39,7 +39,12 @@ function AdminPayouts() {
       <Button
         title={`Generate for ${monthLabel(month)}`}
         busy={a.busy === 'gen'}
-        onPress={() => a.run('gen', async () => s.setData({ payouts: await api.admin.generatePayouts(month), leftOut }), 'Payouts generated')}
+        onPress={async () => {
+          const generated = await a.run('gen', () => api.admin.generatePayouts(month));
+          if (!generated) return;
+          s.setData({ payouts: generated, leftOut });
+          a.setOk(payoutsGeneratedText(generated.length, month));
+        }}
       />
       <ErrorText>{a.error ?? s.error}</ErrorText>
       <Notice>{a.ok}</Notice>

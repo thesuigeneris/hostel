@@ -41,8 +41,21 @@ test('an owner records a deposit in the app, and the resident sees it on their s
   await ownerPage.getByRole('button', { name: 'Record a deposit for Imran Khan' }).click();
   await ownerPage.getByLabel('Deposit from Imran Khan (₹)').fill('12000');
   await ownerPage.getByRole('button', { name: 'Save deposit' }).click();
-  await expect(ownerPage.getByText('Deposit saved')).toBeVisible();
+  const saved = ownerPage.getByText('Deposit saved');
+  await expect(saved).toBeVisible();
   await expect(ownerPage.getByText(/Deposit: ₹12,000 received on/)).toBeVisible();
+  // The result shows in the resident's row on the register, not above the add form.
+  const register = ownerPage.getByRole('heading', { name: 'Current residents' });
+  expect((await saved.boundingBox())!.y).toBeGreaterThan((await register.boundingBox())!.y);
+
+  // A later form check shows at the top and replaces the deposit result.
+  await ownerPage.getByLabel('Phone', { exact: true }).fill('9555500899');
+  await ownerPage.getByLabel('Rent', { exact: true }).fill('');
+  await ownerPage.getByRole('button', { name: 'Add resident' }).click();
+  const formCheck = ownerPage.getByText('Enter the monthly rent in rupees');
+  await expect(formCheck).toBeVisible();
+  expect((await formCheck.boundingBox())!.y).toBeLessThan((await register.boundingBox())!.y);
+  await expect(saved).toHaveCount(0);
 
   const residentPage = await (await browser.newContext()).newPage();
   await logIn(residentPage, RESIDENT);

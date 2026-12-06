@@ -9,6 +9,7 @@ import { useAuth } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
 import { exportText } from '@/lib/privacy';
 import { theme } from '@/lib/theme';
+import { useClearOnLeave } from '@/lib/useClearOnLeave';
 import { useLoad } from '@/lib/useLoad';
 
 export default function Profile() {
@@ -23,6 +24,7 @@ export default function Profile() {
   const [ok, setOk] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  useClearOnLeave(setErr, setOk, setExportError, () => setVisitMsg({}));
 
   /** The export goes to the phone's share sheet (save to files, send to yourself). */
   async function shareMyData() {

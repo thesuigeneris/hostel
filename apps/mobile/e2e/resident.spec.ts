@@ -16,11 +16,33 @@ test('a resident logs in with a code and sees their plan and hostel', async ({ p
   await expect(page.getByRole('heading', { name: 'Payment receipt' })).toBeVisible();
   await expect(page.getByText(/^Not a real payment/)).toBeVisible();
   await expect(page.getByText('Total paid')).toBeVisible();
+  // The seeded address already ends with the city, so the city is named once.
+  await expect(page.getByText('For Sunrise Residency, Plot 21, Telecom Nagar, Gachibowli, Hyderabad', { exact: true })).toBeVisible();
 
   // A demo account can't export or delete itself, so its profile has no data section.
   await page.goto('/profile');
   await expect(page.getByRole('heading', { name: 'Demo Tenant' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your data' })).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('a result on My Stay is gone once the resident has been to another screen', async ({ page }) => {
+  const errors = pageErrors(page);
+  await logIn(page, PHONE.tenant);
+  await page.goto('/stay');
+  await page.getByRole('button', { name: 'Change food plan' }).click();
+  await page.getByRole('radio', { name: /^Breakfast \+ dinner/ }).click();
+  await page.getByRole('button', { name: 'Save change' }).click();
+  await page.getByRole('button', { name: 'Keep my current plan' }).click();
+  const result = page.getByText('Food plan change cancelled. Your plan stays as it is.');
+  await expect(result).toBeVisible();
+
+  // My Stay stays mounted under the move screen; coming back must not repeat the earlier result.
+  await page.getByRole('button', { name: 'Move hostel or room' }).click();
+  await expect(page.getByRole('heading', { name: 'Where to' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('button', { name: 'Move hostel or room' })).toBeVisible();
+  await expect(result).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

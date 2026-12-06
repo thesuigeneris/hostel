@@ -22,6 +22,7 @@ import { openPayment } from '@/lib/pay';
 import { hasUnseenRent, newUpdatesAt } from '@/lib/signals';
 import { groupStays, skipControl } from '@/lib/stay';
 import { theme } from '@/lib/theme';
+import { useClearOnLeave } from '@/lib/useClearOnLeave';
 import { useLoad } from '@/lib/useLoad';
 
 type Data = { mine: MySubscription | null; menu: MyMenu | null; invoices: Invoice[]; stays: MyResidency[]; myIssues: IssueView[] };
@@ -46,6 +47,7 @@ export default function MyStay() {
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  useClearOnLeave(setActionError, setOk);
 
   async function act(key: string, fn: () => Promise<unknown>, done?: string) {
     setBusyKey(key);

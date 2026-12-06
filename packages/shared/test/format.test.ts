@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { dateLabel, monthLabel, notCountedLabel, refundMessage, rupees, timeAgo, titleCase, weekday } from '../src/format';
+import { addressLabel, dateLabel, monthLabel, notCountedLabel, payoutsGeneratedText, refundMessage, rupees, timeAgo, titleCase, weekday } from '../src/format';
 import { REFUND_WITHIN_DAYS } from '../src/pricing';
 
 describe('format', () => {
@@ -33,6 +33,23 @@ describe('format', () => {
     // Refunded at 20:00 UTC on 1 Dec is 2 Dec in India.
     expect(refundMessage({ ...late, status: 'refunded', refundedAt: '2026-12-01T20:00:00.000Z' })).toEndWith('We refunded it on 2 Dec 2026.');
     expect(refundMessage({ ...late, paymentMode: 'simulated' })).toEndWith('It was a simulated payment, so no money moved.');
+  });
+});
+
+describe('address line', () => {
+  test('names the city once, whether or not the owner typed it into the address', () => {
+    const h = { address: 'Plot 21, Telecom Nagar, Gachibowli', area: 'Gachibowli', city: 'Hyderabad' };
+    expect(addressLabel(h)).toBe('Plot 21, Telecom Nagar, Gachibowli, Hyderabad');
+    expect(addressLabel({ ...h, address: 'Plot 21, Telecom Nagar, Gachibowli, hyderabad, ' })).toBe('Plot 21, Telecom Nagar, Gachibowli, hyderabad');
+    expect(addressLabel({ ...h, address: '' })).toBe('Gachibowli, Hyderabad');
+  });
+});
+
+describe('payouts generated', () => {
+  test('says there is nothing to pay out when no real money came in, and counts the payouts otherwise', () => {
+    expect(payoutsGeneratedText(0, '2026-11')).toBe('Nothing to pay out for Nov 2026: no bills were paid through live Razorpay that month.');
+    expect(payoutsGeneratedText(1, '2026-11')).toBe('1 payout for Nov 2026');
+    expect(payoutsGeneratedText(3, '2026-11')).toBe('3 payouts for Nov 2026');
   });
 });
 

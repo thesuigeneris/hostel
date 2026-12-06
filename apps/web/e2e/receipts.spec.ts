@@ -13,6 +13,8 @@ test('a resident opens a receipt from their bills; it is printable, marks test m
   await expect(page.getByText('Paid through Hostels. Not a tax invoice.')).toBeVisible();
   // The demo's bills were paid in simulated mode, so the receipt says no money changed hands.
   await expect(page.getByText(/^Not a real payment/)).toBeVisible();
+  // The seeded address already ends with the city, so the city is named once.
+  await expect(page.getByText('Sunrise Residency, Plot 21, Telecom Nagar, Gachibowli, Hyderabad', { exact: true })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Rent' })).toBeVisible();
   await expect(page.getByRole('cell', { name: 'Total paid' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Print or save as PDF' })).toBeVisible();

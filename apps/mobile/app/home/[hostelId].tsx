@@ -9,6 +9,7 @@ import { api, errorMessage } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
 import { buildReview, charCount, type HomeTab, pickTab, type Scores, scoresFrom, tabsFor } from '@/lib/stay';
 import { theme } from '@/lib/theme';
+import { useClearOnLeave } from '@/lib/useClearOnLeave';
 import { useLoad } from '@/lib/useLoad';
 
 type Data = {
@@ -52,6 +53,7 @@ export default function HostelLife() {
   // The review form ends far below the top banner, so its result shows beside its own button.
   const [last, setLast] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  useClearOnLeave(setErr, setMsg);
   const [scores, setScores] = useState<Scores | null>(null);
   const [review, setReview] = useState<string | null>(null);
   // The review form starts from the review you already wrote, if any.

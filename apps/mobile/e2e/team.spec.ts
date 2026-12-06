@@ -20,6 +20,11 @@ test('an admin sees every console section, and fees on partners', async ({ page 
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByText('Nothing logged yet')).toBeVisible();
 
+  // No test payment is real money, so generating last month says there is nothing to pay out.
+  await page.goto('/admin/payouts');
+  await page.getByRole('button', { name: /^Generate for / }).click();
+  await expect(page.getByText(/^Nothing to pay out for \w{3} \d{4}: no bills were paid through live Razorpay that month\.$/)).toBeVisible();
+
   await page.goto('/admin/partners');
   await expect(page.getByRole('heading', { name: 'Verified partners' })).toBeVisible();
   await expect(page.getByLabel('Fee %').first()).toBeVisible();

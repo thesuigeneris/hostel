@@ -48,6 +48,8 @@ function Residents() {
   const past = residents.filter((r) => r.status === 'ended' || r.status === 'declined');
   // The room's rent shows until the owner types, and a cleared field stays cleared.
   const rentValue = rent ?? String(room(roomTypeId || null)?.monthlyRent ?? h.roomTypes[0]?.monthlyRent ?? '');
+  // Deposit and invite-link results show in the resident's row; a move-out leaves the list, so its result stays here.
+  const rowAction = !!a.last && /^(dep|link)-/.test(a.last);
 
   function add() {
     if (!/^\d+$/.test(rentValue)) return a.setError('Enter the monthly rent in rupees');
@@ -66,8 +68,8 @@ function Residents() {
   return (
     <Screen refreshing={s.refreshing} onRefresh={s.refresh}>
       <HostelHeader h={h} />
-      <ErrorText>{a.error ?? s.error}</ErrorText>
-      <Notice>{a.ok}</Notice>
+      <ErrorText>{(rowAction ? null : a.error) ?? s.error}</ErrorText>
+      <Notice>{rowAction ? null : a.ok}</Notice>
       {canAdd ? (
         <Card>
           <H2>Add a resident</H2>
@@ -105,6 +107,7 @@ function Residents() {
               </Row>
               <P muted>{dateLabel(r.startDate)}{r.endDate ? ` – ${dateLabel(r.endDate)}` : ''}</P>
               {held !== null && r.source === 'owner' && r.status === 'ended' && <DepositPanel hostelId={id} r={r} d={deposits.get(r.id) ?? null} a={a} onSaved={s.reload} />}
+              <RowResult a={a} id={r.id} />
             </Card>
           ))}
         </>
@@ -160,6 +163,18 @@ function ResidentCard({ r, canEdit, hostelName, roomLabel, hostelId, a, onEnded,
         <Button small title={leaving ? 'Change move-out date' : 'Moving out'} variant="secondary" onPress={() => setOpen(true)} />
       ))}
       {children}
+      <RowResult a={a} id={r.id} />
     </Card>
+  );
+}
+
+/** The result of a deposit or invite-link action, shown in the resident's row where it was taken. */
+function RowResult({ a, id }: { a: ReturnType<typeof useAction>; id: string }) {
+  const mine = a.last === `dep-${id}` || a.last === `link-${id}`;
+  return (
+    <>
+      <ErrorText>{mine ? a.error : null}</ErrorText>
+      <Notice>{mine ? a.ok : null}</Notice>
+    </>
   );
 }

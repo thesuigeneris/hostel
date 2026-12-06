@@ -1,4 +1,4 @@
-import { dateLabel, PAYMENT_MODE_LABEL, phoneLabel, rupees } from '@hostels/shared';
+import { addressLabel, dateLabel, PAYMENT_MODE_LABEL, phoneLabel, rupees } from '@hostels/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { Text } from 'react-native';
 import { whileLoading } from '@/components/owner/parts';
@@ -28,7 +28,7 @@ function ReceiptBody({ r }: { r: Awaited<ReturnType<typeof api.me.receipt>> }) {
       <P muted>Paid through Hostels. Not a tax invoice.</P>
       {!r.real && <Notice>Not a real payment: this bill was marked paid in {PAYMENT_MODE_LABEL[r.paymentMode].toLowerCase()} mode, so no money changed hands.</Notice>}
       <Card>
-        <P>For {r.hostel.name}, {r.hostel.address || r.hostel.area}, {r.hostel.city}</P>
+        <P>For {r.hostel.name}, {addressLabel(r.hostel)}</P>
         <P>Period {dateLabel(r.period.start)} – {dateLabel(r.period.end)}</P>
         <P>Paid by {r.payer.name || '—'} · {phoneLabel(r.payer.phone)}</P>
         <P>Paid on {dateLabel(r.paidAt)}</P>
