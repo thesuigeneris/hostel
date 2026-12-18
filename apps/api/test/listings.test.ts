@@ -303,4 +303,63 @@ describe('room edits while beds are being booked', () => {
     expect((await edit(roomId, { bedsAvailable: 8 })).body.bedsAvailable).toBe(8);
     expect((await edit(roomId, { totalBeds: 2, bedsAvailable: 0 })).body).toMatchObject({ totalBeds: 2, bedsAvailable: 0 });
   });
+
+  test('ten identical saves sent at once change the beds once', async () => {
+    const { hostel, rooms } = await liveHostel(ownerToken, adminToken, { partner: true });
+    const roomId = rooms[0].id as string;
+    const save = { bedsAvailable: 4, bedsAvailableWas: 5, saveId: 'save-burst-0001' };
+    const results = await Promise.all(Array.from({ length: 10 }, () => edit(roomId, save)));
+    expect(results.map((r) => r.status)).toEqual(Array(10).fill(200));
+    expect(results.every((r) => r.body.bedsAvailable === 4)).toBe(true);
+    expect((await call(`/hostels/${hostel.slug}`)).body.roomTypes[0]).toMatchObject({ totalBeds: 10, bedsAvailable: 4 });
+  });
+
+  test('a repeated save after a booking leaves the booking in place, and a new save still applies', async () => {
+    const { hostel, rooms } = await liveHostel(ownerToken, adminToken, { partner: true });
+    const roomId = rooms[0].id as string;
+    const first = { bedsAvailable: 4, bedsAvailableWas: 5, saveId: 'save-repeat-0001' };
+    expect((await edit(roomId, first)).body.bedsAvailable).toBe(4);
+    const { token } = await newTenant();
+    expect((await subscribe(token, hostel.id, roomId)).status).toBe(201);
+
+    const repeat = await edit(roomId, first);
+    expect(repeat.status).toBe(200);
+    expect(repeat.body).toMatchObject({ totalBeds: 10, bedsAvailable: 3 });
+
+    const next = await edit(roomId, { bedsAvailable: 5, bedsAvailableWas: 3, saveId: 'save-repeat-0002' });
+    expect(next.body.bedsAvailable).toBe(5);
+    const unkeyed = await edit(roomId, { bedsAvailable: 6, bedsAvailableWas: 5 });
+    expect(unkeyed.body.bedsAvailable).toBe(6);
+    expect((await edit(roomId, { bedsAvailable: 7, bedsAvailableWas: 6 })).body.bedsAvailable).toBe(7);
+  });
+
+  test('a refused save keeps its id unused, so the corrected retry applies', async () => {
+    const { rooms } = await liveHostel(ownerToken, adminToken, { partner: true });
+    const roomId = rooms[0].id as string;
+    const refused = await edit(roomId, { bedsAvailable: 0, bedsAvailableWas: 6, saveId: 'save-refused-01' });
+    expect(refused.status).toBe(400);
+    const retry = await edit(roomId, { bedsAvailable: 3, bedsAvailableWas: 5, saveId: 'save-refused-01' });
+    expect(retry.status).toBe(200);
+    expect(retry.body.bedsAvailable).toBe(3);
+  });
+
+  test('a save id must be 8 to 64 characters and is never returned', async () => {
+    const { hostel, rooms } = await liveHostel(ownerToken, adminToken, { partner: true });
+    const roomId = rooms[0].id as string;
+    for (const saveId of ['', 'short', '        x', 'x'.repeat(65)]) {
+      const bad = await edit(roomId, { bedsAvailable: 4, bedsAvailableWas: 5, saveId });
+      expect(bad.status).toBe(400);
+      expect(bad.body.error).toBe('validation');
+    }
+    const longest = await edit(roomId, { bedsAvailable: 4, bedsAvailableWas: 5, saveId: 'x'.repeat(64) });
+    expect(longest.status).toBe(200);
+    expect(longest.body).not.toHaveProperty('lastSaveId');
+    expect((await call(`/hostels/${hostel.slug}`)).body.roomTypes[0]).not.toHaveProperty('lastSaveId');
+
+    const { token } = await newTenant();
+    await activeSubscriber(token, hostel.id, roomId, 'none');
+    const mine = await call('/me/subscription', { token });
+    expect(mine.body.roomType).toMatchObject({ id: roomId, bedsAvailable: 3 });
+    expect(mine.body.roomType).not.toHaveProperty('lastSaveId');
+  });
 });

@@ -19,6 +19,7 @@ import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
+import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { ownedHostel, requirePlanTier } from './access';
 import { creditWindow, openSubscription } from './billing';
@@ -309,16 +310,28 @@ export async function listFoodPartners(activeOnly = false) {
   return activeOnly ? q.where(eq(schema.foodPartners.active, true)) : q;
 }
 
+const partnerExists = () => new AppError('invalid_state', 'A food partner with this name already exists.', 409);
+
 export async function addFoodPartner(input: z.output<typeof foodPartnerInputSchema>) {
-  const [row] = await getDb()
-    .insert(schema.foodPartners)
-    .values({ ...input, logoUrl: input.logoUrl ?? null, id: newId('fdp') })
-    .returning();
-  return row!;
+  try {
+    const [row] = await getDb()
+      .insert(schema.foodPartners)
+      .values({ ...input, logoUrl: input.logoUrl ?? null, id: newId('fdp') })
+      .returning();
+    return row!;
+  } catch (e) {
+    if (isUniqueViolation(e, 'food_partners_name_unique')) throw partnerExists();
+    throw e;
+  }
 }
 
 export async function updateFoodPartner(id: string, patch: z.output<typeof foodPartnerUpdateSchema>) {
-  const [row] = await getDb().update(schema.foodPartners).set(patch).where(eq(schema.foodPartners.id, id)).returning();
-  if (!row) throw notFound('Food partner');
-  return row;
+  try {
+    const [row] = await getDb().update(schema.foodPartners).set(patch).where(eq(schema.foodPartners.id, id)).returning();
+    if (!row) throw notFound('Food partner');
+    return row;
+  } catch (e) {
+    if (isUniqueViolation(e, 'food_partners_name_unique')) throw partnerExists();
+    throw e;
+  }
 }

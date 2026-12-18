@@ -179,12 +179,13 @@ export async function updateRoomType(user: User, roomTypeId: string, patch: Room
       return toRoomType(row!);
     }
     // Wait for any booking that is taking a bed right now, so the held count below includes it.
-    await tx.select({ id: rt.id }).from(rt).where(eq(rt.id, room.id)).for('update');
+    const [locked] = await tx.select().from(rt).where(eq(rt.id, room.id)).for('update');
+    if (patch.saveId && locked!.lastSaveId === patch.saveId) return toRoomType(locked!);
     const total = sql`(${rt.totalBeds} + ${dTotal})`;
     const free = sql`(${rt.bedsAvailable} + ${dFree})`;
     const [row] = await tx
       .update(rt)
-      .set({ ...fields, totalBeds: total, bedsAvailable: free, bedsUpdatedAt: clock.now() })
+      .set({ ...fields, totalBeds: total, bedsAvailable: free, bedsUpdatedAt: clock.now(), lastSaveId: patch.saveId ?? null })
       .where(and(eq(rt.id, room.id), sql`${total} >= 1`, sql`${free} >= 0`, sql`${total} - ${free} >= ${heldBeds(room.id)}`))
       .returning();
     if (row) return toRoomType(row);

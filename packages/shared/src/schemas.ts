@@ -139,6 +139,8 @@ export const roomTypeUpdateSchema = z
   .extend({
     totalBedsWas: z.coerce.number().int().min(0).max(500).optional(),
     bedsAvailableWas: z.coerce.number().int().min(0).max(500).optional(),
+    /** One id per opened form, so a repeated request applies its bed change only once. */
+    saveId: z.string().trim().min(8).max(64).optional(),
   });
 export type RoomTypeUpdateInput = z.input<typeof roomTypeUpdateSchema>;
 

@@ -62,3 +62,8 @@ export function newId(prefix: IdPrefix): string {
   for (const b of bytes) out += ALPHABET[b % ALPHABET.length];
   return `${prefix}_${out}`;
 }
+
+/** Id for one opened edit form, sent with its save so that a repeated request is applied once; needs no crypto API. */
+export function newSaveId(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2).padEnd(10, '0').slice(0, 10)}`;
+}

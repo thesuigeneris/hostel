@@ -217,6 +217,8 @@ export const roomTypes = pgTable(
     bedsAvailable: integer('beds_available').notNull(),
     /** When the bed counts last changed: an owner edit, or a bed taken or freed by a subscription. Null for rows from before this was recorded. */
     bedsUpdatedAt: timestamp('beds_updated_at', { withTimezone: true }),
+    /** The id of the last owner save applied to the bed counts, so a repeated request is not applied twice. */
+    lastSaveId: text('last_save_id'),
   },
   (t) => [
     index('room_types_hostel_idx').on(t.hostelId),
@@ -252,13 +254,18 @@ export const visitRequests = pgTable(
   ],
 );
 
-export const foodPartners = pgTable('food_partners', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  cuisine: text('cuisine').notNull().default(''),
-  logoUrl: text('logo_url'),
-  active: boolean('active').notNull().default(true),
-});
+export const foodPartners = pgTable(
+  'food_partners',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    cuisine: text('cuisine').notNull().default(''),
+    logoUrl: text('logo_url'),
+    active: boolean('active').notNull().default(true),
+  },
+  // One partner per name, whatever its case or surrounding spaces, so a repeated request cannot add it twice.
+  (t) => [uniqueIndex('food_partners_name_unique').on(sql`lower(btrim(${t.name}))`)],
+);
 
 export const menuWeeks = pgTable(
   'menu_weeks',
