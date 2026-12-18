@@ -126,6 +126,6 @@ test('a dismissed leave keeps the hostel, and a leave already made in another ta
   page.once('dialog', (d) => d.accept());
   await leave.click();
   await expect(page).toHaveURL(/\/account/);
-  await expect(page.getByRole('alert').filter({ hasText: 'Team membership not found' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'You are not a member of this team.' })).toBeVisible();
   expect(actions).toHaveLength(1);
 });

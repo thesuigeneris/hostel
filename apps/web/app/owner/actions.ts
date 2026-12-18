@@ -98,6 +98,7 @@ export async function updateRoomAction(form: FormData) {
     bedsAvailable: num(form, 'bedsAvailable'),
     totalBedsWas: num(form, 'totalBedsWas'),
     bedsAvailableWas: num(form, 'bedsAvailableWas'),
+    saveId: str(form, 'saveId') || undefined,
   }), { ok: 'Room updated' });
 }
 
@@ -196,7 +197,9 @@ export async function removeTeamMemberAction(form: FormData) {
 
 /** A manager or warden leaves a hostel's team themselves; the account page carries the result, as the owner area may close to them. */
 export async function leaveTeamAction(form: FormData) {
-  await run('/account', async () => (await api()).me.leaveTeam(str(form, 'memberId')), { ok: `You left the team at ${str(form, 'hostelName')}.` });
+  await run('/account', async () => (await api()).me.leaveTeam(str(form, 'memberId')), {
+    to: (r) => withParam('/account', 'ok', `You left the team at ${r.hostelName}.`),
+  });
 }
 
 /** In-app rent reminder for one resident (PRP-22). */

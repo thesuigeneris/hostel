@@ -167,11 +167,17 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
     const token = await getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
 
-    const res = await fetchImpl(url.toString(), {
-      method: opts.method ?? (opts.body === undefined ? 'GET' : 'POST'),
-      headers,
-      body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
-    });
+    let res: Response;
+    try {
+      res = await fetchImpl(url.toString(), {
+        method: opts.method ?? (opts.body === undefined ? 'GET' : 'POST'),
+        headers,
+        body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
+      });
+    } catch (e) {
+      // Native fetch on Android rejects with a plain Error, so every request that gets no answer reads as a network TypeError.
+      throw e instanceof TypeError ? e : new TypeError(e instanceof Error ? e.message : 'Network request failed', { cause: e });
+    }
     const text = await res.text();
     const data = text ? safeJson(text) : null;
     if (!res.ok) {
@@ -233,7 +239,7 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       claimInvite: (token: string) => request<InviteClaim>(`/invites/${seg(token)}/claim`, { method: 'POST' }),
       /** Hostels I help run on an owner's team (PRP-23), and leaving one. */
       team: () => request<MyTeamHostel[]>('/me/team'),
-      leaveTeam: (memberId: string) => request<{ ok: true }>(`/me/team/${seg(memberId)}/leave`, { method: 'POST' }),
+      leaveTeam: (memberId: string) => request<{ ok: true; hostelName: string }>(`/me/team/${seg(memberId)}/leave`, { method: 'POST' }),
     },
     hostels: {
       search: (input: SearchInput = {}) => request<SearchResult>('/hostels', { query: input as Query }),

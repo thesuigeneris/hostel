@@ -1,4 +1,4 @@
-import { SHARING_TYPES } from '@hostels/shared';
+import { newSaveId, SHARING_TYPES } from '@hostels/shared';
 import { addRoomAction, deleteRoomAction, updateRoomAction } from '@/app/owner/actions';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Card, Field, Flash, Input, Select } from '@/components/ui';
@@ -26,6 +26,7 @@ export default async function RoomsPage({ params, searchParams }: Props) {
             {/* The counts this form shows: the API applies the owner's change as a difference, so bookings made meanwhile stand. */}
             <input type="hidden" name="totalBedsWas" value={r.totalBeds} />
             <input type="hidden" name="bedsAvailableWas" value={r.bedsAvailable} />
+            <input type="hidden" name="saveId" value={newSaveId()} />
             <div>
               <div className="font-medium">{SHARING_LABEL[r.sharing]}</div>
               <div className="text-xs text-ink-muted">{r.bedsUpdatedAt ? `Beds updated ${timeAgo(r.bedsUpdatedAt)}` : 'Beds not updated since this was recorded'}</div>

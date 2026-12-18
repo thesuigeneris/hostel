@@ -138,9 +138,14 @@ export async function myTeam(user: User): Promise<MyTeamHostel[]> {
   });
 }
 
+const notOnTeam = () => new AppError('not_found', 'You are not a member of this team.');
+
 export async function leaveTeam(user: User, memberId: string) {
   const mine = (await myTeamRows(user)).find((r) => r.id === memberId);
-  if (!mine) throw notFound('Team membership');
-  await getDb().update(t).set({ removedAt: clock.now() }).where(and(eq(t.id, mine.id), isNull(t.removedAt)));
-  return { ok: true as const };
+  if (!mine) throw notOnTeam();
+  const db = getDb();
+  const [left] = await db.update(t).set({ removedAt: clock.now() }).where(and(eq(t.id, mine.id), isNull(t.removedAt))).returning({ id: t.id });
+  if (!left) throw notOnTeam();
+  const [hostel] = await db.select({ name: schema.hostels.name }).from(schema.hostels).where(eq(schema.hostels.id, mine.hostelId));
+  return { ok: true as const, hostelName: hostel!.name };
 }
