@@ -52,9 +52,9 @@ function Team() {
   return (
     <Screen refreshing={s.refreshing} onRefresh={s.refresh}>
       <HostelHeader h={h} />
+      <ErrorText>{a.error ?? s.error}</ErrorText>
       {!team ? <Upsell hostelId={id} plan="pro" feature="A team with its own logins" suspended={h.plan.suspended} /> : (
         <>
-          <ErrorText>{a.error ?? s.error}</ErrorText>
           <Notice>{a.ok}</Notice>
           <Card>
             <H2>Add someone to the team</H2>
@@ -83,6 +83,7 @@ function Team() {
                 label="Role"
                 value={m.role}
                 options={ROLE_OPTIONS}
+                disabled={a.busy === `role-${m.id}`}
                 onChange={(r) => a.run(`role-${m.id}`, async () => { await api.owner.setTeamRole(id, m.id, r); await s.reload(); }, 'Role changed')}
               />
               {!m.signedIn && (
@@ -92,7 +93,11 @@ function Team() {
                   title="Share invite link"
                   label={`Share an invite link with ${m.name}`}
                   busy={a.busy === `link-${m.id}`}
-                  onPress={() => a.run(`link-${m.id}`, async () => shareInvite('team', h.name, m.phone, await api.owner.teamInviteLink(id, m.id)), 'Invite link made. It works once, for 7 days.')}
+                  onPress={() =>
+                    a.run(`link-${m.id}`, async () => {
+                      if (await shareInvite('team', h.name, m.phone, await api.owner.teamInviteLink(id, m.id))) a.setOk('Invite link made. It works once, for 7 days.');
+                    })
+                  }
                 />
               )}
               <Button

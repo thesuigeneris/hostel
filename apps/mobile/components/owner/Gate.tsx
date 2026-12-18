@@ -11,13 +11,22 @@ import { useAuth } from '@/lib/auth';
  */
 export function RoleGate({ need, children }: { need: 'owner' | 'admin' | 'team' | 'hostel'; children: ReactNode }) {
   const role = need === 'team' ? 'admin' : need === 'hostel' ? 'owner' : need;
-  const { user, ready } = useAuth();
+  const { user, ready, refresh } = useAuth();
   if (!ready) return <Loading />;
   if (!user) {
     return (
       <Screen>
         <Empty title="Log in first">{role === 'admin' ? 'The admin console needs an admin account.' : 'Log in with the phone number you use for your hostel.'}</Empty>
         <Button title={role === 'owner' ? 'Log in as an owner' : 'Log in'} onPress={() => router.push(role === 'owner' ? '/owner/join' : '/login')} />
+      </Screen>
+    );
+  }
+  // A login reply carries no team count; until `/me` answers, a hostel's manager or warden is not turned away.
+  if (!allowed(user, need) && need === 'hostel' && user.teamHostels === undefined) {
+    return (
+      <Screen>
+        <Empty title="Checking your hostels">Your access to the hostels you help run is still loading.</Empty>
+        <Button title="Try again" variant="secondary" onPress={refresh} />
       </Screen>
     );
   }

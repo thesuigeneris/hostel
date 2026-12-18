@@ -231,6 +231,29 @@ describe('free maps (Leaflet in a WebView)', () => {
     expect(scriptJson('</script>')).toBe('"\\u003c/script\\u003e"');
   });
 
+  test('a hostel map keeps the person in view beside the pins, and linked pins open their hostel even when there is one', async () => {
+    const { hostelMapPage, leafletHtml } = await import('../lib/leafletMap');
+    const { DEFAULT_MAP_TILES } = await import('@hostels/shared');
+    const one = { id: 'a', slug: 'sri-sai', name: 'Sri Sai', lat: 17.45, lng: 78.38, isVerified: true, minRent: 8000 };
+    const you = { lat: 17.42, lng: 78.35 };
+    const near = hostelMapPage([one], { center: you, links: true });
+    expect(near).toMatchObject({ fit: true, keep: [you], center: you });
+    expect(near.pins.map((p) => p.slug)).toEqual(['sri-sai']);
+    const html = leafletHtml({ ...near, tiles: DEFAULT_MAP_TILES, colors: { verified: '#1F5C46', other: '#E08A2E' } });
+    expect(html).toContain('"keep":[{"lat":17.42,"lng":78.35}]');
+    expect(html).toContain('P.pins.concat(P.keep || [])');
+    const page = hostelMapPage([one]);
+    expect(page).toMatchObject({ fit: false, zoom: 16, center: { lat: 17.45, lng: 78.38 } });
+    expect(page.keep).toBeUndefined();
+    expect(page.pins.map((p) => p.slug)).toEqual([undefined]);
+    expect(page.pins[0]?.sub).toBe('From ₹8,000/month');
+    const two = hostelMapPage([one, { ...one, id: 'b', slug: 'b', minRent: null }]);
+    expect(two).toMatchObject({ fit: true, zoom: 13 });
+    expect(two.pins.map((p) => [p.slug, p.sub])).toEqual([['sri-sai', 'From ₹8,000/month'], ['b', undefined]]);
+    expect(hostelMapPage([], { center: you })).toMatchObject({ fit: false, pins: [] });
+    expect(hostelMapPage([]).center).toEqual({ lat: 17.4435, lng: 78.3772 });
+  });
+
   test('messages from the map are checked before use', async () => {
     const { mapMessage } = await import('../lib/leafletMap');
     expect(mapMessage('{"type":"open","slug":"sri-sai-pg"}')).toEqual({ type: 'open', slug: 'sri-sai-pg' });

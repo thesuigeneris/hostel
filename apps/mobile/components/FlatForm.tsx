@@ -136,7 +136,7 @@ export function FlatForm({ flat, busy, onSave }: { flat: MyFlat | null; busy: bo
         <Text style={{ color: theme.colors.muted, fontSize: 12 }}>JPEG, PNG or WebP, up to {FLAT_MAX_PHOTOS}.</Text>
         <ErrorText>{photoErr}</ErrorText>
       </View>
-      <Button title={flat ? 'Save and send for review' : 'Send for review'} busy={busy} onPress={save} />
+      <Button title={flat ? 'Save and send for review' : 'Send for review'} busy={busy || photoBusy} onPress={save} />
     </View>
   );
 }

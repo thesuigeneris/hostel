@@ -37,6 +37,14 @@ test('an owner keeps a private note, plans a call-back, and closes the enquiry a
   expect(axe.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical').map((v) => v.id)).toEqual([]);
 
   await due.getByLabel(/How the request from .* ended/).selectOption('joined');
+  // Closing asks first: Cancel keeps the request open, OK closes it.
+  const questions: string[] = [];
+  owner.once('dialog', (d) => { questions.push(d.message()); void d.dismiss(); });
+  await due.getByRole('button', { name: 'Close' }).click();
+  await expect.poll(() => questions.length).toBe(1);
+  expect(questions[0]).toMatch(/^Close .+'s request\? A closed request stays closed; they can send a new one\.$/);
+  await expect(owner.getByText('Closed: joined')).toHaveCount(0);
+  owner.once('dialog', (d) => void d.accept());
   await due.getByRole('button', { name: 'Close' }).click();
   await expect(owner.getByText('Closed: joined')).toBeVisible();
   await owner.goto('/owner/visits?status=closed');

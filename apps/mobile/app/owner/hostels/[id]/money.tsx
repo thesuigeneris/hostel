@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
 import { Choice, HostelHeader, Stepper, Upsell, whileLoading } from '@/components/owner/parts';
-import { Button, Card, Empty, ErrorText, Field, H2, Notice, P, Row, Screen } from '@/components/ui';
+import { Button, Card, Empty, ErrorText, Field, H2, Loading, Notice, P, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 import { isDate, shiftMonth } from '@/lib/owner';
 import { confirm, useAction } from '@/lib/ownerAction';
@@ -31,7 +31,7 @@ function Money() {
     const h = await api.owner.hostel(id);
     const locked = (e: unknown) => (e instanceof ApiError && e.code === 'plan_required' ? null : Promise.reject(e));
     const [profit, expenses] = await Promise.all([api.owner.profit(id, month).catch(locked), api.owner.expenses(id, month).catch(locked)]);
-    return { h, profit, expenses };
+    return { h, profit, expenses, month };
   }, [id, month]);
   const a = useAction();
   const [spentOn, setSpentOn] = useState(today);
@@ -40,6 +40,8 @@ function Money() {
   const [note, setNote] = useState('');
   const gate = whileLoading(s);
   if (gate) return gate;
+  // Figures and expenses are shown and changed only for the month that was loaded.
+  if (s.data!.month !== month) return <Loading />;
   const { h, profit, expenses } = s.data!;
   if (!profit || !expenses) {
     return (

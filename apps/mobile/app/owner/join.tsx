@@ -90,7 +90,18 @@ export default function ForOwners() {
               {!user && <Field label="Your name" hint="Only needed the first time." value={name} onChangeText={setName} maxLength={80} />}
               <ErrorText>{error}</ErrorText>
               <Button title="Continue as an owner" onPress={verify} busy={busy} disabled={otp.length !== 6} />
-              <Button title="Use a different number" variant="ghost" onPress={() => setStep('phone')} />
+              {!user && (
+                <Button
+                  title="Use a different number"
+                  variant="ghost"
+                  onPress={() => {
+                    setStep('phone');
+                    setError(null);
+                    setOtp('');
+                    setDevOtp(null);
+                  }}
+                />
+              )}
             </>
           )}
         </Card>

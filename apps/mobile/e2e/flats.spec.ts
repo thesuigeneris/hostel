@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { logIn, OTP, PHONE, pageErrors } from './helpers';
+import { answerConfirm, logIn, OTP, PHONE, pageErrors, requestsTo } from './helpers';
 
 // PRP-17 in the app: list a flat for review; find an approved one, ask to see it, get the number once accepted.
 
@@ -38,6 +38,18 @@ test('a resident lists a flat in the app, and it waits for review', async ({ pag
   await page.getByRole('button', { name: 'Send for review' }).click();
   await expect(page.getByText('Waiting for review')).toBeVisible();
   await expect(page.getByText('1 BHK in Kondapur, near the bus stop')).toBeVisible();
+
+  // Taking it down asks first: Cancel sends nothing, Take down sends one request and the listing is withdrawn.
+  const withdrawals = requestsTo(page, 'POST', /^\/flats\/[^/]+\/withdraw$/);
+  const title = '1 BHK in Kondapur, near the bus stop';
+  const down = page.getByRole('button', { name: `Take down ${title}` });
+  const question = `Take down ${title}? It leaves search, and listing it again needs a fresh review.`;
+  await answerConfirm(page, down, question, false);
+  await expect(page.getByText('Waiting for review')).toBeVisible();
+  await answerConfirm(page, down, question, true);
+  await expect(page.getByText('Taken down.')).toBeVisible();
+  await expect(down).toHaveCount(0);
+  expect(withdrawals).toHaveLength(1);
   expect(errors).toEqual([]);
 });
 
@@ -64,5 +76,34 @@ test('a seeker finds an approved room, asks to see it, and gets the number once 
   await call(`/flats/requests/${received[0].id}/accept`, { token: lister, method: 'POST' });
   await page.reload();
   await expect(page.getByText(`+91 ${RAVI}`)).toBeVisible();
+
+  // A sent report clears its reason, so the same report cannot go twice.
+  const reason = page.getByLabel('What’s wrong with this listing');
+  await reason.fill('The photos are of a different building');
+  await page.getByRole('button', { name: 'Report this listing' }).click();
+  await expect(page.getByText('Reported. Our team will look at it.')).toBeVisible();
+  await expect(reason).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Report this listing' })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test('the rent filter searches once typing pauses, and an edit link to a missing listing never opens a create form', async ({ page }) => {
+  const errors = pageErrors(page);
+  await logIn(page, PHONE.tenant);
+  await page.goto('/flats');
+  await expect(page.getByLabel('Rent up to (₹)')).toBeVisible();
+  const searches = requestsTo(page, 'GET', /^\/flats$/);
+  await page.getByLabel('Rent up to (₹)').pressSequentially('12000', { delay: 60 });
+  await expect.poll(() => searches.filter((u) => u.includes('maxRent=')).length).toBe(1);
+  await page.waitForTimeout(800);
+  const byRent = searches.filter((u) => u.includes('maxRent='));
+  expect(byRent).toHaveLength(1);
+  expect(new URL(byRent[0]!).searchParams.get('maxRent')).toBe('12000');
+
+  await page.goto('/flats/new?edit=flt_missing0000000');
+  await expect(page.getByText('Listing not found')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Send for review/ })).toHaveCount(0);
+  await page.getByRole('button', { name: 'My listings' }).click();
+  await page.waitForURL(/\/flats\/mine$/);
   expect(errors).toEqual([]);
 });

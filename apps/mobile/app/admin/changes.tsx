@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
 import { whileLoading } from '@/components/owner/parts';
-import { Badge, Button, Card, Empty, ErrorText, P, Screen, Segmented } from '@/components/ui';
+import { Badge, Button, Card, Empty, ErrorText, Loading, P, Screen, Segmented } from '@/components/ui';
 import { api } from '@/lib/api';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
@@ -21,16 +21,20 @@ export default function AdminChangesScreen() {
 
 function AdminChanges() {
   const [only, setOnly] = useState<'all' | 'recheck'>('all');
-  const s = useLoad(() => api.admin.listingChanges({ recheck: only === 'recheck' || undefined }), [only]);
+  const s = useLoad(async () => ({ changes: await api.admin.listingChanges({ recheck: only === 'recheck' || undefined }), only }), [only]);
   const gate = whileLoading(s);
   if (gate) return gate;
-  const changes = s.data!;
+  const { changes } = s.data!;
+  // The list on screen always belongs to the chosen view; the other view's rows wait for their own load.
+  const current = s.data!.only === only;
   return (
     <Screen refreshing={s.refreshing} onRefresh={s.refresh}>
       <P muted>Live listings stay live when owners edit them. Name, address, map pin, who can stay, food and phone changes are listed here so you can check them.</P>
       <ErrorText>{s.error}</ErrorText>
       <Segmented value={only} onChange={setOnly} options={[{ value: 'all', label: 'All changes' }, { value: 'recheck', label: 'Partners to check again' }]} />
-      {changes.length === 0 ? (
+      {!current ? (
+        s.error ? null : <Loading />
+      ) : changes.length === 0 ? (
         <Empty title={only === 'recheck' ? 'No partner needs a new check' : 'No changes to live listings'} />
       ) : (
         changes.map((ch) => <ChangeCard key={ch.id} ch={ch} />)

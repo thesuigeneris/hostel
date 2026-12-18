@@ -28,8 +28,8 @@ import {
 } from '@hostels/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/router';
-import { useState } from 'react';
-import { Linking, Pressable, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
 import { DateChips } from '@/components/DateChips';
 import { Gallery } from '@/components/Gallery';
 import { HostelMap } from '@/components/HostelMap';
@@ -38,11 +38,13 @@ import { Badge, Button, Card, Chip, Empty, ErrorState, ErrorText, Field, H1, H2,
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { dateProblem } from '@/lib/dates';
+import { openLink } from '@/lib/links';
+import { phoneLink, whatsappLink } from '@/lib/owner';
 import { theme } from '@/lib/theme';
 import { useClearOnLeave } from '@/lib/useClearOnLeave';
 import { useLoad } from '@/lib/useLoad';
 
-type Data = { h: PublicHostelDetail; reviews: Review[]; menu: MenuWeek | null; stay: MyResidency | null; openVisit: MyVisit | null };
+type Data = { h: PublicHostelDetail; reviews: Review[]; reviewPages: number; reviewsDone: boolean; menu: MenuWeek | null; stay: MyResidency | null; openVisit: MyVisit | null };
 const REVIEW_PAGE = 20;
 
 function Stat({ value, label }: { value: string | number; label: string }) {
@@ -68,12 +70,19 @@ export default function HostelScreen() {
     return {
       h,
       reviews,
+      reviewPages: 1,
+      // Reviews come 20 to a page; a short page is the last one.
+      reviewsDone: reviews.length < REVIEW_PAGE,
       menu,
       stay: stays.find((s) => s.hostel.id === h.id && s.status !== 'declined') ?? null,
       // One waiting request per hostel: when there is one, it replaces the form.
       openVisit: visits.find((v) => v.hostelId === h.id && v.status === 'new') ?? null,
     };
   }, [slug, user?.id]);
+  // One view per page open, as on the website; the API counts a visitor once per half hour and never the owner.
+  useEffect(() => {
+    api.hostels.recordView(slug).catch(() => {});
+  }, [slug]);
   const today = istDate();
   const [visitDate, setVisitDate] = useState(today);
   const [note, setNote] = useState('');
@@ -81,7 +90,6 @@ export default function HostelScreen() {
   const [ok, setOk] = useState<string | null>(null);
   useClearOnLeave(setErr, setOk);
   const [busy, setBusy] = useState<string | null>(null);
-  const [moreReviews, setMoreReviews] = useState(true);
   const [reporting, setReporting] = useState<string | null>(null);
   const [reason, setReason] = useState<string>(REVIEW_FLAG_REASONS[0]);
 
@@ -90,8 +98,7 @@ export default function HostelScreen() {
   const { h, reviews, menu, stay, openVisit } = data;
   const minRent = h.roomTypes.length ? Math.min(...h.roomTypes.map((r) => r.monthlyRent)) : null;
   const days = menu ? [...new Set(menu.items.map((i) => i.date))] : [];
-  // Reviews come 20 to a page; a full last page means there may be more.
-  const canMoreReviews = moreReviews && reviews.length > 0 && reviews.length % REVIEW_PAGE === 0;
+  const canMoreReviews = !data.reviewsDone;
   const login = (next: string, role?: 'owner') => router.push({ pathname: '/login', params: role ? { next, role } : { next } });
   const isOwn = !!user && user.id === h.ownerId;
   const rated = ratingView(h.ratings.rating, h.ratings.reviewCount);
@@ -117,15 +124,20 @@ export default function HostelScreen() {
     run('visit', async () => {
       const v = await api.hostels.requestVisit(h.id, { preferredDate: visitDate, message: note.trim() });
       setOk(`Visit requested for ${dateLabel(visitDate)}. The hostel will call you to confirm.`);
-      setData({ ...data, openVisit: { ...v, hostel: { name: h.name, slug: h.slug } } });
+      setData((d) => d && { ...d, openVisit: { ...v, hostel: { name: h.name, slug: h.slug } } });
     });
   };
 
   const loadMoreReviews = () =>
     run('reviews', async () => {
-      const next = await api.hostels.reviews(slug, reviews.length / REVIEW_PAGE + 1);
-      if (next.length < REVIEW_PAGE) setMoreReviews(false);
-      setData({ ...data, reviews: [...reviews, ...next.filter((n) => !reviews.some((r) => r.id === n.id))] });
+      const page = data.reviewPages + 1;
+      const next = await api.hostels.reviews(slug, page);
+      // A refresh during the request restarts the list, and a page that no longer follows it is dropped.
+      setData((d) =>
+        d && d.reviewPages === page - 1
+          ? { ...d, reviewPages: page, reviewsDone: next.length < REVIEW_PAGE, reviews: [...d.reviews, ...next.filter((n) => !d.reviews.some((r) => r.id === n.id))] }
+          : d,
+      );
     });
 
   const sendReport = (r: Review) =>
@@ -136,7 +148,7 @@ export default function HostelScreen() {
     });
 
   return (
-    <Screen refreshing={refreshing} onRefresh={() => { setMoreReviews(true); refresh(); }} padded={false}>
+    <Screen refreshing={refreshing} onRefresh={refresh} padded={false}>
       <Stack.Screen options={{ title: h.name }} />
       <Gallery photos={h.photos} name={h.name} />
       <View style={{ padding: theme.spacing.lg, gap: theme.spacing.lg }}>
@@ -152,6 +164,7 @@ export default function HostelScreen() {
           {h.description ? <P>{h.description}</P> : null}
         </View>
 
+        <ErrorText>{error}</ErrorText>
         <ErrorText>{err}</ErrorText>
         <Notice>{ok}</Notice>
 
@@ -200,8 +213,8 @@ export default function HostelScreen() {
             <Button title="Log in to request a visit" onPress={() => login(`/hostel/${slug}`)} />
           )}
           <Row>
-            <Button small variant="secondary" title="Call" onPress={() => Linking.openURL(`tel:+91${h.contactPhone}`)} />
-            <Button small variant="secondary" title="WhatsApp" onPress={() => Linking.openURL(`https://wa.me/91${h.whatsappPhone ?? h.contactPhone}?text=${encodeURIComponent(`Hi, I found ${h.name} on Hostels.`)}`)} />
+            <Button small variant="secondary" title="Call" onPress={() => openLink(phoneLink(h.contactPhone), setErr, 'the phone app')} />
+            <Button small variant="secondary" title="WhatsApp" onPress={() => openLink(whatsappLink(h.whatsappPhone ?? h.contactPhone, `Hi, I found ${h.name} on Hostels.`), setErr, 'WhatsApp')} />
           </Row>
         </Card>
 
@@ -267,7 +280,7 @@ export default function HostelScreen() {
 
         <H2>Location</H2>
         <HostelMap hostels={[{ id: h.id, slug: h.slug, name: h.name, lat: h.lat, lng: h.lng, isVerified: h.isVerified, minRent }]} height={220} />
-        <Button small variant="secondary" title="Directions" onPress={() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}`)} />
+        <Button small variant="secondary" title="Directions" onPress={() => openLink(`https://www.google.com/maps/dir/?api=1&destination=${h.lat},${h.lng}`, setErr, 'maps')} />
 
         <H2>How residents rate it</H2>
         {rated.kind === 'rated' ? (

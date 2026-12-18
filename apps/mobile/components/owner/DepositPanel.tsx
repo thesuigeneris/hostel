@@ -25,6 +25,13 @@ export function DepositPanel({ hostelId, r, d, a, onSaved }: { hostelId: string;
     setMode('view');
     await onSaved();
   };
+  // The correction form starts from the deposit as last loaded, so a change made elsewhere is never overwritten.
+  const startRecord = () => {
+    setAmount(d ? String(d.amount) : '');
+    setReceivedOn(d?.receivedOn ?? r.startDate);
+    setMethod(d?.method ?? 'upi');
+    setMode('record');
+  };
 
   const save = () =>
     a.run(key, async () => {
@@ -35,7 +42,7 @@ export function DepositPanel({ hostelId, r, d, a, onSaved }: { hostelId: string;
   async function refund() {
     if (!(await confirm(`Record the refund for ${who}? It can’t be changed afterwards.`, 'Record refund'))) return;
     const deductions = reason.trim() || kept ? [{ reason: reason.trim(), amount: Number(kept) }] : [];
-    a.run(key, async () => {
+    await a.run(key, async () => {
       await api.owner.refundDeposit(hostelId, r.id, { deductions, refundedOn: refundedOn.trim(), method: refundMethod });
       await done();
     }, 'Refund recorded');
@@ -76,7 +83,7 @@ export function DepositPanel({ hostelId, r, d, a, onSaved }: { hostelId: string;
   return (
     <Row>
       {d ? <P muted>Deposit: {depositSummary(d).received}</P> : <P muted>No deposit recorded</P>}
-      <Button small variant="secondary" title={d ? 'Correct deposit' : 'Record deposit'} label={`${d ? 'Correct the deposit for' : 'Record a deposit for'} ${who}`} onPress={() => setMode('record')} />
+      <Button small variant="secondary" title={d ? 'Correct deposit' : 'Record deposit'} label={`${d ? 'Correct the deposit for' : 'Record a deposit for'} ${who}`} onPress={startRecord} />
       {d ? <Button small variant="secondary" title="Refund" label={`Refund the deposit for ${who}`} onPress={() => setMode('refund')} /> : null}
     </Row>
   );

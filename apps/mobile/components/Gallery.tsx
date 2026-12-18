@@ -19,12 +19,15 @@ export function Gallery({ photos, name, height = 260 }: { photos: HostelPhoto[];
     );
   }
 
+  // A refresh can bring fewer photos than the pager last showed, so positions stay within the new set.
+  const last = photos.length - 1;
+  const shown = Math.min(index, last);
   const pager = (h: number, onTap?: (i: number) => void, initial = 0, onIndex?: (i: number) => void) => (
     <FlatList
       data={photos}
       horizontal
       pagingEnabled
-      initialScrollIndex={initial}
+      initialScrollIndex={Math.min(initial, last)}
       getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
       showsHorizontalScrollIndicator={false}
       keyExtractor={(p) => p.id}
@@ -43,7 +46,7 @@ export function Gallery({ photos, name, height = 260 }: { photos: HostelPhoto[];
     <View>
       {pager(height, setOpen, 0, setIndex)}
       <View style={{ position: 'absolute', right: 12, bottom: 12, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: theme.radius.pill, paddingHorizontal: 10, paddingVertical: 3 }}>
-        <Text style={{ color: theme.colors.white, fontSize: 12, fontWeight: '600' }}>{index + 1} / {photos.length}</Text>
+        <Text style={{ color: theme.colors.white, fontSize: 12, fontWeight: '600' }}>{shown + 1} / {photos.length}</Text>
       </View>
       <Modal visible={open !== null} animationType="fade" onRequestClose={() => setOpen(null)} statusBarTranslucent>
         <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center' }}>

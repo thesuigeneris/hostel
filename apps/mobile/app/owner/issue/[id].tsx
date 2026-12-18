@@ -1,4 +1,4 @@
-import { dateLabel, timeAgo, titleCase } from '@hostels/shared';
+import { ApiError, dateLabel, timeAgo, titleCase } from '@hostels/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Image, Text } from 'react-native';
@@ -33,9 +33,15 @@ function OwnerIssue() {
 
   const send = (status?: (typeof moves)[number]) =>
     a.run(status ?? 'comment', async () => {
-      // `from`: the status this screen showed, so a double tap or someone else's change in between moves it once.
-      s.setData(await api.resident.updateIssue(id, { status, from: status ? issue.status : undefined, message: message.trim() || undefined }));
-      setMessage('');
+      try {
+        // `from`: the status this screen showed, so a double tap or someone else's change in between moves it once.
+        s.setData(await api.resident.updateIssue(id, { status, from: status ? issue.status : undefined, message: message.trim() || undefined }));
+        setMessage('');
+      } catch (e) {
+        // Someone else moved it meanwhile: show where it stands now, so the next tap starts from there.
+        if (e instanceof ApiError && e.status === 409) await s.reload();
+        throw e;
+      }
     }, status ? `Moved to ${status.replace(/_/g, ' ')}` : 'Comment added');
 
   return (
@@ -49,11 +55,11 @@ function OwnerIssue() {
       <P muted>{titleCase(issue.category)} · reported by {issue.reporter?.name ?? 'a resident'} on {dateLabel(issue.createdAt)} · {issue.upvotes} me-too</P>
       {issue.description ? <P>{issue.description}</P> : null}
       {issue.photoUrl ? <Image source={{ uri: issue.photoUrl }} style={{ height: 220, borderRadius: theme.radius.md }} accessibilityLabel={issue.title} /> : null}
+      <ErrorText>{a.error ?? s.error}</ErrorText>
 
       {issue.status !== 'closed' && (
         <Card>
           <Field label={moves.length ? 'Note to the resident (optional)' : 'Add a comment'} value={message} onChangeText={setMessage} multiline maxLength={1000} placeholder="Plumber is coming at 4 pm" />
-          <ErrorText>{a.error}</ErrorText>
           <Row>
             {moves.map((m) => <Button key={m} small title={MOVE_LABEL[m]} variant={m === 'resolved' ? 'primary' : 'secondary'} busy={a.busy === m} onPress={() => send(m)} />)}
             <Button small variant="ghost" title="Comment only" disabled={!message.trim()} busy={a.busy === 'comment'} onPress={() => send()} />

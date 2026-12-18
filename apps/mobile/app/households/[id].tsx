@@ -12,11 +12,11 @@ import {
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/router';
 import { useState } from 'react';
-import { Linking } from 'react-native';
 import { Choice, Toggle, whileLoading } from '@/components/owner/parts';
 import { Button, Card, ErrorText, Field, H2, Notice, P, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
-import { useAction } from '@/lib/ownerAction';
+import { openLink } from '@/lib/links';
+import { confirm, useAction } from '@/lib/ownerAction';
 import { useLoad } from '@/lib/useLoad';
 
 const BUCKET_TITLE = { rent: 'Rent', expenses: 'Everything else' } as const;
@@ -73,7 +73,7 @@ export default function HouseholdScreen() {
                   </P>
                   <Row>
                     {t.from === h.me && payee?.upiId ? (
-                      <Button small title={`Pay ${payee.name} in your UPI app`} onPress={() => Linking.openURL(upiPayLink({ upiId: payee.upiId!, name: payee.name }, t.amount, `${h.name}: ${BUCKET_TITLE[bucket]}`))} />
+                      <Button small title={`Pay ${payee.name} in your UPI app`} onPress={() => openLink(upiPayLink({ upiId: payee.upiId!, name: payee.name }, t.amount, `${h.name}: ${BUCKET_TITLE[bucket]}`), a.setError, 'a UPI app')} />
                     ) : null}
                     {t.from === h.me || t.to === h.me ? (
                       <Button
@@ -81,8 +81,11 @@ export default function HouseholdScreen() {
                         variant="secondary"
                         title="Record as paid"
                         label={`Record ${nameOf(t.from)} paid ${nameOf(t.to)} ${rupees(t.amount)}`}
-                        busy={a.busy === `pay${t.from}${t.to}`}
-                        onPress={() => a.run(`pay${t.from}${t.to}`, async () => { await api.households.recordPayment(h.id, { ...t, bucket, paidOn: today }); await done(); }, 'Payment recorded')}
+                        busy={a.busy === `pay-${bucket}-${t.from}-${t.to}`}
+                        onPress={async () => {
+                          if (!(await confirm(`Record that ${nameOf(t.from)} paid ${nameOf(t.to)} ${rupees(t.amount)}? It can't be undone.`, 'Record'))) return;
+                          await a.run(`pay-${bucket}-${t.from}-${t.to}`, async () => { await api.households.recordPayment(h.id, { ...t, bucket, paidOn: today }); await done(); }, 'Payment recorded');
+                        }}
                       />
                     ) : null}
                   </Row>
@@ -171,7 +174,11 @@ export default function HouseholdScreen() {
           small
           variant="ghost"
           title={`Leave ${h.name}`}
-          onPress={() => a.run('leave', async () => { await api.households.leave(h.id); router.replace('/households'); })}
+          busy={a.busy === 'leave'}
+          onPress={async () => {
+            if (!(await confirm(`Leave ${h.name}? Its shared ledger is no longer visible to you.`, 'Leave'))) return;
+            a.run('leave', async () => { await api.households.leave(h.id); router.replace('/households'); });
+          }}
         />
       </Card>
     </Screen>

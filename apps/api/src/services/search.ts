@@ -24,7 +24,7 @@ export function escapeLike(text: string): string {
 const contains = (text: string) => `%${escapeLike(text)}%`;
 const startsWith = (text: string) => `${escapeLike(text)}%`;
 
-// Live hostels and the numbers search needs: the cheapest matching room, beds free, ratings and the cover photo.
+// Live hostels and the numbers search needs: the cheapest matching room, beds free and ratings.
 // `prior` is the mean of every visible review, the anchor for the shrunk average that ranks by rating.
 function ctes(roomWhere: SQL[]) {
   return sql`
@@ -38,10 +38,11 @@ function ctes(roomWhere: SQL[]) {
     ), prior as (
       select coalesce(avg(r.rating)::float, 0) as mean
       from reviews r join hostels x on x.id = r.hostel_id and x.status = 'live' where not r.hidden and ${countsTowardRating('r')}
-    ), ph as (
-      select distinct on (hostel_id) hostel_id, url from hostel_photos order by hostel_id, sort_order
     )`;
 }
+
+// Looked up per returned row after the limit, so a search never reads the photos of hostels it does not show.
+const coverPhoto = sql`(select ph.url from hostel_photos ph where ph.hostel_id = h.id order by ph.sort_order, ph.id limit 1)`;
 
 export async function searchHostels(q: Search): Promise<SearchResult> {
   const near = q.lat !== undefined && q.lng !== undefined;
@@ -84,7 +85,6 @@ export async function searchHostels(q: Search): Promise<SearchResult> {
     from hostels h
     left join rm on rm.hostel_id = h.id
     left join rv on rv.hostel_id = h.id
-    left join ph on ph.hostel_id = h.id
     left join owner_plans p on p.hostel_id = h.id
     cross join prior
     where ${sql.join(where, sql` and `)}`;
@@ -94,7 +94,7 @@ export async function searchHostels(q: Search): Promise<SearchResult> {
   const rows = (await db.execute(sql`
     ${ctes(roomWhere)}
     select h.id, h.slug, h.name, h.city, h.area, h.lat, h.lng, h.gender_type, h.food_available, ${verified} as is_verified,
-           ph.url as cover, rm.min_rent, coalesce(rm.beds_free, 0) as beds_free, coalesce(rm.sharing_types, '{}') as sharing_types,
+           ${coverPhoto} as cover, rm.min_rent, coalesce(rm.beds_free, 0) as beds_free, coalesce(rm.sharing_types, '{}') as sharing_types,
            rv.rating, coalesce(rv.review_count, 0) as review_count, ${distance} as distance_km
     ${from}
     order by ${order}

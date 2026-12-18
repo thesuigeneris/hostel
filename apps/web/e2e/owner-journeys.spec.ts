@@ -224,6 +224,7 @@ test('S4: the visit inbox only moves forward, and a closed request has nothing l
   await owner.goto('/owner/visits?status=contacted');
   const contacted = owner.locator('div.rounded-2xl', { hasText: `Evening visit ${run}` });
   await expect(contacted.getByRole('button', { name: 'Mark contacted' })).toHaveCount(0);
+  owner.once('dialog', (d) => void d.accept());
   await contacted.getByRole('button', { name: 'Close' }).click();
   await expect(owner.getByText('Request closed')).toBeVisible();
   await owner.goto('/owner/visits?status=closed');

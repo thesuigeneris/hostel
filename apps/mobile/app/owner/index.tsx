@@ -43,22 +43,27 @@ function OwnerHome() {
       api.owner.issueSummary().catch(() => ({ needsResponse: 0, byHostel: {} as Record<string, number> })),
       api.me.team(),
     ]);
-    const [details, insights] = await Promise.all([
-      Promise.all(hostels.map((h) => api.owner.hostel(h.id))),
-      Promise.all(hostels.map((h) => api.owner.insights(h.id).catch(() => null))),
-    ]);
-    return { details, insights, visits, issues, summary, team };
+    // Each hostel loads on its own, so one that fails is marked on its card instead of blanking the whole home screen.
+    const rows = await Promise.all(
+      hostels.map(async (hostel) => {
+        const [detail, insight] = await Promise.allSettled([api.owner.hostel(hostel.id), api.owner.insights(hostel.id)]);
+        return { hostel, detail: detail.status === 'fulfilled' ? detail.value : null, insight: insight.status === 'fulfilled' ? insight.value : null };
+      }),
+    );
+    return { rows, visits, issues, summary, team };
   });
   const gate = whileLoading(s);
   if (gate) return gate;
-  const { details, insights, visits, issues, summary, team } = s.data!;
-  const stats = dashboardStats(details, visits.length, issues);
+  const { rows, visits, issues, summary, team } = s.data!;
+  const stats = dashboardStats(rows.map((r) => r.detail ?? { status: r.hostel.status, roomTypes: [] }), visits.length, issues);
+  const partial = rows.some((r) => !r.detail || !r.insight);
   const today = istDate();
 
   return (
     <Screen refreshing={s.refreshing} onRefresh={s.refresh}>
-      <ErrorText>{s.error}</ErrorText>
-      {details.length === 0 ? (
+      <ErrorText>{s.error ?? (partial ? 'Some hostel details did not load, so the figures may be incomplete.' : null)}</ErrorText>
+      {partial && <Button small variant="secondary" title="Try again" onPress={s.reload} />}
+      {rows.length === 0 ? (
         <Empty title="List your first hostel">It takes about five minutes: details, a pin on the map, rooms and a few photos. Listing is free.</Empty>
       ) : (
         <StatGrid>
@@ -73,9 +78,22 @@ function OwnerHome() {
           />
         </StatGrid>
       )}
-      <Button title={details.length ? 'Add a hostel' : 'List your hostel free'} onPress={() => router.push('/owner/hostels/new')} />
+      <Button title={rows.length ? 'Add a hostel' : 'List your hostel free'} onPress={() => router.push('/owner/hostels/new')} />
 
-      {details.map((h, n) => {
+      {rows.map(({ hostel, detail: h, insight }) => {
+        if (!h) {
+          return (
+            <Card key={hostel.id}>
+              <Pressable accessibilityRole="link" accessibilityLabel={`Manage ${hostel.name}`} onPress={() => router.push(`/owner/hostels/${hostel.id}`)} style={{ gap: theme.spacing.xs }}>
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <Text style={{ fontSize: 17, fontWeight: '700', color: theme.colors.text, flex: 1 }}>{hostel.name}</Text>
+                  <StatusBadge status={hostel.status} />
+                </Row>
+                <P muted>{hostel.area} · details did not load</P>
+              </Pressable>
+            </Card>
+          );
+        }
         const step = ownerNextStep(
           {
             status: h.status,
@@ -84,7 +102,7 @@ function OwnerHome() {
             rooms: h.roomTypes.length,
             photos: h.photos.length,
             plan: h.plan,
-            unpaidBill: insights[n]?.planBill.oldest ?? null,
+            unpaidBill: insight?.planBill.oldest ?? null,
             needsResponse: summary.byHostel[h.id] ?? 0,
           },
           today,
@@ -116,6 +134,7 @@ function OwnerHome() {
             >
               <Text style={{ color: theme.colors.text, fontSize: 14 }}>{step.text}</Text>
             </View>
+            {!insight && <P muted>The plan bill could not be checked just now.</P>}
             {step.action && (
               <Button
                 small
@@ -138,12 +157,8 @@ function OwnerHome() {
       />
       <NavRow title="Payouts" hint="Online rent and food, minus the platform fee" onPress={() => router.push('/owner/payouts')} />
       <NavRow title="Plans for owners" hint="Free, Pro and Partner" onPress={() => router.push('/owner/join')} />
-    {team.length > 0 && (
-        <>
-          <H2>Hostels you help run</H2>
-          <TeamHostelRows team={team} />
-        </>
-      )}
+      {team.length > 0 && <H2>Hostels you help run</H2>}
+      <TeamHostelRows team={team} onLeft={s.reload} />
     </Screen>
   );
 }

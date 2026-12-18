@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Text } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
 import { Stepper, whileLoading } from '@/components/owner/parts';
-import { Button, Card, Empty, ErrorText, Notice, P, Row, Screen, StatusBadge } from '@/components/ui';
+import { Button, Card, Empty, ErrorText, Loading, Notice, P, Row, Screen, StatusBadge } from '@/components/ui';
 import { api } from '@/lib/api';
 import { lastMonth, shiftMonth } from '@/lib/owner';
 import { confirm, useAction } from '@/lib/ownerAction';
@@ -24,11 +24,13 @@ function AdminPayouts() {
   const [month, setMonth] = useState(() => lastMonth(istDate()));
   const s = useLoad(async () => {
     const [payouts, revenue] = await Promise.all([api.admin.payouts(month), api.admin.revenue(month)]);
-    return { payouts, leftOut: notCountedLabel(revenue.notCounted.tenant) };
+    return { payouts, leftOut: notCountedLabel(revenue.notCounted.tenant), month };
   }, [month]);
   const a = useAction();
   const gate = whileLoading(s);
   if (gate) return gate;
+  // Payouts are generated and marked paid only for the month whose rows are on screen.
+  if (s.data!.month !== month) return <Loading />;
   const { payouts, leftOut } = s.data!;
 
   return (
@@ -42,7 +44,7 @@ function AdminPayouts() {
         onPress={async () => {
           const generated = await a.run('gen', () => api.admin.generatePayouts(month));
           if (!generated) return;
-          s.setData({ payouts: generated, leftOut });
+          s.setData((d) => (d && d.month === month ? { ...d, payouts: generated } : d));
           a.setOk(payoutsGeneratedText(generated.length, month));
         }}
       />

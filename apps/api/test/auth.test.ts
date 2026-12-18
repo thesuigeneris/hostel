@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { getDb, schema } from '../src/db';
 import { seed } from '../src/db/seed';
 import { DEMO_PHONES } from '../src/db/seed-data';
+import { setClock } from '../src/lib/clock';
 import { sha256Hex } from '../src/lib/crypto';
 import { grantAdmin, requestOtp, revokeAdmin, verifyOtp } from '../src/services/auth';
 import { call, login, resetDb } from './helpers';
@@ -216,6 +217,25 @@ describe('sessions', () => {
     const token = await login('9876543210');
     expect((await call('/auth/logout', { token, method: 'POST' })).status).toBe(200);
     expect((await call('/me', { token })).status).toBe(401);
+  });
+
+  test('a pinned app clock never ends a session, whichever way it was signed in', async () => {
+    setClock('2020-01-01T06:00:00Z');
+    try {
+      const otp = await login('9876543210');
+      const password = 'a quiet room near the lake';
+      const reg = await call('/auth/register', { body: { phone: '9876543211', password, name: 'Asha Rao' } });
+      const pw = await call('/auth/login', { body: { phone: '9876543211', password } });
+      const handoff = await call('/auth/handoff', { token: otp, method: 'POST' });
+      const redeemed = await call('/auth/handoff/redeem', { body: { code: handoff.body.code } });
+      const tokens = [otp, reg.body.token, pw.body.token, redeemed.body.token];
+      for (const res of [reg, pw, redeemed]) expect((Date.parse(res.body.expiresAt) - Date.now()) / 86_400_000).toBeGreaterThan(29.9);
+      for (const token of tokens) expect((await call('/me', { token })).status).toBe(200);
+      setClock('2031-01-01T06:00:00Z');
+      for (const token of tokens) expect((await call('/me', { token })).status).toBe(200);
+    } finally {
+      setClock(null);
+    }
   });
 
   test('PATCH /me updates name and email, validating email', async () => {

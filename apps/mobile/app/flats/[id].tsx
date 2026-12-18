@@ -2,12 +2,14 @@ import { addDays, dateLabel, FLAT_AMENITY_LABEL, FLAT_SUITS_LABEL, flatSummary, 
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/router';
 import { useState } from 'react';
-import { Image, Linking, ScrollView } from 'react-native';
+import { Image, ScrollView } from 'react-native';
 import { DateChips } from '@/components/DateChips';
 import { whileLoading } from '@/components/owner/parts';
 import { Badge, Button, Card, ErrorText, Field, H2, Notice, P, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { openLink } from '@/lib/links';
+import { phoneLink, whatsappLink } from '@/lib/owner';
 import { useAction } from '@/lib/ownerAction';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
@@ -65,8 +67,8 @@ export default function FlatScreen() {
               <P>{asked.person.name} said yes. Call or message to fix a time.</P>
               <P>+91 {asked.person.phone}</P>
               <Row>
-                <Button small title="Call" label={`Call ${asked.person.name}`} onPress={() => Linking.openURL(`tel:+91${asked.person.phone}`)} />
-                <Button small variant="secondary" title="WhatsApp" label={`WhatsApp ${asked.person.name}`} onPress={() => Linking.openURL(`https://wa.me/91${asked.person.phone}?text=${encodeURIComponent(`Hi, I asked on Hostels to see ${f.title}.`)}`)} />
+                <Button small title="Call" label={`Call ${asked.person.name}`} onPress={() => openLink(phoneLink(asked.person.phone!), a.setError, 'the phone app')} />
+                <Button small variant="secondary" title="WhatsApp" label={`WhatsApp ${asked.person.name}`} onPress={() => openLink(whatsappLink(asked.person.phone!, `Hi, I asked on Hostels to see ${f.title}.`), a.setError, 'WhatsApp')} />
               </Row>
             </>
           ) : asked ? (
@@ -86,7 +88,17 @@ export default function FlatScreen() {
         {user && !own && (
           <>
             <Field label="What’s wrong with this listing" hint="Only if something feels wrong. Our team reads every report." maxLength={500} value={reason} onChangeText={setReason} />
-            <Button small variant="ghost" title="Report this listing" disabled={reason.trim().length < 3} busy={a.busy === 'report'} onPress={() => act('report', () => api.flats.report(id, reason.trim()), 'Reported. Our team will look at it.')} />
+            <Button
+              small
+              variant="ghost"
+              title="Report this listing"
+              disabled={reason.trim().length < 3}
+              busy={a.busy === 'report'}
+              onPress={async () => {
+                const sent = await a.run('report', async () => { await api.flats.report(id, reason.trim()); return true; }, 'Reported. Our team will look at it.');
+                if (sent) setReason('');
+              }}
+            />
           </>
         )}
       </Screen>

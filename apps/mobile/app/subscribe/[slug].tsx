@@ -21,14 +21,15 @@ import { useAuth } from '@/lib/auth';
 import { openPayment } from '@/lib/pay';
 import { theme } from '@/lib/theme';
 import { useClearOnLeave } from '@/lib/useClearOnLeave';
-import { useLoad } from '@/lib/useLoad';
+import { useLoad, useReloadOnReturn } from '@/lib/useLoad';
+import { confirm } from '@/lib/confirm';
 
 export default function Subscribe() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const { user, ready } = useAuth();
   const { data, error, loading, reload } = useLoad(async () => {
     const [h, mine] = await Promise.all([api.hostels.get(slug), user ? api.me.subscription() : Promise.resolve(null)]);
-    return { h, mine };
+    return { h, mine, userId: user?.id ?? null };
   }, [slug, user?.id]);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [plan, setPlan] = useState<MealPlan>('full');
@@ -37,9 +38,12 @@ export default function Subscribe() {
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   useClearOnLeave(setErr, setOk);
+  useReloadOnReturn(reload);
 
-  if (loading || !ready) return <Loading />;
-  if (!data) return <Screen><ErrorState message={error} onRetry={reload} /></Screen>;
+  // Data loaded for someone else, such as before this person logged in, is not shown while theirs loads.
+  const stale = !!data && data.userId !== (user?.id ?? null);
+  if (loading || !ready || (stale && !error)) return <Loading />;
+  if (!data || stale) return <Screen><ErrorState message={error} onRetry={reload} /></Screen>;
   const { h, mine } = data;
   if (!user) {
     return (
@@ -61,24 +65,26 @@ export default function Subscribe() {
           here={h}
           busy={busy}
           onPay={(invoiceId) => openPayment(invoiceId).then(reload, (e) => setErr(errorMessage(e)))}
-          onRelease={async () => {
-            setBusy(true);
-            setErr(null);
-            try {
-              // Only a hold is released: if the bill was paid meanwhile, the running plan is left alone.
-              const now = await api.me.subscription();
-              if (!now || now.subscription.id !== mine.subscription.id || now.subscription.status !== 'pending') {
-                throw new Error('There is no unpaid hold to release any more. This screen shows where things stand now.');
+          onRelease={() =>
+            confirm('Release the bed?', 'Someone else can take it, and you choose a room and food plan again.', async () => {
+              setBusy(true);
+              setErr(null);
+              try {
+                // Only a hold is released: if the bill was paid meanwhile, the running plan is left alone.
+                const now = await api.me.subscription();
+                if (!now || now.subscription.id !== mine.subscription.id || now.subscription.status !== 'pending') {
+                  throw new Error('There is no unpaid hold to release any more. This screen shows where things stand now.');
+                }
+                await api.me.cancelSubscription();
+                setOk('The bed is released. Pick a room and food plan again.');
+              } catch (e) {
+                setErr(errorMessage(e));
+              } finally {
+                setBusy(false);
+                reload();
               }
-              await api.me.cancelSubscription();
-              setOk('The bed is released. Pick a room and food plan again.');
-            } catch (e) {
-              setErr(errorMessage(e));
-            } finally {
-              setBusy(false);
-              reload();
-            }
-          }}
+            }, 'Release')
+          }
         />
       </Screen>
     );
@@ -167,7 +173,7 @@ export default function Subscribe() {
 }
 
 /** The plan this person already has: a held bed to pay for or release, or a running plan they can move. */
-function ExistingPlan({ mine, here, busy, onPay, onRelease }: { mine: MySubscription; here: { slug: string; name: string }; busy: boolean; onPay: (invoiceId: string) => void; onRelease: () => void }) {
+function ExistingPlan({ mine, here, busy, onPay, onRelease }: { mine: MySubscription; here: { slug: string; name: string }; busy: boolean; onPay: (invoiceId: string) => Promise<unknown>; onRelease: () => void }) {
   const sub = mine.subscription;
   const sameHostel = mine.hostel.slug === here.slug;
   if (sub.status === 'pending') {

@@ -1,19 +1,27 @@
 import { AREAS, FLAT_KIND_LABEL, FLAT_KINDS, type FlatKind, flatSummary, rupees } from '@hostels/shared';
 import { Stack } from 'expo-router';
 import { router } from '@/lib/router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, Pressable, Text, View } from 'react-native';
 import { whileLoading } from '@/components/owner/parts';
-import { Badge, Button, Card, Chip, Empty, Field, P, Row, Screen } from '@/components/ui';
+import { Badge, Button, Card, Chip, Empty, ErrorText, Field, P, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
+
+const RENT_TYPING_PAUSE_MS = 400;
 
 /** Flats and rooms to rent (PRP-17): live listings, newest first. The exact address never shows here. */
 export default function FlatsScreen() {
   const [area, setArea] = useState<string | null>(null);
   const [kind, setKind] = useState<FlatKind | null>(null);
+  const [typedRent, setTypedRent] = useState('');
   const [maxRent, setMaxRent] = useState('');
+  // The rent filter applies once typing pauses, so each keystroke does not start its own search.
+  useEffect(() => {
+    const t = setTimeout(() => setMaxRent(typedRent), RENT_TYPING_PAUSE_MS);
+    return () => clearTimeout(t);
+  }, [typedRent]);
   const budget = Number(maxRent) > 0 ? Math.floor(Number(maxRent)) : undefined;
   const s = useLoad(() => api.flats.search({ area: area ?? undefined, kind: kind ?? undefined, maxRent: budget }), [area, kind, budget]);
   const gate = whileLoading(s);
@@ -34,7 +42,8 @@ export default function FlatsScreen() {
           <Chip label="Any kind" active={kind === null} onPress={() => setKind(null)} />
           {FLAT_KINDS.map((k) => <Chip key={k} label={FLAT_KIND_LABEL[k]} active={kind === k} onPress={() => setKind(k)} />)}
         </Row>
-        <Field label="Rent up to (₹)" keyboardType="number-pad" value={maxRent} onChangeText={setMaxRent} />
+        <Field label="Rent up to (₹)" keyboardType="number-pad" value={typedRent} onChangeText={setTypedRent} />
+        {s.data !== undefined && <ErrorText>{s.error}</ErrorText>}
         {gate ??
           (s.data!.length === 0 ? (
             <Empty title="No flats or rooms match yet">New listings appear here once our team approves them. Try fewer filters, or check back soon.</Empty>

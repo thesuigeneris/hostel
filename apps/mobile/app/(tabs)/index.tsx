@@ -9,10 +9,11 @@ import { HostelMap } from '@/components/HostelMap';
 import { Button, Card, Chip, Empty, ErrorState, ErrorText, Field, Loading, P, Row, Screen, Segmented } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { activeFilterCount, EMPTY_FILTERS, type Filters, hasMore, parseRent, type Relaxation, RENT_STEPS, relaxations, rentInverted, SORTS, toSearch } from '@/lib/search';
-import { applySuggestion, latestOnly, SUGGEST_DEBOUNCE_MS, suggestQuery } from '@/lib/suggest';
+import { applySuggestion, latestOnly, SUGGEST_DEBOUNCE_MS, SUGGEST_HIDE_MS, suggestQuery } from '@/lib/suggest';
 import { theme } from '@/lib/theme';
+import { LOCATE_TIMEOUT_MS, withTimeout } from '@/lib/timeout';
 
-type Results = { items: HostelSummary[]; total: number; page: number };
+type Results = { items: HostelSummary[]; total: number; page: number; filters: Filters };
 
 const label = (t: string) => <Text style={{ fontSize: 14, fontWeight: '600', color: theme.colors.text }}>{t}</Text>;
 
@@ -36,16 +37,28 @@ export default function Explore() {
   // One counter for searches and "show more", one for suggestions: a slow, older answer never overwrites a newer one.
   const searches = useRef(latestOnly()).current;
   const suggests = useRef(latestOnly()).current;
+  // On the web focus leaves the search box before a press on a suggestion starts, so the list hides a moment later.
+  const boxFocused = useRef(false);
+  const pressingSuggestion = useRef(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hideSuggestionsSoon = () => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => {
+      hideTimer.current = null;
+      if (!boxFocused.current && !pressingSuggestion.current) setSearchFocused(false);
+    }, SUGGEST_HIDE_MS);
+  };
 
   const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
 
   async function load(pull = false) {
     const mine = searches.next();
+    const asked = filters;
     if (pull) setRefreshing(true);
     try {
-      const r = await api.hostels.search(toSearch(filters));
+      const r = await api.hostels.search(toSearch(asked));
       if (!searches.isCurrent(mine)) return;
-      setResult({ items: r.items, total: r.total, page: r.page });
+      setResult({ items: r.items, total: r.total, page: r.page, filters: asked });
       setError(null);
     } catch (e) {
       if (searches.isCurrent(mine)) setError(errorMessage(e));
@@ -56,13 +69,14 @@ export default function Explore() {
 
   async function loadMore() {
     if (!result) return;
+    const shown = result;
     // A filter change while this page loads starts a new search, and this page belongs to the old one.
     const mine = searches.next();
     setLoadingMore(true);
     try {
-      const r = await api.hostels.search(toSearch(filters, result.page + 1));
+      const r = await api.hostels.search(toSearch(shown.filters, shown.page + 1));
       if (!searches.isCurrent(mine)) return;
-      setResult({ items: [...result.items, ...r.items.filter((h) => !result.items.some((x) => x.id === h.id))], total: r.total, page: r.page });
+      setResult({ ...shown, items: [...shown.items, ...r.items.filter((h) => !shown.items.some((x) => x.id === h.id))], total: r.total, page: r.page });
     } catch (e) {
       if (searches.isCurrent(mine)) setError(errorMessage(e));
     } finally {
@@ -77,16 +91,22 @@ export default function Explore() {
 
   useEffect(() => {
     api.hostels.areas().then(setAreas).catch(() => undefined);
+    return () => {
+      if (hideTimer.current) clearTimeout(hideTimer.current);
+    };
   }, []);
 
-  // A link such as /hostels-in/<area> opens Explore with that area picked.
+  // A link such as /hostels-in/<area> opens Explore with that area picked; the param is cleared so the same link applies again.
   useEffect(() => {
     if (params.area === undefined) return;
     const area = params.area || null;
     setFilters((f) => (f.area === area ? f : { ...f, area }));
+    router.setParams({ area: undefined });
   }, [params.area]);
   useEffect(() => {
+    if (params.verified === undefined) return;
     if (params.verified === 'true') setFilters((f) => (f.verified ? f : { ...f, verified: true }));
+    router.setParams({ verified: undefined });
   }, [params.verified]);
 
   // Debounce typing into the search and rent boxes.
@@ -156,7 +176,7 @@ export default function Explore() {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') throw new Error('Allow location access to find hostels near you.');
-      const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const pos = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), LOCATE_TIMEOUT_MS, "Couldn't find where you are. Pick an area instead.");
       set({ near: { lat: pos.coords.latitude, lng: pos.coords.longitude } });
     } catch (e) {
       setError(errorMessage(e));
@@ -178,6 +198,8 @@ export default function Explore() {
   const count = activeFilterCount(filters) + (filters.q.trim() ? 1 : 0);
   const extra = [filters.area, filters.minRent, filters.maxRent, filters.sort !== 'recommended'].filter(Boolean).length;
   const showSuggestions = searchFocused && suggestions.length > 0;
+  // Show more appends pages of the search on screen, so it waits while a search for changed filters runs.
+  const current = result?.filters === filters;
 
   return (
     <Screen refreshing={refreshing} onRefresh={() => load(true)}>
@@ -187,8 +209,14 @@ export default function Explore() {
           placeholder="Area or hostel name"
           value={query}
           onChangeText={setQuery}
-          onFocus={() => setSearchFocused(true)}
-          onBlur={() => setSearchFocused(false)}
+          onFocus={() => {
+            boxFocused.current = true;
+            setSearchFocused(true);
+          }}
+          onBlur={() => {
+            boxFocused.current = false;
+            hideSuggestionsSoon();
+          }}
           autoCorrect={false}
           returnKeyType="search"
           accessibilityHint="Suggestions for areas and hostel names appear below as you type"
@@ -200,6 +228,13 @@ export default function Explore() {
                 key={`${s.kind}-${s.slug}`}
                 accessibilityRole="button"
                 accessibilityLabel={`${s.label}, ${suggestionDetail(s)}`}
+                onPressIn={() => {
+                  pressingSuggestion.current = true;
+                }}
+                onPressOut={() => {
+                  pressingSuggestion.current = false;
+                  if (!boxFocused.current) hideSuggestionsSoon();
+                }}
                 onPress={() => pick(s)}
                 style={({ pressed }) => ({ minHeight: 48, justifyContent: 'center', paddingHorizontal: theme.spacing.md, borderRadius: theme.radius.sm, backgroundColor: pressed ? theme.colors.brandSoft : 'transparent' })}
               >
@@ -247,7 +282,7 @@ export default function Explore() {
       )}
 
       <Row style={{ justifyContent: 'space-between' }}>
-        <P muted>{result ? `${result.total} hostel${result.total === 1 ? '' : 's'}${filters.area ? ` in ${filters.area}` : ''}` : ' '}</P>
+        <P muted>{result ? `${result.total} hostel${result.total === 1 ? '' : 's'}${result.filters.area ? ` in ${result.filters.area}` : ''}` : ' '}</P>
         <View style={{ width: 160 }}>
           <Segmented value={view} onChange={setView} options={[{ value: 'list', label: 'List' }, { value: 'map', label: 'Map' }]} />
         </View>
@@ -273,12 +308,17 @@ export default function Explore() {
           )}
           {count > 0 && <Button variant="secondary" title="Clear all filters" onPress={clear} />}
         </View>
-      ) : view === 'map' ? (
-        <HostelMap hostels={result.items} center={filters.near ?? undefined} />
       ) : (
         <>
-          {result.items.map((h) => <HostelCard key={h.id} h={h} />)}
-          {hasMore(result.items.length, result.total) && (
+          {view === 'map' ? (
+            <>
+              <HostelMap hostels={result.items} center={result.filters.near ?? undefined} links />
+              {result.items.length < result.total && <P muted>{`The map shows ${result.items.length} of ${result.total} hostels.`}</P>}
+            </>
+          ) : (
+            result.items.map((h) => <HostelCard key={h.id} h={h} />)
+          )}
+          {current && hasMore(result.items.length, result.total) && (
             <Button variant="secondary" title={`Show more (${result.total - result.items.length} left)`} busy={loadingMore} onPress={loadMore} />
           )}
         </>

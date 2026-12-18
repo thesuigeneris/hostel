@@ -60,7 +60,10 @@ function Households() {
               busy={a.busy === `join${i.memberId}`}
               onPress={async () => {
                 const h = await a.run(`join${i.memberId}`, () => api.households.accept(i.memberId));
-                if (h) router.push(`/households/${h.id}`);
+                if (!h) return;
+                // The accepted invite leaves the list now, not on the next visit.
+                s.reload();
+                router.push(`/households/${h.id}`);
               }}
             />
             <Button small variant="ghost" title="Decline" onPress={() => a.run(`no${i.memberId}`, async () => { await api.households.decline(i.memberId); await s.reload(); }, 'Invite declined')} />
@@ -92,7 +95,11 @@ function Households() {
           busy={a.busy === 'create'}
           onPress={async () => {
             const h = await a.run('create', () => api.households.create({ name: name.trim(), kind }));
-            if (h) router.push(`/households/${h.id}`);
+            if (!h) return;
+            // Coming back to this list shows the new home, never a filled form that would make a second one.
+            setName('');
+            s.reload();
+            router.push(`/households/${h.id}`);
           }}
         />
       </Card>

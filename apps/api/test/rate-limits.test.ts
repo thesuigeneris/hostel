@@ -1,12 +1,20 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { eq } from 'drizzle-orm';
+import { getDb, schema } from '../src/db';
 import { normalizeIp } from '../src/lib/client-ip';
 import { setClock } from '../src/lib/clock';
 import { productionConfigProblems } from '../src/lib/config-check';
 import { resetRateLimits } from '../src/lib/rate-limit';
-import { admin, liveHostel, newOwner, newTenant, nextPhone } from './fixtures';
+import { addListingPhoto, admin, liveHostel, newOwner, newTenant, nextPhone } from './fixtures';
 import { call, resetDb } from './helpers';
 
 const saved = { factor: process.env.RATE_LIMIT_FACTOR };
+
+/** Sums the stored view rows of a hostel, which the owner screen hides on the free plan. */
+async function storedViews(hostelId: string): Promise<number> {
+  const rows = await getDb().select({ count: schema.hostelViews.count }).from(schema.hostelViews).where(eq(schema.hostelViews.hostelId, hostelId));
+  return rows.reduce((n, r) => n + r.count, 0);
+}
 
 beforeEach(async () => {
   await resetDb();
@@ -125,6 +133,50 @@ describe('page views (owner insights)', () => {
     resetRateLimits();
     await exhaust(5, () => view({ ip: '198.51.100.50' }));
     expect((await view({ ip: '198.51.100.50' })).status).toBe(429);
+  });
+
+  test('a draft or pending hostel counts no views; it starts counting once approved', async () => {
+    const ownerToken = await newOwner();
+    const adminToken = await admin();
+    const created = await call('/owner/hostels', {
+      token: ownerToken,
+      body: { name: 'Draft Views Hostel', area: 'Gachibowli', lat: 17.44, lng: 78.35, genderType: 'coliving', contactPhone: '9876500000', foodAvailable: false },
+    });
+    expect(created.status).toBe(201);
+    const hostel = created.body;
+    const view = () => call(`/hostels/${hostel.slug}/view`, { method: 'POST', ip: '198.51.100.70' });
+    const views = () => storedViews(hostel.id);
+
+    expect((await view()).status).toBe(200);
+    expect(await views()).toBe(0);
+    await call(`/owner/hostels/${hostel.id}/rooms`, { token: ownerToken, body: { sharing: '2-sharing', monthlyRent: 9000, advanceAmount: 0, totalBeds: 4, bedsAvailable: 2 } });
+    await addListingPhoto(ownerToken, hostel.id);
+    expect((await call(`/owner/hostels/${hostel.id}/submit`, { token: ownerToken, method: 'POST' })).status).toBe(200);
+    expect((await view()).status).toBe(200);
+    expect(await views()).toBe(0);
+    expect((await call(`/admin/hostels/${hostel.id}/approve`, { token: adminToken, method: 'POST' })).status).toBe(200);
+    await view();
+    expect(await views()).toBe(1);
+  });
+
+  test('a visitor, signed in or not, counts again only once the half hour has passed', async () => {
+    const ownerToken = await newOwner();
+    const { hostel } = await liveHostel(ownerToken, await admin());
+    const reader = await newTenant();
+    const view = (opts: { token?: string } = {}) => call(`/hostels/${hostel.slug}/view`, { method: 'POST', ip: '198.51.100.80', ...opts });
+    const views = () => storedViews(hostel.id);
+
+    await view({ token: reader.token });
+    await view();
+    expect(await views()).toBe(2);
+    setClock('2026-11-09T06:29:00Z');
+    await view({ token: reader.token });
+    await view();
+    expect(await views()).toBe(2);
+    setClock('2026-11-09T06:31:00Z');
+    await view({ token: reader.token });
+    await view();
+    expect(await views()).toBe(4);
   });
 });
 

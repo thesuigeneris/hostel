@@ -24,6 +24,7 @@ export default function DeleteAccount() {
   /** The account has no password, so a code texted to its own phone is the proof it's you. */
   async function sendCode() {
     setErr(null);
+    setSent(null);
     try {
       const res = await api.auth.requestOtp({ phone: user!.phone });
       setSent(res.devOtp ? `Code sent. Dev code: ${res.devOtp}` : 'Code sent to your phone.');

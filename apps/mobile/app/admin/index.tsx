@@ -39,7 +39,7 @@ function AdminHome() {
         <Stat label="Live hostels" value={st.liveHostels} />
         {isAdmin && <Stat label="Active subscriptions" value={st.activeSubscriptions} />}
         {isAdmin && <Stat label="Overdue bills" value={st.overdueBills} onPress={go('/admin/billing')} />}
-        {isAdmin && <Stat label="Refunds due" value={st.refundsDue} onPress={go('/admin/billing')} />}
+        {isAdmin && <Stat label="Refunds due" value={st.refundsDue} onPress={go('/admin/billing?tab=refunds')} />}
         <Stat label="Listing changes, 7 days" value={st.listingChanges7d} onPress={go('/admin/changes')} />
         <Stat label="Partners to check again" value={st.partnerRechecks} onPress={go('/admin/partners')} />
       </StatGrid>

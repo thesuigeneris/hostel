@@ -2,7 +2,7 @@ import { ApiError, HOSTEL_TEAM_ROLE_LABEL, INVITE_LINK_DAYS, type InviteInfo } f
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/router';
 import { useState } from 'react';
-import { Button, Card, Empty, ErrorText, H2, Loading, P, Screen } from '@/components/ui';
+import { Button, Card, Empty, ErrorState, ErrorText, H2, Loading, P, Screen } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useLoad } from '@/lib/useLoad';
@@ -15,6 +15,8 @@ export default function JoinScreen() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   if (!ready || s.loading) return <Loading />;
+  // A failed lookup offers a retry; only a link the server does not recognise is reported as expired.
+  if (s.data === undefined) return <Screen><ErrorState message={s.error} onRetry={s.reload} /></Screen>;
   const info = s.data;
 
   async function join() {

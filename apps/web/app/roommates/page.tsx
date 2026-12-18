@@ -122,13 +122,15 @@ function Connected({ r }: { r: RoommateRequestView }) {
   const phone = r.person.phone;
   return (
     <Card>
-      <p className="font-medium">You and {r.person.name} are connected</p>
-      {phone && (
+      <p className="font-medium">You and {r.person.name} {phone ? 'are' : 'were'} connected</p>
+      {phone ? (
         <p className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
           <a href={phoneLink(phone)}>+91 {phone}</a>
           <a href={whatsappLink(phone, 'Hi, we connected on Hostels about sharing a place.')} aria-label={`WhatsApp ${r.person.name}`}>WhatsApp</a>
           <Link href="/households">Start a shared home together</Link>
         </p>
+      ) : (
+        <p className="mt-2 text-sm text-ink-soft">Their number is no longer available.</p>
       )}
     </Card>
   );
@@ -162,7 +164,7 @@ function Match({ c }: { c: RoommateCard }) {
         <div className="mt-2 flex flex-wrap items-end gap-3">
           <form action={blockAction}>
             <input type="hidden" name="profileId" value={c.id} />
-            <SubmitButton size="sm" variant="ghost" aria-label={`Block ${c.name}`}>Block</SubmitButton>
+            <SubmitButton size="sm" variant="ghost" confirm={`Block ${c.name}? You won’t see each other again.`} aria-label={`Block ${c.name}`}>Block</SubmitButton>
           </form>
           <form action={reportAction} className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="profileId" value={c.id} />

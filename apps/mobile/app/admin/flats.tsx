@@ -4,10 +4,10 @@ import { useState } from 'react';
 import { Image, ScrollView, Text } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
 import { Choice, whileLoading } from '@/components/owner/parts';
-import { Badge, Button, Card, Empty, ErrorText, Field, H2, Notice, P, Row, Screen } from '@/components/ui';
+import { Badge, Button, Card, Empty, ErrorText, Field, H2, Loading, Notice, P, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { useAction } from '@/lib/ownerAction';
+import { confirm, useAction } from '@/lib/ownerAction';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
 
@@ -28,20 +28,26 @@ function AdminFlats() {
   const [status, setStatus] = useState<FlatStatus>('pending');
   const s = useLoad(async () => {
     const [flats, reports] = await Promise.all([api.admin.flats(status), isAdmin ? api.admin.flatReports() : Promise.resolve([])]);
-    return { flats, reports };
+    return { flats, reports, status };
   }, [status, isAdmin]);
   const a = useAction();
   const gate = whileLoading(s);
   if (gate) return gate;
   const { flats, reports } = s.data!;
+  // Cards on screen always belong to the chosen status, so an action never lands on a card from the previous tab.
+  const current = s.data!.status === status;
   const act: Act = (key, fn, done) => a.run(key, async () => { await fn(); await s.reload(); }, done);
+  const pick = (next: FlatStatus) => {
+    a.setError(null);
+    setStatus(next);
+  };
   return (
     <Screen refreshing={s.refreshing} onRefresh={s.refresh}>
       <P muted>Approve a listing only if the photos look real and nobody is shut out by religion, caste or community.</P>
-      <Choice value={status} options={FLAT_STATUSES.map((v) => ({ value: v, label: FLAT_STATUS_LABEL[v] }))} onChange={setStatus} />
+      <Choice value={status} options={FLAT_STATUSES.map((v) => ({ value: v, label: FLAT_STATUS_LABEL[v] }))} onChange={pick} />
       <ErrorText>{a.error ?? s.error}</ErrorText>
       <Notice>{a.ok}</Notice>
-      {flats.length === 0 ? <Empty title={status === 'pending' ? 'Nothing waiting for review' : 'None here'} /> : flats.map((f) => <Review key={f.id} f={f} busy={a.busy} act={act} />)}
+      {!current ? (s.error ? null : <Loading />) : flats.length === 0 ? <Empty title={status === 'pending' ? 'Nothing waiting for review' : 'None here'} /> : flats.map((f) => <Review key={f.id} f={f} busy={a.busy} act={act} />)}
 
       {isAdmin && (
         <>
@@ -54,8 +60,28 @@ function AdminFlats() {
                 <P>{r.flat.title} · {r.flat.area}</P>
                 <P muted>{r.reason}</P>
                 <Row>
-                  <Button small variant="danger" title="Take down" label={`Take down ${r.flat.title}`} busy={a.busy === `down-${r.id}`} onPress={() => act(`down-${r.id}`, () => api.admin.takeDownFlat(r.id), 'Taken down. The lister sees the report as the reason.')} />
-                  <Button small variant="ghost" title="Dismiss" label={`Dismiss the report about ${r.flat.title}`} busy={a.busy === `dismiss-${r.id}`} onPress={() => act(`dismiss-${r.id}`, () => api.admin.dismissFlatReport(r.id), 'Report dismissed')} />
+                  <Button
+                    small
+                    variant="danger"
+                    title="Take down"
+                    label={`Take down ${r.flat.title}`}
+                    busy={a.busy === `down-${r.id}`}
+                    onPress={async () => {
+                      if (!(await confirm(`Take down ${r.flat.title}? It leaves search at once and the lister sees the report as the reason.`, 'Take down'))) return;
+                      act(`down-${r.id}`, () => api.admin.takeDownFlat(r.id), 'Taken down. The lister sees the report as the reason.');
+                    }}
+                  />
+                  <Button
+                    small
+                    variant="ghost"
+                    title="Dismiss"
+                    label={`Dismiss the report about ${r.flat.title}`}
+                    busy={a.busy === `dismiss-${r.id}`}
+                    onPress={async () => {
+                      if (!(await confirm(`Dismiss the report about ${r.flat.title}? The listing stays up.`, 'Dismiss'))) return;
+                      act(`dismiss-${r.id}`, () => api.admin.dismissFlatReport(r.id), 'Report dismissed');
+                    }}
+                  />
                 </Row>
               </Card>
             ))
@@ -95,7 +121,19 @@ function Review({ f, busy, act }: { f: AdminFlat; busy: string | null; act: Act 
       {(f.status === 'pending' || f.status === 'live' || f.status === 'expired') && (
         <>
           <Field label={`Why ${f.title} is refused`} hint="The lister sees this." maxLength={500} value={reason} onChangeText={setReason} />
-          <Button small variant="danger" title="Reject" label={`Reject ${f.title}`} disabled={reason.trim().length < 3} busy={busy === `no-${f.id}`} onPress={() => act(`no-${f.id}`, () => api.admin.rejectFlat(f.id, reason.trim()), 'Rejected. The lister sees why.')} />
+          <Button
+            small
+            variant="danger"
+            title="Reject"
+            label={`Reject ${f.title}`}
+            disabled={reason.trim().length < 3}
+            busy={busy === `no-${f.id}`}
+            onPress={async () => {
+              // A live listing leaves search at once, so rejecting one asks first; a pending one is not public yet.
+              if (f.status === 'live' && !(await confirm(`Reject ${f.title}? It leaves search at once and the lister sees why.`, 'Reject'))) return;
+              act(`no-${f.id}`, () => api.admin.rejectFlat(f.id, reason.trim()), 'Rejected. The lister sees why.');
+            }}
+          />
         </>
       )}
     </Card>

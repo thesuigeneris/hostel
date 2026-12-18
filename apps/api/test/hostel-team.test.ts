@@ -225,6 +225,23 @@ describe('changes take effect at once', () => {
     expect((await call(`/owner/hostels/${h}/residents`, { token: again.token })).status).toBe(403);
     expect((await call(`/me/team/${again.mid}/leave`, { token: (await newTenant()).token, method: 'POST' })).status).toBe(404);
   });
+
+  test('a member leaves only their own place, once, signed in; the owner can add them back', async () => {
+    const h = await hostel();
+    const a = await member(h, 'manager');
+    const b = await member(h, 'warden', 'Suresh Babu');
+    expect((await call(`/me/team/${b.mid}/leave`, { token: a.token, method: 'POST' })).status).toBe(404);
+    expect((await call(`/owner/hostels/${h}/residents`, { token: b.token })).status).toBe(200);
+    expect((await call(`/me/team/${a.mid}/leave`, { method: 'POST' })).status).toBe(401);
+
+    expect((await call(`/me/team/${a.mid}/leave`, { token: a.token, method: 'POST' })).status).toBe(200);
+    expect((await call(`/me/team/${a.mid}/leave`, { token: a.token, method: 'POST' })).status).toBe(404);
+    expect((await call(`/owner/hostels/${h}/rent`, { token: a.token })).status).toBe(403);
+    expect((await call(`/owner/hostels/${h}/residents`, { token: b.token })).status).toBe(200);
+
+    expect((await addMember(h, { phone: a.phone, name: 'Ravi Kumar', role: 'manager' })).status).toBe(201);
+    expect((await call(`/owner/hostels/${h}/rent`, { token: a.token })).status).toBe(200);
+  });
 });
 
 describe('lists across hostels', () => {

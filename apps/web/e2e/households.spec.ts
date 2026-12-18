@@ -45,7 +45,16 @@ test('two housemates split groceries; the one who owes pays in UPI, records it, 
   const pay = ravi.getByRole('link', { name: 'Pay Demo Tenant in your UPI app' });
   await expect(pay).toHaveAttribute('href', /^upi:\/\/pay\?pa=demo%40okbank&pn=Demo%20Tenant&am=450\.00&cu=INR/);
   await noSeriousAxe(ravi);
-  await ravi.getByRole('button', { name: 'Record Ravi Kumar paid Demo Tenant ₹450' }).click();
+  // Recording a payment asks first: Cancel keeps the debt, OK records it.
+  const record = ravi.getByRole('button', { name: 'Record Ravi Kumar paid Demo Tenant ₹450' });
+  const asked: string[] = [];
+  ravi.once('dialog', (d) => { asked.push(d.message()); void d.dismiss(); });
+  await record.click();
+  await expect.poll(() => asked).toEqual(["Record that Ravi Kumar paid Demo Tenant ₹450? It can't be undone."]);
+  await expect(ravi.getByText('Ravi Kumar pays Demo Tenant')).toBeVisible();
+  await expect(ravi.getByText('Payment recorded')).toHaveCount(0);
+  ravi.once('dialog', (d) => void d.accept());
+  await record.click();
   await expect(ravi.getByText('Payment recorded')).toBeVisible();
   await expect(ravi.getByText('All settled.')).toHaveCount(2);
 });

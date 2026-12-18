@@ -2,6 +2,7 @@ import { dateLabel, DIETS, type Diet, FOOD_PLANS, type MealPlan, rupees } from '
 import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text } from 'react-native';
+import { SignInGate } from '@/components/SignInGate';
 import { Button, Card, Chip, Empty, ErrorState, ErrorText, H2, Loading, P, Row, Screen } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { foodPlanChoices, sameAsNow } from '@/lib/foodPlan';
@@ -10,8 +11,16 @@ import { useLoad } from '@/lib/useLoad';
 
 const DIET_LABEL: Record<Diet, string> = { veg: 'Veg', 'non-veg': 'Non-veg' };
 
+export default function FoodPlanScreen() {
+  return (
+    <SignInGate next="/food-plan">
+      <FoodPlan />
+    </SignInGate>
+  );
+}
+
 /** Change the food plan or diet from the next bill that is not paid yet (product gap 1a). */
-export default function FoodPlan() {
+function FoodPlan() {
   const { data, error, loading, reload } = useLoad(async () => {
     const mine = await api.me.subscription();
     const hostel = mine ? await api.hostels.get(mine.hostel.slug).catch(() => null) : null;

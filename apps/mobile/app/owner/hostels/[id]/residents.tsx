@@ -49,7 +49,7 @@ function Residents() {
   // The room's rent shows until the owner types, and a cleared field stays cleared.
   const rentValue = rent ?? String(room(roomTypeId || null)?.monthlyRent ?? h.roomTypes[0]?.monthlyRent ?? '');
   // Deposit and invite-link results show in the resident's row; a move-out leaves the list, so its result stays here.
-  const rowAction = !!a.last && /^(dep|link)-/.test(a.last);
+  const rowAction = !!a.last && rowResultShown(a.last, a.error);
 
   function add() {
     if (!/^\d+$/.test(rentValue)) return a.setError('Enter the monthly rent in rupees');
@@ -145,7 +145,11 @@ function ResidentCard({ r, canEdit, hostelName, roomLabel, hostelId, a, onEnded,
           title="Share invite link"
           label={`Share an invite link with ${r.name || phoneLabel(r.phone)}`}
           busy={a.busy === `link-${r.id}`}
-          onPress={() => a.run(`link-${r.id}`, async () => shareInvite('stay', hostelName, r.phone, await api.owner.stayInviteLink(hostelId, r.id)), 'Invite link made. It works once, for 7 days.')}
+          onPress={() =>
+            a.run(`link-${r.id}`, async () => {
+              if (await shareInvite('stay', hostelName, r.phone, await api.owner.stayInviteLink(hostelId, r.id))) a.setOk('Invite link made. It works once, for 7 days.');
+            })
+          }
         />
       )}
       {canEdit && r.source === 'owner' && r.status === 'invited' && (
@@ -160,7 +164,16 @@ function ResidentCard({ r, canEdit, hostelName, roomLabel, hostelId, a, onEnded,
           </Row>
         </>
       ) : (
-        <Button small title={leaving ? 'Change move-out date' : 'Moving out'} variant="secondary" onPress={() => setOpen(true)} />
+        <Button
+          small
+          title={leaving ? 'Change move-out date' : 'Moving out'}
+          variant="secondary"
+          onPress={() => {
+            // The form starts from the date as last loaded, not the one this card first showed.
+            setEnd(r.endDate ?? today);
+            setOpen(true);
+          }}
+        />
       ))}
       {children}
       <RowResult a={a} id={r.id} />
@@ -168,9 +181,14 @@ function ResidentCard({ r, canEdit, hostelName, roomLabel, hostelId, a, onEnded,
   );
 }
 
+/** Whether a result shows in its row; a move-out success can remove the row, so only a move-out error stays there. */
+function rowResultShown(key: string, error: string | null) {
+  return /^(dep|link)-/.test(key) || (/^end-/.test(key) && !!error);
+}
+
 /** The result of a deposit or invite-link action, shown in the resident's row where it was taken. */
 function RowResult({ a, id }: { a: ReturnType<typeof useAction>; id: string }) {
-  const mine = a.last === `dep-${id}` || a.last === `link-${id}`;
+  const mine = !!a.last && a.last.endsWith(`-${id}`) && rowResultShown(a.last, a.error);
   return (
     <>
       <ErrorText>{mine ? a.error : null}</ErrorText>

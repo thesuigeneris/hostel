@@ -42,10 +42,12 @@ export default async function OffersPage({ searchParams }: Props) {
               </div>
               <div className="mt-3 flex flex-wrap items-center gap-3">
                 {o.claimed ? (
-                  o.code && (
+                  o.code ? (
                     <p className="text-sm">
                       Your code: <code className="rounded bg-bg px-2 py-1 font-mono text-base font-semibold">{o.code}</code>
                     </p>
+                  ) : (
+                    <p className="text-sm">Claimed. Open {o.brand.name} to use it.</p>
                   )
                 ) : (
                   <form action={claimOfferAction}>

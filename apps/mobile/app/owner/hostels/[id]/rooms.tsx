@@ -1,6 +1,6 @@
 import { type RoomType, SHARING_LABEL, SHARING_TYPES, type SharingType } from '@hostels/shared';
-import { Stack, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
 import { Choice, HostelHeader, whileLoading } from '@/components/owner/parts';
@@ -8,6 +8,7 @@ import { Button, Card, Empty, ErrorText, Field, H2, Notice, P, Row, Screen } fro
 import { api } from '@/lib/api';
 import { type RoomDraft, roomNumbers } from '@/lib/owner';
 import { confirm, useAction } from '@/lib/ownerAction';
+import { router } from '@/lib/router';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
 
@@ -33,6 +34,15 @@ function Rooms() {
   const a = useAction();
   const [sharing, setSharing] = useState<SharingType | null>(null);
   const [draft, setDraft] = useState<RoomDraft>(toDraft());
+  // The notice from the create screen shows once: it goes when the owner acts or leaves, and the link stops carrying it.
+  const [created, setCreated] = useState(ok ?? null);
+  useFocusEffect(useCallback(() => () => setCreated(null), []));
+  useEffect(() => {
+    if (a.busy || a.error) setCreated(null);
+  }, [a.busy, a.error]);
+  useEffect(() => {
+    if (ok) router.setParams({ ok: undefined });
+  }, [ok]);
   const gate = whileLoading(s);
   if (gate) return gate;
   const h = s.data!;
@@ -54,12 +64,12 @@ function Rooms() {
   return (
     <Screen refreshing={s.refreshing} onRefresh={s.refresh}>
       <HostelHeader h={h} />
-      {!a.ok && !a.error && ok ? <Notice>{ok}</Notice> : null}
+      <Notice>{created}</Notice>
       <P muted>Update free beds whenever someone moves in or out. Tenants see the count live.{h.isVerified ? ' Partner hostels: beds also update on their own as tenants subscribe and leave.' : ''}</P>
-      <ErrorText>{a.error}</ErrorText>
+      <ErrorText>{a.error ?? s.error}</ErrorText>
       <Notice>{a.ok}</Notice>
       {h.roomTypes.length === 0 && <Empty title="No rooms yet">Add each kind of room you have, with its rent and beds.</Empty>}
-      {h.roomTypes.map((r) => <RoomCard key={`${r.id}-${r.monthlyRent}-${r.bedsAvailable}-${r.totalBeds}-${r.advanceAmount}`} room={r} a={a} onChanged={s.reload} />)}
+      {h.roomTypes.map((r) => <RoomCard key={r.id} room={r} a={a} onChanged={s.reload} />)}
 
       {unused.length > 0 && (
         <Card style={{ borderStyle: 'dashed' }}>
@@ -74,20 +84,32 @@ function Rooms() {
 }
 
 function RoomCard({ room, a, onChanged }: { room: RoomType; a: ReturnType<typeof useAction>; onChanged: () => Promise<void> | void }) {
-  const [d, setD] = useState(toDraft(room));
+  // `base` is the room the draft was taken from; an unedited card follows each reload, an edited one keeps the owner's numbers.
+  const [base, setBase] = useState(room);
+  const [d, setD] = useState(() => toDraft(room));
+  const [dirty, setDirty] = useState(false);
+  if (room !== base && !dirty) {
+    setBase(room);
+    setD(toDraft(room));
+  }
+  const edit = (next: RoomDraft) => {
+    setD(next);
+    setDirty(true);
+  };
   function save() {
     const n = roomNumbers(d);
     if (!n.ok) return a.setError(n.error);
     a.run(`save-${room.id}`, async () => {
-      // The counts this card showed: the API applies the change as a difference, so bookings made meanwhile stand.
-      await api.owner.updateRoom(room.id, { ...n.value, totalBedsWas: room.totalBeds, bedsAvailableWas: room.bedsAvailable });
+      // The counts the draft was taken from: the API applies the change as a difference, so bookings made meanwhile stand.
+      await api.owner.updateRoom(room.id, { ...n.value, totalBedsWas: base.totalBeds, bedsAvailableWas: base.bedsAvailable });
+      setDirty(false);
       await onChanged();
     }, 'Room updated');
   }
   return (
     <Card>
       <H2>{SHARING_LABEL[room.sharing]}</H2>
-      <RoomFields d={d} onChange={setD} />
+      <RoomFields d={d} onChange={edit} />
       <Row>
         <Button small title="Save" variant="secondary" busy={a.busy === `save-${room.id}`} onPress={save} />
         <Button
