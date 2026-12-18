@@ -135,6 +135,13 @@ bun run lint
 (cd apps/api && TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_test bun test)   # about a minute
 ```
 
+The S3 photo store contract runs against a local MinIO when `S3_TEST_ENDPOINT` is set; without it the test prints that the S3 half did not run:
+
+```bash
+docker compose --profile s3 up -d minio minio-bucket                 # MinIO on port 9100 with the hostels-test bucket
+(cd apps/api && S3_TEST_ENDPOINT=http://localhost:9100 TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_test bun test test/storage.test.ts)
+```
+
 Browser tests (about 5 minutes; they build the website and use their own database and ports, so your data is safe):
 
 ```bash

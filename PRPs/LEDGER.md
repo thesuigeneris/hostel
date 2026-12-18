@@ -1014,3 +1014,45 @@ which keeps the truncate, so they were not rerun.
 | Reset cost, 57 tables, empty | 30 runs each on `hostels_test` | truncate: median 606.6 ms, max 674.7 ms; deletes: median 1.3 ms, max 18.9 ms |
 | Budget test on the truncate reset | the committed `resetDb` restored for one run | fails at the 5 s test limit |
 | Foreign key test on a session-wide setting | `set local` changed to `set` for one run | fails: an insert on one pooled connection skips the key check |
+
+## Load test, dependency upgrades and shared state across API instances (2026-12-18)
+
+`bun run load` in `apps/api` drives the public read paths against a running API, with its targets read from the API
+(areas, slugs, coordinates) and its limits from `LOAD_*` settings, and exits 1 when a level breaks a limit. Request
+limits, the page view count and the scheduled jobs are shared through Postgres, and photos can live in an S3 compatible
+bucket, so several API instances behave as one. Gates: typecheck 4/4; lint 683 files; shared **98/98**; API **425/425**
+with the S3 contract against MinIO; website browser **108/108**; app browser **65/65**.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| LOAD-TEST | A repeatable load test of the public read paths that fails when p95 latency or the error rate passes its limit | `apps/api/src/scripts/load-test.ts`; `apps/api/src/scripts/load-stats.ts` `percentile`, `weightedPick`, `summarise`, `breaches` | `apps/api/test/load-stats.test.ts` (4 tests); the runs below | verified |
+| SEARCH-SHARING-COST | Search computes each hostel's sharing types only for the hostels a page returns, from the rooms that match the room filters | `apps/api/src/services/search.ts` `sharingTypes` | `listings.test.ts` › summaries carry the cheapest matching room, beds free and the cover photo (sharing and rent filters added) | verified |
+| DEP-ADVISORIES | Runtime dependencies carry no known critical or high advisory reachable from a request | `apps/web/package.json` `next` 15.5.31; `apps/api/package.json` `hono` ^4.13.27, `sharp` ^0.35.6 | the full API suite (uploads decode through sharp) and both browser suites on the upgraded tree | verified |
+| SHARED-LIMITS | Sign-up, login, OTP, write and upload limits hold across every API instance and survive a restart | `apps/api/src/services/request-limits.ts` `take`, `takeShared`; `rate_limit_windows` (migration `0031`); `apps/api/src/lib/rate-limit.ts` `store` per rule, `limitKey` | `shared-state.test.ts` › a concurrent burst against one subject admits exactly the limit; › every shared rule stores its window; › a window restarts at one once it expires; `rate-limits.test.ts` | verified |
+| SHARED-VIEWS | A visitor's page view counts once per half hour across every API instance | `apps/api/src/services/request-limits.ts` `seenWithin`; `apps/api/src/services/insights.ts` `recordView` | `shared-state.test.ts` › concurrent views from one visitor record exactly once until the window passes | verified |
+| JOBS-LOCK | Only one API instance at a time runs the scheduled jobs | `apps/api/src/services/jobs.ts` `runScheduledJobs`, `JOBS_LOCK_KEY` | `shared-state.test.ts` › another holder of the jobs lock makes this instance skip the run; › concurrent runs leave the lock free | verified |
+| LIMIT-PRUNE | Expired limit and view windows are deleted by the jobs | `apps/api/src/services/request-limits.ts` `pruneRateLimits`; `runJobs` `prunedRateLimits` | `shared-state.test.ts` › pruning removes only expired windows | verified |
+| S3-PHOTOS | Photos can be kept in an S3 compatible bucket chosen by `STORAGE=s3`, and production refuses an incomplete S3 configuration | `apps/api/src/lib/storage.ts` `S3Storage`, `storageFromEnv`, `S3_SETTINGS`; `apps/api/src/lib/config-check.ts` | `storage.test.ts`: the same contract on local disk and on MinIO (13 tests with `S3_TEST_ENDPOINT`, 8 without); config check cases | verified |
+| SEARCH-READ-MODEL | A per-hostel ranking kept current on each room and review change, so a search reads one page from an index instead of ranking every live hostel | none | none | open: Postgres is the ceiling at about 200 searches a second on one machine with one or three API instances |
+| DEP-DRIZZLE-ZOD | `drizzle-orm` 0.36.4 and `zod` 3.25.76 advisories | none | none | open: not reachable (identifiers come only from the schema; bodies are capped at 1 MB); upgrade as its own change |
+| MIGRATION-0029-DUPLICATES | Migration `0029` refuses a database that already holds food partners whose names differ only in case or spaces | none | the `hostels_stress` run below | open: a real instance merges such partners before upgrading |
+| LOAD-SOAK | Thirty minutes of steady load with memory, connections and latency sampled each minute | `bun run load` with repeated levels | none | open: not run yet |
+| LEGAL-PAGES | A privacy notice, terms, a refund and cancellation policy and a consent line at sign-up | none | none | open: needs the operator's identity, address, grievance officer and refund rules from the owner |
+
+| Check | Setup | Result |
+|---|---|---|
+| Default search, one client | `EXPLAIN ANALYZE` on `hostels_stress`, 4,812 live hostels, 8,421 room types | 29.4 ms with sharing types aggregated over every room; 14.0 ms computed per returned row; same rows and values |
+| Where the time goes under load | 50 clients; `docker stats` and `pg_stat_activity` sampled | Postgres 690 to 703% of 8 CPUs, the API about 38%; the search statement was active in 64 of 72 samples |
+| Prepared statements | the same search 200 times each way | 12.88 ms unprepared, 12.09 ms prepared; not adopted |
+| Load, one instance, before | `bun run load`, levels 10, 50, 100, 200, 15 s each | 145, 134, 139, 133 requests a second; p95 138, 519, 862, 2,004 ms; no errors |
+| Load, one instance, after | the same run | 153, 151, 186, 200 requests a second; p95 129, 449, 668, 1,249 ms; no errors |
+| Load, three instances | the same run through a round robin proxy over three API processes on one machine | 228, 188, 195, 196 requests a second; p95 87, 582, 902, 2,084 ms; no errors; the 200 client level exceeds 1,000 ms |
+| Limits across instances | 30 sign-ups from one address spread 10, 10, 10 over three instances | 10 admitted, 20 refused; after restarting all three, 0 of 30 admitted while the window lasts |
+| Photos across instances | one object written to the MinIO bucket, read from each instance | 200, 200, 200 |
+| Views across instances | one visitor, one view request to each of three instances at once | the stored count rose by exactly 1 |
+| Mutations | view guard removed; jobs lock ignored; S3 missing key not mapped to null | each fails its test |
+| Upgrade with duplicate partner names | migration `0029` on `hostels_stress` | refused: 20 rows named "race kitchen mxlmevkn" made by a concurrency probe; applied after 19 unreferenced copies were removed |
+| Dependency audit | `bun audit` before the upgrades | 88 advisories, 5 critical, 33 high; the reachable ones were `next`, `sharp` and `hono` |
+| Breaking point, one instance | levels 200, 400, 800, 1,600 for 15 s each, 10 s client timeout | 188, 181, 211, 266 requests a second; p95 1,501, 3,176, 5,204, 10,028 ms; no errors up to 800 clients; at 1,600, 1,903 of 3,987 requests timed out |
+| Database restart under load | 20 clients for 120 s; `docker restart` of Postgres at 35 s | 23 errors in the 10 s around the restart (21 answered 500 with the generic body, 2 timed out); none before or after; `/ready` answered 200 without restarting the API |
+| Website pages under load | production build; home, search, area and hostel pages at 10, 25, 50, 100 clients | 45, 57, 53, 54 pages a second; p95 356, 659, 1,434, 2,851 ms; no errors |

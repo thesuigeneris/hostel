@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { S3Client } from 'bun';
 
 export interface Storage {
   put(key: string, data: Uint8Array): Promise<void>;
@@ -11,7 +12,45 @@ export interface Storage {
 
 const TYPES: Record<string, string> = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
 
-/** Stores files on local disk; `routes/uploads.ts` serves them. An R2 implementation can replace it later. */
+const STORED_KEY = /^[a-z0-9_]+\.(jpg|png|webp)$/;
+
+/** Settings an S3 compatible bucket needs, read from the environment. */
+export const S3_SETTINGS = ['S3_BUCKET', 'S3_ENDPOINT', 'S3_REGION', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const;
+
+/** Stores files in an S3 compatible bucket so every API instance reads and writes the same photos. */
+export class S3Storage implements Storage {
+  constructor(private client: S3Client) {}
+
+  async put(key: string, data: Uint8Array): Promise<void> {
+    await this.client.write(key, data, { type: TYPES[key.split('.').pop()!] });
+  }
+
+  async get(key: string) {
+    if (!STORED_KEY.test(key)) return null;
+    try {
+      const data = new Uint8Array(await this.client.file(key).arrayBuffer());
+      return { data, contentType: TYPES[key.split('.').pop()!]! };
+    } catch (e) {
+      if ((e as { code?: string }).code === 'NoSuchKey') return null;
+      throw e;
+    }
+  }
+
+  async remove(key: string) {
+    if (!STORED_KEY.test(key)) return;
+    await this.client.delete(key);
+  }
+}
+
+/** Builds the store named by `STORAGE`: `s3` for a shared bucket, otherwise local disk. */
+export function storageFromEnv(e: Record<string, string | undefined> = process.env): Storage {
+  if (e.STORAGE !== 's3') return new LocalStorage();
+  return new S3Storage(
+    new S3Client({ bucket: e.S3_BUCKET, endpoint: e.S3_ENDPOINT, region: e.S3_REGION, accessKeyId: e.S3_ACCESS_KEY_ID, secretAccessKey: e.S3_SECRET_ACCESS_KEY }),
+  );
+}
+
+/** Stores files on local disk; `routes/uploads.ts` serves them. */
 export class LocalStorage implements Storage {
   constructor(private dir = process.env.UPLOAD_DIR ?? fileURLToPath(new URL('../../uploads', import.meta.url))) {}
 
@@ -38,7 +77,7 @@ export class LocalStorage implements Storage {
   }
 }
 
-export const storage: Storage = new LocalStorage();
+export const storage: Storage = storageFromEnv();
 
 /** Detects the image type from its first bytes, ignoring the declared type and file name. */
 export function sniffImage(bytes: Uint8Array): 'jpg' | 'png' | 'webp' | null {

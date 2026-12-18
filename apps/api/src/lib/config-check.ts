@@ -1,6 +1,7 @@
 import { phoneSchema } from '@hostels/shared';
 import { DEV_SECRETS } from './env';
 import { rateLimitConfigProblems } from './rate-limit';
+import { S3_SETTINGS } from './storage';
 
 type Env = Record<string, string | undefined>;
 
@@ -75,6 +76,12 @@ export function productionConfigProblems(e: Env = process.env): string[] {
     problems.push(`TRUST_PROXY must be 1 (behind Caddy or another proxy that sets X-Forwarded-For) or 0 (got "${e.TRUST_PROXY}").`);
   }
   problems.push(...rateLimitConfigProblems(e));
+
+  if (isSet(e.STORAGE) && e.STORAGE !== 'local' && e.STORAGE !== 's3') problems.push(`STORAGE must be local or s3 (got "${e.STORAGE}").`);
+  if (e.STORAGE === 's3') {
+    const missing = S3_SETTINGS.filter((name) => !isSet(e[name]));
+    if (missing.length) problems.push(`STORAGE is s3 but ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} not set.`);
+  }
 
   for (const phone of (e.ADMIN_PHONES ?? '').split(',').map((p) => p.trim()).filter(Boolean)) {
     if (!phoneSchema.safeParse(phone).success) problems.push(`ADMIN_PHONES has an invalid phone number: "${phone}".`);
