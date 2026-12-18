@@ -30,7 +30,7 @@ function ctes(roomWhere: SQL[]) {
   return sql`
     with rm as (
       select r.hostel_id, min(r.monthly_rent) as min_rent, sum(r.beds_available)::int as beds_free,
-             count(*)::int as room_count, array_agg(distinct r.sharing::text) as sharing_types
+             count(*)::int as room_count
       from room_types r where ${sql.join(roomWhere, sql` and `)} group by r.hostel_id
     ), rv as (
       select hostel_id, round(avg(rating)::numeric, 1)::float as rating, count(*)::int as review_count, sum(rating)::float as rating_sum
@@ -43,6 +43,10 @@ function ctes(roomWhere: SQL[]) {
 
 // Looked up per returned row after the limit, so a search never reads the photos of hostels it does not show.
 const coverPhoto = sql`(select ph.url from hostel_photos ph where ph.hostel_id = h.id order by ph.sort_order, ph.id limit 1)`;
+
+/** Sharing types of the matching rooms, computed only for the hostels a page returns. */
+const sharingTypes = (roomWhere: SQL[]) =>
+  sql`coalesce((select array_agg(distinct r.sharing::text) from room_types r where r.hostel_id = h.id and ${sql.join(roomWhere, sql` and `)}), '{}')`;
 
 export async function searchHostels(q: Search): Promise<SearchResult> {
   const near = q.lat !== undefined && q.lng !== undefined;
@@ -94,7 +98,7 @@ export async function searchHostels(q: Search): Promise<SearchResult> {
   const rows = (await db.execute(sql`
     ${ctes(roomWhere)}
     select h.id, h.slug, h.name, h.city, h.area, h.lat, h.lng, h.gender_type, h.food_available, ${verified} as is_verified,
-           ${coverPhoto} as cover, rm.min_rent, coalesce(rm.beds_free, 0) as beds_free, coalesce(rm.sharing_types, '{}') as sharing_types,
+           ${coverPhoto} as cover, rm.min_rent, coalesce(rm.beds_free, 0) as beds_free, ${sharingTypes(roomWhere)} as sharing_types,
            rv.rating, coalesce(rv.review_count, 0) as review_count, ${distance} as distance_km
     ${from}
     order by ${order}

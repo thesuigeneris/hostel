@@ -166,6 +166,8 @@ describe('search', () => {
     expect(res.body.items[0].sharingTypes.sort()).toEqual(['4-sharing', 'private']);
     const filtered = await call('/hostels?q=bravo&sharing=private');
     expect(filtered.body.items[0].minRent).toBe(15000);
+    expect(filtered.body.items[0].sharingTypes).toEqual(['private']);
+    expect((await call('/hostels?q=bravo&maxRent=8000')).body.items[0].sharingTypes).toEqual(['4-sharing']);
   });
 
   test('near me sorts by haversine distance and filters by radius', async () => {

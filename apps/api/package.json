@@ -15,14 +15,15 @@
     "admin:grant": "bun run src/scripts/grant-admin.ts",
     "admin:revoke": "bun run src/scripts/revoke-admin.ts",
     "staff:grant": "bun run src/scripts/grant-staff.ts",
-    "staff:revoke": "bun run src/scripts/revoke-staff.ts"
+    "staff:revoke": "bun run src/scripts/revoke-staff.ts",
+    "load": "bun run src/scripts/load-test.ts"
   },
   "dependencies": {
     "@hostels/shared": "workspace:*",
     "drizzle-orm": "^0.36.0",
-    "hono": "^4.6.0",
+    "hono": "^4.13.27",
     "postgres": "^3.4.5",
-    "sharp": "^0.34.3",
+    "sharp": "^0.35.6",
     "zod": "^3.23.8"
   },
   "devDependencies": {
