@@ -7,8 +7,11 @@ export type DB = ReturnType<typeof createDb>['db'];
 /** A database handle or an open transaction; services accept either. */
 export type Tx = DB | Parameters<Parameters<DB['transaction']>[0]>[0];
 
+/** Connections each API process keeps open to the database. */
+export const DB_POOL_SIZE = 10;
+
 function createDb(url: string) {
-  const client = postgres(url, { max: 10, onnotice: () => {} });
+  const client = postgres(url, { max: DB_POOL_SIZE, onnotice: () => {} });
   return { client, db: drizzle(client, { schema }) };
 }
 
