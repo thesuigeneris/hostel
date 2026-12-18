@@ -828,3 +828,131 @@ the page said "This link has expired. Open it again from the app.", and Pay on M
 | Open | Next | Status |
 |---|---|---|
 | DEVICE-PHYSICAL | The ANR diagnosis rests on two emulator GPU modes; a physical Android phone settles it | open: run the release APK on a phone |
+
+## Hardening pass: audit fixes, session clock, load and concurrency (2026-12-11)
+
+The release APK was driven through every role by an automated tap sweep on the API 37 emulator (`-gpu swiftshader_indirect`),
+with the API request log recorded per tap, and every screen was traced from control to state change. The fixes below follow
+from both. Load, scalability and same-key concurrency were measured against `hostels_stress`, a disposable copy of
+`hostels_device` grown to 4,812 live hostels, 8,421 room types and 14,436 photos. Gates: typecheck 4/4; lint 514 files;
+shared **93/93**; app unit **67/67**; API **385/386** (API-COLD-HOOK below; `account-deletion.test.ts` alone **6/6** twice,
+the auth files **48/48**); app **24/24**; web **105/105**.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| SESSION-CLOCK | A session lasts 30 days of wall-clock time whichever way it was issued (code, password, demo login, website hand-off); a pinned app clock never ends it, as with the session lookup and credential pruning | `apps/api/src/services/auth.ts` `createSession` | `apps/api/test/auth.test.ts` › a pinned app clock never ends a session, whichever way it was signed in; the 7 password tests in `auth-modes.test.ts` and `account-deletion.test.ts`, which failed once the real date passed the pinned test clock by 30 days | verified |
+| PERIOD-GUARD | Rent, money, the hostel dashboard, admin payouts and the weekly menu show and act on a month or week only once its own data has loaded | `app/owner/hostels/[id]/rent.tsx`, `money.tsx`, `dashboard.tsx`, `menu.tsx`; `app/admin/payouts.tsx` | `apps/mobile/e2e/latest-choice.spec.ts` › while another month loads, the rent rows of the month that was on screen cannot be acted on | verified for rent; unverified for money, dashboard and payouts, which share the guard without a delayed-response test |
+| LOAD-LATEST | A screen keeps only its latest load; a response that arrives after a newer load started is discarded | `apps/mobile/lib/useLoad.ts` `useLoad` | none | unverified: no screen on the web export starts a second load while the first is held back |
+| MENU-DRAFT | Changing week with unsaved menu edits asks first: Cancel keeps the edits and sends nothing, Discard loads the other week once; a refetch of the same week keeps unsaved edits | `menu.tsx` `toWeek`, `dirty`, `seeded` | `latest-choice.spec.ts` › changing week with unsaved menu edits asks first | verified for the week change; unverified for the same-week refetch, which only pull to refresh on a device triggers |
+| MOVE-PICK | The move screen fills the room list, and the room sent, only from the latest hostel picked | `app/move.tsx` `pick` | `latest-choice.spec.ts` › the move screen fills the room list only from the latest hostel picked | verified |
+| LOGIN-RETURN | Logging in from a link returns to that screen without stacking it twice, so Back leaves it | `app/login.tsx` `finish` | `apps/mobile/e2e/invite-links.spec.ts` › logging in from an invite link returns to that link once, so Back leaves it | verified |
+| JOIN-RETRY | A failed invite lookup offers Try again; only a link the server does not recognise reads as expired | `app/join/[token].tsx` | `invite-links.spec.ts` › a failed invite lookup offers a retry instead of calling the link expired | verified |
+| CONFIRM-DESTRUCTIVE | Leaving a shared home, deleting the roommate profile and taking down a flat ask first; Cancel sends no request and the confirmation sends exactly one | `app/households/[id].tsx`, `app/roommates.tsx`, `app/flats/mine.tsx`; `e2e/helpers.ts` `answerConfirm`, `requestsTo` | `households.spec.ts`, `roommates.spec.ts`, `flats.spec.ts` | verified |
+| TEAM-LEAVE | A manager or warden leaves a hostel team themselves, on the website and in the app, after confirming | `apps/web/app/owner/actions.ts` `leaveTeamAction`; `apps/web/components/TeamHostels.tsx`; `apps/mobile/components/owner/TeamHome.tsx` `TeamHostelRows` | `apps/web/e2e/hostel-team.spec.ts` › a warden leaves a hostel team themselves; `apps/mobile/e2e/hostel-team.spec.ts`; device: Cancel sent no request, Leave sent one `POST /me/team/{id}/leave` (200) and set `removed_at` | verified |
+| PAGE-VIEW | Opening a hostel page records one view, and going Back records none | `app/hostel/[slug].tsx` | `apps/mobile/e2e/seeker.spec.ts`; device: one `POST /hostels/{slug}/view`, `hostel_views` from 0 to 1 | verified |
+
+| Check | Setup | Result |
+|---|---|---|
+| Read load, 12 hostels | `hostels_device`; 10, 50, 100 and 200 concurrent clients for 15 s each; search, filters, nearby, detail, reviews, menu and areas | ceiling about 530 requests a second; median 28 ms at 10 clients and 318 ms at 200; no errors |
+| Read load, 4,812 hostels | `hostels_stress`, the same mix | with the photo index in SEARCH-SCALE: ceiling 94 requests a second, median 209 ms at 10 clients and 2,357 ms at 200, no errors; without it, about 75 a second in a run where one request in ten carried an unsupported sort and was refused with 400 |
+| API memory | the process serving `hostels_stress` | 68 MB resident before, 136 MB at peak, 83 MB after two runs |
+| One viewer, 50 views at once | `POST /hostels/{slug}/view` | 50 answered 200; `hostel_views` rose by 1 |
+| One leave, 50 at once | `POST /me/team/{id}/leave` | `removed_at` written once and unchanged; a later repeat answered 404 |
+| One rent payment, 30 at once | `PUT /owner/hostels/{id}/rent/{residencyId}` | 30 answered 200; one row holding ₹4,321 |
+| Rate limits at their real values | 150 searches and 12 code requests from one address | 120 answered 200, then 429 with `Retry-After: 60`; 10 answered 200, then 429 with `Retry-After: 3600` |
+
+| Role | Controls tapped | Screens | API calls |
+|---|---|---|---|
+| Visitor | 76 | 12 | 85 |
+| Seeker | 127 | 19 | 165 |
+| Resident | 212 | 25 | 517 |
+| Owner | 260 | 34 | 490 |
+| Warden | 144 | 23 | 213 |
+| Admin | 255 | 33 | 571 |
+| Staff | 144 | 20 | 184 |
+
+No role makes a call in 20 idle seconds. Every confirm dialog sends nothing before it opens or after Cancel. The only non-2xx
+responses are 400s for forms sent empty (a flat listing, a roommate profile), each shown beside its field. The one call over
+500 ms was a hostel page at 515 ms on the emulator.
+
+| Open | Next | Status |
+|---|---|---|
+| SEARCH-SCALE | Each search aggregates rooms, reviews and cover photos across every live hostel, and a first page with more than one page of results repeats it for the total. At 4,812 hostels the cover photo step takes 59 ms; an index on `hostel_photos (hostel_id, sort_order) include (url)` brings it to 11 ms | open: add the index, then limit the aggregates to the hostels on the page |
+| OWNER-HOME-FANOUT | The owner home loads each hostel's detail and insights on every return: two calls per hostel plus five | open: one summary request for the home |
+| API-COLD-HOOK | In a full API run the first test's `beforeEach` (reset and live hostel fixture) can pass 5 s, and the test body then runs against a half-reset database | open: a longer timeout for that hook, or a warm-up before the first file |
+| WEB-EXPORT-CHECKED | The app's web export renders radio options without `aria-checked`; Android receives `accessibilityState` | open: matters only if the web export is ever shipped |
+| AUDIT-REMAINING | Medium and low audit findings not yet reproduced: double submit guards, the households pay busy key, Explore "Show more" after a filter change, the review reply and issue status races, the listing photo delete race, editing an unknown flat id, shared busy keys on My Stay, an issue draft cleared on error, the admin refunds stat link, and `Notice` without a live region | open |
+
+## Audit follow-up: screen races, partial failures, view counting and team leave edges (2026-12-13)
+
+The findings left open on 2026-12-11 (AUDIT-REMAINING and the rows beside it) are answered below, each by the test that
+exercises it. Load and same-key concurrency were measured again against `hostels_stress` (4,812 live
+hostels). Gates: typecheck 4/4; lint 674 files; shared **93/93**; app unit **72/72**; API **389/390**
+(API-COLD-HOOK below; `billing.test.ts` alone **17/17**); app **64/64**; web **108/108**.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| BUTTON-GUARD | A button ignores taps while the action it started is still running, so a double tap sends one request | `apps/mobile/components/ui.tsx` `Button` | `sign-in.spec.ts` › switching sign-in views clears the last error and the old code; a double tap sends one code; `resident-life.spec.ts` › Me too keeps an unsent comment, a double tap reports one issue, and a failed reload says so; `admin-ops.spec.ts` › two quick partner toggles both stay, and a double tap on Add creates one partner | verified |
+| NOTICE-LIVE | A result message is a polite live region, and on iOS it is read aloud when it appears, since VoiceOver ignores live regions | `apps/mobile/components/ui.tsx` `Notice`, `useRevealed` | none | unverified: no screen reader run on a device |
+| OPEN-LINK | A phone, WhatsApp, UPI or web link the phone cannot open says so instead of doing nothing | `apps/mobile/lib/links.ts` `openLink`, used by eight screens | none | unverified: the web export never refuses a URL, so the refusal needs a device without a handler for the link |
+| SIGN-IN-GATE | A screen opened from a link asks a signed-out person to log in and returns there after; it is fresh for each account | `apps/mobile/components/SignInGate.tsx` `SignInGate`; `app/food-plan.tsx`, `app/home/[hostelId].tsx`, `app/issue/[id].tsx`, `app/move.tsx` | `resident-life.spec.ts` › screens opened from a link ask a signed-out person to log in, and come back there after | verified |
+| STAY-STATES | My Stay shows loading, never an error, while a person who just logged in loads, and runs one change at a time; Not me leaves for My Stay without an empty hostel screen; a tab gone once the stay ended falls back to one the stay has; a review that fails its check after a post shows only the new error | `app/(tabs)/stay.tsx`, `app/home/[hostelId].tsx` | `resident-life.spec.ts` › My Stay shows loading…; › Not me leaves for My Stay…; › a tab that is gone once the stay has ended…; › a review that fails its check after a post shows only the new error | verified |
+| ISSUE-DRAFT | Me too keeps an unsent comment, and a failed reload of the issue says so | `app/issue/[id].tsx` | `resident-life.spec.ts` › Me too keeps an unsent comment, a double tap reports one issue, and a failed reload says so | verified |
+| SUBSCRIBE-HOLDER | Logging in on the subscribe screen never shows the purchase form to a person who already holds a bed; Pay sends one code; releasing a bed asks first | `app/subscribe/[slug].tsx` | `subscribe.spec.ts` › logging in on the subscribe screen never shows the purchase form to a person holding a bed; Pay sends one code; release asks first | verified |
+| EXPLORE-PAGING | Show more waits while changed filters load and adds pages of the search on screen only, on the list and the map; a link that opens Explore with a filter applies it each time it is followed; a suggestion applies its area or opens its hostel | `app/(tabs)/index.tsx`, `apps/mobile/lib/suggest.ts` | `explore.spec.ts` › Show more waits while changed filters load…; › a link that opens Explore with a filter applies it each time it is followed; › tapping a suggestion applies its area, and tapping a hostel suggestion opens it | verified |
+| HOSTEL-PAGE | More reviews pages until a short page, through repeated reviews, and starts again after the page reloads; a failed reload of the hostel page says so and keeps the page; the photo counter stays within the photos there are | `app/hostel/[slug].tsx`, `apps/mobile/components/Gallery.tsx` | `explore.spec.ts` › More reviews pages until a short page…; › a failed reload of the hostel page says so and keeps the page… | verified |
+| LOCATE-TIMEOUT | Finding the phone's location gives up after 15 seconds and points to the area list on Explore, or to the map on the listing form | `apps/mobile/lib/timeout.ts` `withTimeout`, `LOCATE_TIMEOUT_MS`; `app/(tabs)/index.tsx` `nearMe`; `components/owner/UseMyLocation.tsx` | `apps/mobile/test/timeout.test.ts` (4 tests) | verified for the timer; unverified on a device without a GPS fix |
+| MAP-PINS | A hostel map keeps the person in view beside the pins, and linked pins open their hostel even when there is only one | `apps/mobile/lib/leafletMap.ts` `hostelMapPage`, `leafletHtml`; `components/HostelMap.tsx`, `components/LeafletView.tsx` | `apps/mobile/test/stay.test.ts` › a hostel map keeps the person in view beside the pins, and linked pins open their hostel even when there is one | verified |
+| FLATS-EDGES | The rent filter searches once typing pauses; an edit link to a missing listing never opens a create form | `app/flats/index.tsx`, `app/flats/new.tsx`, `components/FlatForm.tsx` | `flats.spec.ts` › the rent filter searches once typing pauses, and an edit link to a missing listing never opens a create form | verified |
+| OFFER-LINK | An offer with only a link reads as claimed once taken, and a double tap claims it once, in the app and on the website | `app/offers.tsx`; `apps/web/app/offers/page.tsx`, `apps/web/app/offers/actions.ts` | `apps/mobile/e2e/offers.spec.ts` › an offer with only a link reads as claimed, and a double tap claims it once; `apps/web/e2e/offers.spec.ts` › an offer with only a link reads as claimed once taken | verified |
+| HOUSEHOLD-PAY | Recording a payment in a shared home asks first, since it cannot be undone; Cancel sends nothing and the confirmation sends one | `app/households/[id].tsx` | `apps/mobile/e2e/households.spec.ts` › a resident starts a shared home; a housemate joins and adds groceries; the resident records paying them | verified |
+| ADMIN-FILTER-LATEST | The admin audit, flats, listings and changes screens show only the results of the filter on screen, with loading while another filter loads; older audit entries fetched before a new search never join it | `app/admin/audit.tsx` `loadOlder`; `app/admin/flats.tsx`, `app/admin/listings.tsx`, `app/admin/changes.tsx` | `admin-ops.spec.ts` › older audit entries asked for before a new search never join the new list; › a listing status picked while another loads shows loading, never the previous status cards | verified |
+| ADMIN-PAYOUT-MONTH | Payouts generated for one month never show under the month the admin stepped to meanwhile | `app/admin/payouts.tsx` | `admin-ops.spec.ts` › payouts generated for one month never show under the month the admin stepped to meanwhile | verified |
+| ADMIN-REFUNDS | The Refunds due count opens the refunds tab, and marking one refunded shows the result on its card | `app/admin/index.tsx`; `app/admin/billing.tsx` `TABS`, `RefundCard` | `admin-ops.spec.ts` › the Refunds due count opens the refunds tab, and marking one refunded says so | verified |
+| ADMIN-FLAT-CONFIRM | Taking down a flat, dismissing a report on it and rejecting a live flat ask first; Cancel sends nothing | `app/admin/flats.tsx` | `admin-ops.spec.ts` › taking down, dismissing and rejecting a live flat ask first; cancelling sends nothing | verified |
+| ADMIN-FOOD | Two quick partner toggles both stay, each toggle names its partner, and a double tap on Add creates one partner | `app/admin/food.tsx` | `admin-ops.spec.ts` › two quick partner toggles both stay, and a double tap on Add creates one partner | verified |
+| REVIEW-REPLY | A reply saved while older reviews load keeps both the reply and the older page | `app/owner/hostels/[id]/reviews.tsx` | `owner-ops.spec.ts` › a reply saved while older reviews load keeps both the reply and the older page | verified |
+| ISSUE-CONFLICT | An owner moving an issue someone else just moved is told why and sees where it stands now | `app/owner/issue/[id].tsx` | `owner-ops.spec.ts` › an owner moving an issue someone else just moved sees why, and where it stands now | verified |
+| INVITE-SHARE | A closed share sheet shows nothing and a sent invite says so, for team and resident invites; role chips wait while a role change runs | `app/owner/hostels/[id]/team.tsx`, `app/owner/hostels/[id]/residents.tsx`, `apps/mobile/lib/invites.ts` `shareInvite`, `components/owner/parts.tsx` `Choice`, `components/ui.tsx` `Chip` | `owner-ops.spec.ts` › team invite shares…; › resident invite shares… | verified |
+| COMMUNITY-DRAFT | A reply sent on one community post keeps the draft typed on another meanwhile | `components/owner/OwnerFeed.tsx` | `owner-ops.spec.ts` › a reply sent on one community post keeps the draft typed on another meanwhile | verified |
+| KITCHEN-DAY | The kitchen shows loading for another day, never the previous day's figures under the new date | `app/owner/hostels/[id]/kitchen.tsx` | `owner-ops.spec.ts` › the kitchen shows loading for another day, never the previous day under the new date | verified |
+| OWNER-JOIN | Turning on owner tools while signed in offers no other number; signed out it does | `app/owner/join.tsx` | `owner-ops.spec.ts` › turning on owner tools while signed in offers no other number; signed out it does | verified |
+| UPSELL-ERROR | A failed reload on a free plan's team, kitchen or menu screen shows the error beside the upgrade card | `app/owner/hostels/[id]/team.tsx`, `kitchen.tsx`, `menu.tsx` | `owner-ops.spec.ts` › a failed reload on a free plan screen shows the error next to the upgrade card | verified |
+| LISTING-PIN | A new listing needs a placed pin, by map, drag or current location, before it is created | `components/owner/HostelForm.tsx` `pinned`; `components/owner/PinPicker.web.tsx` | `owner-listing.spec.ts` › needs a placed pin, shows its creation notice once, and keeps room edits through reloads | verified |
+| ROOMS-DRAFT | The creation notice shows once; a room added while the reload after it fails says both; an unsaved room edit survives reloads and its card moving, and saving it keeps beds booked meanwhile | `app/owner/hostels/[id]/rooms.tsx` `RoomCard` | `owner-listing.spec.ts` › needs a placed pin, shows its creation notice once, and keeps room edits through reloads | verified |
+| LISTING-PHOTOS | Photo actions wait for each other; a save keeps photos removed meanwhile; each result shows once, beside the control used | `app/owner/hostels/[id]/listing.tsx` `photoBusy`, `atSave` | `owner-listing.spec.ts` › photo changes wait for each other, a save keeps photos removed meanwhile, and each result shows once | verified |
+| PLAN-RESULT | A plan change that went through shows even when the hostel reload after it fails | `app/owner/hostels/[id]/plan.tsx` | `owner-listing.spec.ts` › a plan change that went through shows even when the hostel reload after it fails | verified |
+| RETURN-RELOAD | The plan screen, My Stay and subscribe reload when the app returns from the browser, where payment happens | `apps/mobile/lib/useLoad.ts` `useReloadOnReturn`; `plan.tsx`, `app/(tabs)/stay.tsx`, `app/subscribe/[slug].tsx` | `owner-listing.spec.ts` › the plan screen, My Stay and subscribe reload when the app comes back from the browser | verified |
+| OWNER-HOME-PARTIAL | A hostel whose detail or insights fail to load is marked on its own card, with Try again; the rest of the owner home still shows | `app/owner/index.tsx` | `owner-listing.spec.ts` › one hostel that fails to load is marked on its own card; the rest of the home screen still shows | verified |
+| TEAM-LOGIN | A manager or warden who logs in reaches their hostels without being turned away while `/me` loads | `apps/mobile/lib/auth.tsx` `signIn`; `components/owner/Gate.tsx` `RoleGate` | `owner-listing.spec.ts` › a hostel manager who logs in reaches their hostels without being turned away first | verified |
+| TEAM-LEAVE-API | A member leaves only their own place, once, and only signed in; the owner can add them back | `apps/api/src/services/hostel-team.ts` `leaveTeam` | `apps/api/test/hostel-team.test.ts` › a member leaves only their own place, once, signed in; the owner can add them back | verified |
+| TEAM-LEAVE-APP | In the app a cancelled leave sends nothing, a failed leave keeps the hostel and shows why, and after leaving Profile no longer offers team access | `components/owner/TeamHome.tsx` `TeamHostelRows`; `app/(tabs)/profile.tsx` | `apps/mobile/e2e/hostel-team.spec.ts` › a cancelled leave sends nothing, a failed one keeps the hostel and says why, and afterwards the app stops offering it | verified |
+| TEAM-LEAVE-WEB | On the website a dismissed leave keeps the hostel and sends nothing; a leave already made in another tab is refused on the account page | `apps/web/components/TeamHostels.tsx`; `apps/web/app/owner/actions.ts` `leaveTeamAction` | `apps/web/e2e/hostel-team.spec.ts` › a dismissed leave keeps the hostel, and a leave already made in another tab is refused on the account page | verified |
+| VIEW-RULES | A draft or pending hostel counts no views and starts once approved; a visitor, signed in or not, counts again only after the half hour | `apps/api/src/services/insights.ts` `recordView` | `apps/api/test/rate-limits.test.ts` › a draft or pending hostel counts no views; it starts counting once approved; › a visitor, signed in or not, counts again only once the half hour has passed | verified |
+| VIEW-APP | Each hostel opened in the app records its own view; a refused view leaves the page as it was | `app/hostel/[slug].tsx` | `apps/mobile/e2e/seeker.spec.ts` › each hostel opened counts its own view, and a refused view leaves the page as it was | verified |
+| VIEW-WEB | The website's property page records one view per open, a reload included, and opening another hostel records that one | `apps/web/components/RecordView.tsx` `RecordView` | `apps/web/e2e/search.spec.ts` › the property page records one view per open, and opening another hostel records that one | verified |
+| SEARCH-SCALE | Search reads the cover photo only for the hostels it returns, after the page limit; the cover is the first photo in order, the lower id on a tie | `apps/api/src/services/search.ts` `coverPhoto`, `searchHostels` | `apps/api/test/seeker.test.ts` › each hostel shows one cover, the first photo, whatever its photo count, on every page | verified |
+
+| Check | Setup | Result |
+|---|---|---|
+| Read load, 4,812 hostels | `hostels_stress` with SEARCH-SCALE in place; the mix of 2026-12-11; 10, 50, 100 and 200 concurrent clients for 15 s each | ceiling 114 requests a second, from 94; median 127 ms at 10 clients and 1,878 ms at 200, from 209 ms and 2,357 ms; p99 2,208 ms at 200; 6,072 requests, no errors |
+| API memory | the process serving `hostels_stress` | 82 MB working set after the run |
+| One refund, 20 at once | `POST /admin/payment-exceptions/{id}/refunded` | one 200 and nineteen 409; one audit entry |
+| One review reply, 20 at once | `POST /owner/reviews/{id}/reply` | one 200 and nineteen 409 |
+| One issue move, 20 at once | `POST /issues/{id}/updates` from `open` to `acknowledged` | one 200 and nineteen 409; the issue moved once |
+| One comment, 20 at once | `POST /posts/{id}/comments` with the same body | twenty 201; one comment stored |
+| One offer claim, 20 at once | `POST /offers/{id}/claim` | twenty 200; one claim row; the claim count rose by 1 |
+| One month's payouts, 10 at once | `POST /admin/payouts/generate` | ten 200; no payout repeated |
+| One food partner, 20 at once | `POST /admin/food-partners` with the same name | twenty 201; twenty partners stored (FOOD-PARTNER-DUP) |
+| One room save, 10 at once | `PATCH /owner/rooms/{id}` from 4 beds free to 5 | ten 200; 14 beds free (ROOM-SAVE-REPEAT) |
+
+| Open | Next | Status |
+|---|---|---|
+| API-COLD-HOOK | Forty consecutive resets with the live hostel fixture take 0.9 to 1.1 s each. A `beforeEach` passes 5 s only while the Postgres container's checkpoint syncs the files that each `TRUNCATE` creates: 9,572 and 17,875 files, taking 58 s and 31 s, in the container log during the stalled runs. The stalled files pass when run again (`hostel-team.test.ts` 12/12; with `account-deletion.test.ts` 18/18; `billing.test.ts` 17/17) | open: reset with `DELETE` in dependency order in `truncateAll` (`apps/api/src/db/seed.ts`), or run the disposable test container with `fsync=off` |
+| FOOD-PARTNER-DUP | `addFoodPartner` (`apps/api/src/services/food.ts`) inserts without a uniqueness rule, so twenty identical requests at once store twenty partners. The button guard stops a double tap in the app, not a retried request or a second admin | open: a unique index on the trimmed, lowercased name, answered with 409 through `isUniqueViolation`; a schema change |
+| ROOM-SAVE-REPEAT | `updateRoomType` (`apps/api/src/services/listings.ts`) applies beds free as a difference from `bedsAvailableWas`, so each repeat of one request applies it again: ten identical saves from 4 to 5 left 14 | open: an idempotency key per save, or a version check on `bedsUpdatedAt` |
+| SEARCH-AGGREGATES | The room and review aggregates still span every live hostel on each search | open: limit them to the hostels on the page |
+| OWNER-HOME-FANOUT | The owner home loads each hostel's detail and insights on every return: two calls per hostel plus five | open: one summary request for the home |
+| WEB-EXPORT-SELECTED | The app's web export renders a selected chip without `aria-selected`; Android receives `accessibilityState` | open: matters only if the web export is ever shipped |
+| PHOTO-BUSY-KEY | The listing screen keeps one busy key, so a photo action that finishes during a Save re-enables the photo buttons before the Save ends | open: a busy state per area |
+| TEAM-STALE-WORDING | A leave already made elsewhere is refused with "Team membership not found" | open: plainer wording in `leaveTeam` |
