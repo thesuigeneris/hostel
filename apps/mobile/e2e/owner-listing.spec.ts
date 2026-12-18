@@ -157,6 +157,33 @@ test('photo changes wait for each other, a save keeps photos removed meanwhile, 
   expect(errors).toEqual([]);
 });
 
+test('a save that ends while a photo change is running keeps the photo buttons locked until it ends', async ({ page }) => {
+  const errors = pageErrors(page);
+  const hostelId = await hostelIdOf('techie-nest-hitech-city');
+  let releaseCover!: () => void;
+  const coverHeld = new Promise<void>((r) => { releaseCover = r; });
+  await page.route((url) => onApi(url) && url.pathname === `/owner/hostels/${hostelId}/photos/order`, async (route) => {
+    await coverHeld;
+    await route.fallback();
+  });
+  await logIn(page, '9000000005');
+  await page.goto(`/owner/hostels/${hostelId}/listing`);
+  await expect(page.getByRole('img', { name: /, view \d+$/ })).toHaveCount(3);
+
+  await page.getByRole('button', { name: 'Make photo 2 the cover' }).click();
+  const other = page.getByRole('button', { name: 'Make photo 3 the cover' });
+  await expect(other).toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Saved', { exact: true })).toHaveCount(1);
+  await expect(other).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('button', { name: 'Add a photo' })).toHaveAttribute('aria-disabled', 'true');
+
+  releaseCover();
+  await expect(page.getByText('Cover photo set')).toHaveCount(1);
+  await expect(other).not.toHaveAttribute('aria-disabled', 'true');
+  expect(errors).toEqual([]);
+});
+
 test('a plan change that went through shows even when the hostel reload after it fails', async ({ page }) => {
   const errors = pageErrors(page);
   const hostelId = await hostelIdOf('techie-nest-hitech-city');

@@ -11,7 +11,7 @@ import { api, errorMessage } from '@/lib/api';
 import { activeFilterCount, EMPTY_FILTERS, type Filters, hasMore, parseRent, type Relaxation, RENT_STEPS, relaxations, rentInverted, SORTS, toSearch } from '@/lib/search';
 import { applySuggestion, latestOnly, SUGGEST_DEBOUNCE_MS, SUGGEST_HIDE_MS, suggestQuery } from '@/lib/suggest';
 import { theme } from '@/lib/theme';
-import { LOCATE_TIMEOUT_MS, withTimeout } from '@/lib/timeout';
+import { withLocateTimeout } from '@/lib/timeout';
 
 type Results = { items: HostelSummary[]; total: number; page: number; filters: Filters };
 
@@ -176,7 +176,7 @@ export default function Explore() {
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') throw new Error('Allow location access to find hostels near you.');
-      const pos = await withTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), LOCATE_TIMEOUT_MS, "Couldn't find where you are. Pick an area instead.");
+      const pos = await withLocateTimeout(Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), "Couldn't find where you are. Pick an area instead.");
       set({ near: { lat: pos.coords.latitude, lng: pos.coords.longitude } });
     } catch (e) {
       setError(errorMessage(e));

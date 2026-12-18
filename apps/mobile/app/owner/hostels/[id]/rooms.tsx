@@ -1,4 +1,4 @@
-import { type RoomType, SHARING_LABEL, SHARING_TYPES, type SharingType } from '@hostels/shared';
+import { newSaveId, type RoomType, SHARING_LABEL, SHARING_TYPES, type SharingType } from '@hostels/shared';
 import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -88,20 +88,24 @@ function RoomCard({ room, a, onChanged }: { room: RoomType; a: ReturnType<typeof
   const [base, setBase] = useState(room);
   const [d, setD] = useState(() => toDraft(room));
   const [dirty, setDirty] = useState(false);
+  // Kept while the draft is unchanged, so a retried save of the same numbers is applied once.
+  const [saveId, setSaveId] = useState(newSaveId);
   if (room !== base && !dirty) {
     setBase(room);
     setD(toDraft(room));
+    setSaveId(newSaveId());
   }
   const edit = (next: RoomDraft) => {
     setD(next);
     setDirty(true);
+    setSaveId(newSaveId());
   };
   function save() {
     const n = roomNumbers(d);
     if (!n.ok) return a.setError(n.error);
     a.run(`save-${room.id}`, async () => {
       // The counts the draft was taken from: the API applies the change as a difference, so bookings made meanwhile stand.
-      await api.owner.updateRoom(room.id, { ...n.value, totalBedsWas: base.totalBeds, bedsAvailableWas: base.bedsAvailable });
+      await api.owner.updateRoom(room.id, { ...n.value, totalBedsWas: base.totalBeds, bedsAvailableWas: base.bedsAvailable, saveId });
       setDirty(false);
       await onChanged();
     }, 'Room updated');

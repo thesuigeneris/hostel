@@ -1,7 +1,7 @@
 import * as Location from 'expo-location';
 import { useEffect, useRef, useState } from 'react';
 import { Button, ErrorText } from '@/components/ui';
-import { LOCATE_TIMEOUT_MS, withTimeout } from '@/lib/timeout';
+import { withLocateTimeout } from '@/lib/timeout';
 
 /** Drops the pin where the phone is, for owners filling the form standing at their gate. */
 export function UseMyLocation({ onLocate }: { onLocate: (lat: number, lng: number) => void }) {
@@ -15,10 +15,9 @@ export function UseMyLocation({ onLocate }: { onLocate: (lat: number, lng: numbe
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
       if (!perm.granted) throw new Error('Allow location access to use where you are.');
-      // Indoors or with GPS off a fix may never come, so the request gives up and points to the map instead.
-      const pos = await withTimeout(
+      // Indoors, with GPS off or with location settings declined, the request gives up and points to the map instead.
+      const pos = await withLocateTimeout(
         Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }),
-        LOCATE_TIMEOUT_MS,
         "Couldn't find where you are. Tap the map or drag the pin to your gate instead.",
       );
       if (mounted.current) onLocate(pos.coords.latitude, pos.coords.longitude);

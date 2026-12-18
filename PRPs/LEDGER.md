@@ -956,3 +956,44 @@ hostels). Gates: typecheck 4/4; lint 674 files; shared **93/93**; app unit **72/
 | WEB-EXPORT-SELECTED | The app's web export renders a selected chip without `aria-selected`; Android receives `accessibilityState` | open: matters only if the web export is ever shipped |
 | PHOTO-BUSY-KEY | The listing screen keeps one busy key, so a photo action that finishes during a Save re-enables the photo buttons before the Save ends | open: a busy state per area |
 | TEAM-STALE-WORDING | A leave already made elsewhere is refused with "Team membership not found" | open: plainer wording in `leaveTeam` |
+
+## Open findings: repeated requests, team leave edges, the listing busy state and Android refusals (2026-12-18)
+
+The rows left open on 2026-12-13 are answered below, each by the test that exercises it. Gates: typecheck 4/4; lint
+676 files; shared **98/98**; app unit **75/75**; API **398/398** in 336 s, after one earlier run stalled in `receipts.test.ts` (API-COLD-HOOK below);
+app **65/65**; web **108/108** in one run. The native pass ran the release APK built from this branch on
+`emulator-5554` (API 37) against `hostels_device`.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| FOOD-PARTNER-DUP | One food partner per name, whatever its case or surrounding spaces; a duplicate add or rename is refused with 409 and stores nothing | `apps/api/src/db/schema.ts` `food_partners_name_unique` on `lower(btrim(name))`, `migrations/0029_gifted_wendigo.sql`; `apps/api/src/services/food.ts` `addFoodPartner`, `updateFoodPartner` | `apps/api/test/food-partners.test.ts` (3 tests), twenty identical adds at once included | verified |
+| ROOM-SAVE-REPEAT | A room save carries one id per opened form; a repeat of an applied save returns the room as it stands and changes no bed, a refused save leaves its id unused | `room_types.last_save_id`, `migrations/0030_many_wendigo.sql`; `packages/shared/src/schemas.ts` `roomTypeUpdateSchema.saveId`; `apps/api/src/services/listings.ts` `updateRoomType`; `packages/shared/src/ids.ts` `newSaveId`; `apps/mobile/app/owner/hostels/[id]/rooms.tsx` `RoomCard`; `apps/web/app/owner/hostels/[id]/rooms/page.tsx`, `apps/web/app/owner/actions.ts` `updateRoomAction` | `apps/api/test/listings.test.ts` › ten identical saves sent at once change the beds once; › a repeated save after a booking leaves the booking in place, and a new save still applies; › a refused save keeps its id unused, so the corrected retry applies; › a save id must be 8 to 64 characters and is never returned; `packages/shared/test/schemas.test.ts` › room save ids (2 tests) | verified |
+| ROOM-TYPE-FIELDS | A room type in any reply, the tenant's own subscription included, lists its public fields only | `apps/api/src/services/mappers.ts` `toRoomType`; `apps/api/src/services/billing.ts` `mySubscription` | `listings.test.ts` › a save id must be 8 to 64 characters and is never returned | verified |
+| TEAM-STALE-WORDING | A leave already made elsewhere, or by another request at the same moment, is refused with "You are not a member of this team."; of five leaves at once one succeeds | `apps/api/src/services/hostel-team.ts` `leaveTeam` | `apps/api/test/hostel-team.test.ts` › a member leaves only their own place, once, signed in; the owner can add them back; › five leaves sent at once succeed once; `apps/web/e2e/hostel-team.spec.ts` › a dismissed leave keeps the hostel, and a leave already made in another tab is refused on the account page | verified |
+| TEAM-LEAVE-NAME | The website names the hostel left from the API reply, not from a form field | `leaveTeam` returns `hostelName`; `packages/shared/src/client.ts` `me.leaveTeam`; `apps/web/app/owner/actions.ts` `leaveTeamAction`; `apps/web/components/TeamHostels.tsx` | `hostel-team.test.ts` › a member leaves only their own place, once, signed in; the owner can add them back; `apps/web/e2e/hostel-team.spec.ts` | verified |
+| PHOTO-BUSY-KEY | Photo actions and the details Save each keep their own busy state, so a Save that ends while a photo change runs leaves the photo buttons locked until it ends | `apps/mobile/app/owner/hostels/[id]/listing.tsx` `photo`, `runPhoto` | `apps/mobile/e2e/owner-listing.spec.ts` › a save that ends while a photo change is running keeps the photo buttons locked until it ends | verified |
+| NETWORK-WORDING | A request that gets no answer reads as a network failure on every platform; Android's native fetch rejects with a plain `Error`, which the app showed as `fetch failed: java.net.ConnectException` | `packages/shared/src/client.ts` `request` | `packages/shared/test/client.test.ts` (3 tests); device: a leave that cannot reach the server says why and keeps the hostel | verified |
+| LOCATE-DECLINED | A location request the phone declines, as when the owner answers No thanks to the location accuracy prompt, shows the screen's guidance instead of the platform message | `apps/mobile/lib/timeout.ts` `withLocateTimeout`; `components/owner/UseMyLocation.tsx`; `app/(tabs)/index.tsx` `nearMe` | `apps/mobile/test/timeout.test.ts` › withLocateTimeout (3 tests) | verified for the mapping; unverified on a device after the fix, since the emulator answered from its cached fix in the final run |
+| SEARCH-AGGREGATES | The room and review aggregates are computed once for all live hostels | `apps/api/src/services/search.ts` `ctes` | measured below | kept: a lateral aggregate per hostel is 3.3 times slower on a citywide search |
+
+| Device check, `emulator-5554` | Result |
+|---|---|
+| Cold start to first frame, three runs | 3,716, 3,344 and 2,431 ms |
+| A UPI payment on a phone with no UPI app (OPEN-LINK) | says so and stays in the app |
+| Leave a hostel team (TEAM-LEAVE-APP) | Cancel sends nothing; offline, the reason shows and the hostel stays; the retry sends one call and Profile stops offering the team |
+| My Stay and the plan screen return from the browser (RETURN-RELOAD) | nothing is sent while away; both reload on return |
+| Use my current location with a fix (LISTING-PIN) | the pin moves to 17.44010, 78.34890 |
+| Refunds due count (ADMIN-REFUNDS) | opens the refunds tab; Mark refunded asks first, sends one call and records the refund |
+| Memory and stability | 164 MB PSS after the run; no crash or ANR |
+
+| Check | Setup | Result |
+|---|---|---|
+| One room save, 10 at once, one save id | `PATCH /owner/rooms/{id}` from 5 beds free to 4 | ten 200; 4 beds free. The same burst without an id ends at 0 free, with five 400 |
+| One food partner, 20 at once | `POST /admin/food-partners` with the same name | one 201 and nineteen 409; one partner stored |
+| Search aggregates, 4,812 live hostels | `hostels_stress`; rent order, page of 20 | one area: 9.9 ms as computed, 8.5 ms per hostel; citywide: 9.8 ms as computed, 32.0 ms per hostel |
+
+| Open | Next | Status |
+|---|---|---|
+| API-COLD-HOOK | `setDefaultTimeout` in the test preload, and `timeout` under `[test]` in `bunfig.toml`, reach only the first test file of a run; only the command line `--timeout` reaches every file. The stall reproduced in one of the two full runs, in `receipts.test.ts` | open: `bun test --timeout 60000` as the documented API gate, or a reset in `truncateAll` that creates no new files |
+| OWNER-HOME-FANOUT | The owner home loads each hostel's detail and insights on every return; the website shows every insight field, so one summary request needs a new endpoint for both clients | open |
+| WEB-EXPORT-SELECTED | A selected chip has `role=button`, where `aria-selected` is not valid; `aria-pressed` is the fitting attribute and React Native does not type it | open: matters only if the web export is ever shipped |
