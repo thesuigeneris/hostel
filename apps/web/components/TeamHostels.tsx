@@ -22,7 +22,6 @@ export function TeamHostels({ team }: { team: MyTeamHostel[] }) {
             <p className="text-sm">{HOSTEL_TEAM_ROLE_SUMMARY[t.role]}</p>
             <form action={leaveTeamAction} className="mt-auto border-t border-line pt-2">
               <input type="hidden" name="memberId" value={t.memberId} />
-              <input type="hidden" name="hostelName" value={t.hostelName} />
               <SubmitButton size="sm" variant="ghost" aria-label={`Leave this team at ${t.hostelName}`} confirm={`Leave the team at ${t.hostelName}? You lose access to this hostel at once, and only its owner can add you back.`}>
                 Leave this team
               </SubmitButton>

@@ -234,13 +234,26 @@ describe('changes take effect at once', () => {
     expect((await call(`/owner/hostels/${h}/residents`, { token: b.token })).status).toBe(200);
     expect((await call(`/me/team/${a.mid}/leave`, { method: 'POST' })).status).toBe(401);
 
-    expect((await call(`/me/team/${a.mid}/leave`, { token: a.token, method: 'POST' })).status).toBe(200);
-    expect((await call(`/me/team/${a.mid}/leave`, { token: a.token, method: 'POST' })).status).toBe(404);
+    const name = (await call(`/owner/hostels/${h}`, { token: ownerToken })).body.name as string;
+    const left = await call(`/me/team/${a.mid}/leave`, { token: a.token, method: 'POST' });
+    expect(left.status).toBe(200);
+    expect(left.body).toEqual({ ok: true, hostelName: name });
+    const again = await call(`/me/team/${a.mid}/leave`, { token: a.token, method: 'POST' });
+    expect(again.status).toBe(404);
+    expect(again.body.message).toBe('You are not a member of this team.');
     expect((await call(`/owner/hostels/${h}/rent`, { token: a.token })).status).toBe(403);
     expect((await call(`/owner/hostels/${h}/residents`, { token: b.token })).status).toBe(200);
 
     expect((await addMember(h, { phone: a.phone, name: 'Ravi Kumar', role: 'manager' })).status).toBe(201);
     expect((await call(`/owner/hostels/${h}/rent`, { token: a.token })).status).toBe(200);
+  });
+
+  test('five leaves sent at once succeed once', async () => {
+    const h = await hostel();
+    const m = await member(h, 'warden');
+    const results = await Promise.all(Array.from({ length: 5 }, () => call(`/me/team/${m.mid}/leave`, { token: m.token, method: 'POST' })));
+    expect(results.map((r) => r.status).sort()).toEqual([200, 404, 404, 404, 404]);
+    expect((await call('/me/team', { token: m.token })).body).toEqual([]);
   });
 });
 
