@@ -8,6 +8,7 @@ export * from './hostel-team';
 export * from './offers';
 export * from './ids';
 export * from './invite-links';
+export * from './legal';
 export * from './passwords';
 export * from './owner-admin';
 export * from './pricing';

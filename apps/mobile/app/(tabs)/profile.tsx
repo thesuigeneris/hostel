@@ -3,6 +3,7 @@ import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, Share, Text } from 'react-native';
 import { InviteCodeCard } from '@/components/InviteCodeCard';
+import { LegalLinks } from '@/components/LegalLinks';
 import { Badge, Button, Card, Empty, ErrorText, Field, H2, Loading, Notice, P, Row, Screen } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -160,6 +161,7 @@ export default function Profile() {
 
       <P muted>Signed in as {titleCase(user.role)}.</P>
       <Button title="Log out" variant="ghost" onPress={signOut} />
+      <LegalLinks />
     </Screen>
   );
 }

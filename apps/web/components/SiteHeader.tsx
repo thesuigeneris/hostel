@@ -1,4 +1,4 @@
-import type { MySignals, User } from '@hostels/shared';
+import { LEGAL_PAGES, type MySignals, type User } from '@hostels/shared';
 import Link from 'next/link';
 import { logoutAction } from '@/app/login/actions';
 import { type NavItem, NavLinks } from './NavLinks';
@@ -82,7 +82,7 @@ export function SiteHeader({ user, signals = null }: { user: User | null; signal
 export function SiteFooter() {
   return (
     <footer className="mt-20 border-t border-line bg-surface print:hidden">
-      <div className="mx-auto grid max-w-content gap-8 px-4 py-12 text-sm text-ink-soft sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mx-auto grid max-w-content gap-8 px-4 py-12 text-sm text-ink-soft sm:grid-cols-2 lg:grid-cols-5">
         <div>
           <Logo />
           <p className="mt-3 max-w-xs">Hostels and PGs in Hyderabad. Partner hostels: one monthly bill for bed and food, no advance.</p>
@@ -106,6 +106,14 @@ export function SiteFooter() {
           <Link href="/account" className="block no-underline hover:text-brand">My plan and bills</Link>
           <Link href="/stay" className="block no-underline hover:text-brand">My hostel community</Link>
           <Link href="/#faq" className="block no-underline hover:text-brand">Questions</Link>
+        </nav>
+        <nav aria-label="Legal" className="space-y-2">
+          <div className="font-medium text-ink">Legal</div>
+          {LEGAL_PAGES.map((p) => (
+            <Link key={p.path} href={p.path} className="block no-underline hover:text-brand">
+              {p.title}
+            </Link>
+          ))}
         </nav>
       </div>
     </footer>

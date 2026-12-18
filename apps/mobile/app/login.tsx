@@ -3,6 +3,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { LegalLinks } from '@/components/LegalLinks';
 import { Button, ErrorState, ErrorText, Field, H1, Loading, Notice, P, Screen } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -169,6 +170,7 @@ export default function Login() {
           {methods.mode === 'demo' && <ErrorText>{error}</ErrorText>}
         </View>
       )}
+      <LegalLinks />
     </Screen>
   );
 }
