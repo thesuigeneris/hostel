@@ -151,6 +151,17 @@ export const loginHandoffs = pgTable('login_handoffs', {
   usedAt: timestamp('used_at', { withTimezone: true }),
 });
 
+/** Request counts per hashed subject, shared by every API instance so limits hold across all of them. */
+export const rateLimitWindows = pgTable(
+  'rate_limit_windows',
+  {
+    key: text('key').primaryKey(),
+    count: integer('count').notNull(),
+    resetAt: timestamp('reset_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('rate_limit_windows_reset_idx').on(t.resetAt)],
+);
+
 export const hostels = pgTable(
   'hostels',
   {

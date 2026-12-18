@@ -1,7 +1,8 @@
 import type { Context, Hono } from 'hono';
 import { createMiddleware } from 'hono/factory';
 import { clientIp } from '../lib/client-ip';
-import { type RateLimitRule, rateLimited, take } from '../lib/rate-limit';
+import { type RateLimitRule, rateLimited } from '../lib/rate-limit';
+import { take } from '../services/request-limits';
 import { getSessionUser } from '../services/auth';
 import { type AppEnv, bearerToken } from './auth';
 
@@ -24,7 +25,7 @@ async function subject(c: Context<AppEnv>, by: By) {
 
 export const rateLimit = (rule: RateLimitRule, by: By) =>
   createMiddleware<AppEnv>(async (c, next) => {
-    const over = take(rule, await subject(c, by));
+    const over = await take(rule, await subject(c, by));
     if (over) throw rateLimited(c, rule, over.retryAfterSeconds);
     await next();
   });

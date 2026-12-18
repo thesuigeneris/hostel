@@ -1,6 +1,5 @@
-import { createHmac, randomBytes } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import type { Context } from 'hono';
-import { clock } from './clock';
 import { env } from './env';
 import { AppError } from './errors';
 
@@ -15,25 +14,27 @@ import { AppError } from './errors';
  */
 export const RATE_LIMIT_RULES = {
   /** Phone + password sign-up. */
-  signup: { limit: 10, windowSeconds: 3600, message: 'Too many sign-ups from this network' },
+  signup: { limit: 10, windowSeconds: 3600, store: 'shared', message: 'Too many sign-ups from this network' },
   /** Password login, OTP check, demo login, app hand-off. */
-  login: { limit: 20, windowSeconds: 600, message: 'Too many login attempts from this network' },
+  login: { limit: 20, windowSeconds: 600, store: 'shared', message: 'Too many login attempts from this network' },
   /** Sending an OTP text (each one costs money). */
-  otp: { limit: 10, windowSeconds: 3600, message: 'Too many code requests from this network' },
+  otp: { limit: 10, windowSeconds: 3600, store: 'shared', message: 'Too many code requests from this network' },
   /** Issues, issue updates, posts, comments, reviews, flags, reports, visit requests. */
-  write: { limit: 60, windowSeconds: 600, message: 'You are sending a lot in a short time' },
+  write: { limit: 60, windowSeconds: 600, store: 'shared', message: 'You are sending a lot in a short time' },
   /** Photo uploads. */
-  upload: { limit: 30, windowSeconds: 600, message: 'Too many photos in a short time' },
+  upload: { limit: 30, windowSeconds: 600, store: 'shared', message: 'Too many photos in a short time' },
   /** Search results. */
-  search: { limit: 120, windowSeconds: 60, message: 'Too many searches in a short time' },
+  search: { limit: 120, windowSeconds: 60, store: 'instance', message: 'Too many searches in a short time' },
   /** Suggestions while typing. */
-  suggest: { limit: 180, windowSeconds: 60, message: 'Too many searches in a short time' },
+  suggest: { limit: 180, windowSeconds: 60, store: 'instance', message: 'Too many searches in a short time' },
   /** Hostel page views (counted once per visitor per 30 minutes anyway). */
-  view: { limit: 120, windowSeconds: 60, message: 'Too many page views in a short time' },
+  view: { limit: 120, windowSeconds: 60, store: 'instance', message: 'Too many page views in a short time' },
   /** Reading photos. Per address and generous: browsers keep each one for a year, but a hostel often shares one network. */
-  photo: { limit: 600, windowSeconds: 60, message: 'Too many photos requested in a short time' },
-} as const satisfies Record<string, { limit: number; windowSeconds: number; message: string }>;
+  photo: { limit: 600, windowSeconds: 60, store: 'instance', message: 'Too many photos requested in a short time' },
+} as const satisfies Record<string, { limit: number; windowSeconds: number; store: RateLimitStore; message: string }>;
 export type RateLimitRule = keyof typeof RATE_LIMIT_RULES;
+/** Shared rules count in the database across every API instance; instance rules count in each process's memory. */
+export type RateLimitStore = 'shared' | 'instance';
 
 /** The rules in force: defaults, then `RATE_LIMITS` overrides, times `RATE_LIMIT_FACTOR`. */
 export function effectiveRule(rule: RateLimitRule): { limit: number; windowSeconds: number } {
@@ -73,35 +74,20 @@ export function rateLimitConfigProblems(e: Record<string, string | undefined>): 
 
 // --- the store -------------------------------------------------------------------
 
-/**
- * Fixed windows in this process's memory. One API instance runs (docs/DEPLOY.md), so this is the whole picture; a
- * restart forgets the counts, which only ever lets someone through sooner. Keys are HMACs under a key made at start-up
- * and never written anywhere, so no address is kept as such, not even in memory.
- */
-const KEY = randomBytes(32);
 const windows = new Map<string, { count: number; resetAt: number }>();
 const MAX_KEYS = 100_000;
+let derived: { pepper: string; key: Buffer } | null = null;
 
-function hashed(rule: string, subject: string) {
-  return createHmac('sha256', KEY).update(`${rule}|${subject}`).digest('base64url').slice(0, 27);
+/** HMAC key derived from the server pepper, identical on every instance and never stored. */
+function hmacKey(): Buffer {
+  const pepper = env.otpPepper;
+  if (derived?.pepper !== pepper) derived = { pepper, key: createHmac('sha256', pepper).update('rate-limit-key').digest() };
+  return derived.key;
 }
 
-/**
- * Remembers `subject` for `seconds` under a hashed key and says whether it was already remembered. For "count once
- * per visitor per half hour": the visitor's address never sits in memory as such.
- */
-const seen = new Map<string, number>();
-export function seenWithin(scope: string, subject: string, seconds: number): boolean {
-  const now = clock.now().getTime();
-  if (seen.size > MAX_KEYS) {
-    for (const [k, until] of seen) if (until <= now) seen.delete(k);
-    if (seen.size > MAX_KEYS) seen.clear();
-  }
-  const key = hashed(scope, subject);
-  const until = seen.get(key);
-  if (until !== undefined && until > now) return true;
-  seen.set(key, now + seconds * 1000);
-  return false;
+/** Hashed key for one rule and subject, identical on every instance. */
+export function limitKey(rule: string, subject: string) {
+  return createHmac('sha256', hmacKey()).update(`${rule}|${subject}`).digest('base64url').slice(0, 27);
 }
 
 function sweep(now: number) {
@@ -116,12 +102,9 @@ function sweep(now: number) {
   }
 }
 
-/** Counts one request; returns how long to wait when over the limit, else null. */
-export function take(rule: RateLimitRule, subject: string): { retryAfterSeconds: number } | null {
-  const { limit, windowSeconds } = effectiveRule(rule);
-  const now = clock.now().getTime();
+/** Counts one request in this process's memory; returns how long to wait when over the limit, else null. */
+export function takeInMemory(key: string, limit: number, windowSeconds: number, now: number): { retryAfterSeconds: number } | null {
   if (windows.size > MAX_KEYS) sweep(now);
-  const key = hashed(rule, subject);
   const w = windows.get(key);
   if (!w || w.resetAt <= now) {
     windows.set(key, { count: 1, resetAt: now + windowSeconds * 1000 });
@@ -131,10 +114,9 @@ export function take(rule: RateLimitRule, subject: string): { retryAfterSeconds:
   return w.count > limit ? { retryAfterSeconds: Math.max(1, Math.ceil((w.resetAt - now) / 1000)) } : null;
 }
 
-/** Tests start from empty windows. */
-export function resetRateLimits() {
+/** Empties this process's in-memory windows. */
+export function clearInMemoryWindows() {
   windows.clear();
-  seen.clear();
 }
 
 export function waitWords(seconds: number) {

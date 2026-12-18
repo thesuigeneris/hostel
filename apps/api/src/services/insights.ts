@@ -3,7 +3,7 @@ import { addDays, computePayout, isOverdue, istInstant, pausesOn, TRANSPARENCY_W
 import { and, asc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
-import { seenWithin } from '../lib/rate-limit';
+import { seenWithin } from './request-limits';
 import { ownedHostel, planFor } from './access';
 import { responseStates } from './issue-response';
 import { ratingsFor } from './listings';
@@ -28,7 +28,7 @@ export async function recordView(slug: string, visitor: { userId: string | null;
     .from(schema.hostels)
     .where(and(eq(schema.hostels.slug, slug), eq(schema.hostels.status, 'live')));
   if (!h || h.ownerId === visitor.userId) return false;
-  if (seenWithin(`view:${h.id}`, visitor.userId ? `user:${visitor.userId}` : `ip:${visitor.ip}`, VIEW_DEDUPE_SECONDS)) return false;
+  if (await seenWithin(`view:${h.id}`, visitor.userId ? `user:${visitor.userId}` : `ip:${visitor.ip}`, VIEW_DEDUPE_SECONDS)) return false;
   const v = schema.hostelViews;
   await db
     .insert(v)

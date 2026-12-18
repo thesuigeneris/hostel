@@ -4,7 +4,7 @@ import { getDb, schema } from '../src/db';
 import { normalizeIp } from '../src/lib/client-ip';
 import { setClock } from '../src/lib/clock';
 import { productionConfigProblems } from '../src/lib/config-check';
-import { resetRateLimits } from '../src/lib/rate-limit';
+import { resetRateLimits } from '../src/services/request-limits';
 import { addListingPhoto, admin, liveHostel, newOwner, newTenant, nextPhone } from './fixtures';
 import { call, resetDb } from './helpers';
 
@@ -19,16 +19,16 @@ async function storedViews(hostelId: string): Promise<number> {
 beforeEach(async () => {
   await resetDb();
   setClock('2026-11-09T06:00:00Z');
-  resetRateLimits();
+  await resetRateLimits();
   process.env.RATE_LIMIT_FACTOR = '1';
 });
 
-afterEach(() => {
+afterEach(async () => {
   setClock(null);
   process.env.RATE_LIMIT_FACTOR = saved.factor;
   Reflect.deleteProperty(process.env, 'TRUST_PROXY');
   Reflect.deleteProperty(process.env, 'RATE_LIMITS');
-  resetRateLimits();
+  await resetRateLimits();
 });
 
 /** A sign-up attempt; the body is incomplete on purpose (it is refused after it is counted). */
@@ -59,7 +59,7 @@ describe('limits per network address', () => {
 
     // Behind Caddy (TRUST_PROXY=1): the proxy's own entry, the last one, counts; what the client wrote before it doesn't.
     process.env.TRUST_PROXY = '1';
-    resetRateLimits();
+    await resetRateLimits();
     const viaProxy = (client: string, spoof: string) => signup({ ip: '172.18.0.5', headers: { 'X-Forwarded-For': `${spoof}, ${client}` } });
     await exhaust(10, () => viaProxy('203.0.113.50', `10.0.0.${Math.floor(Math.random() * 250)}`));
     expect((await viaProxy('203.0.113.50', '10.1.2.3')).status).toBe(429);
@@ -130,7 +130,7 @@ describe('page views (owner insights)', () => {
 
     // Beyond counting once, a script hammering the endpoint is refused.
     process.env.RATE_LIMITS = 'view=5/60';
-    resetRateLimits();
+    await resetRateLimits();
     await exhaust(5, () => view({ ip: '198.51.100.50' }));
     expect((await view({ ip: '198.51.100.50' })).status).toBe(429);
   });

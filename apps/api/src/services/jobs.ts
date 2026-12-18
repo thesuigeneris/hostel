@@ -1,6 +1,7 @@
 import { isNotNull, lt, or } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
+import { pruneRateLimits } from './request-limits';
 import { endCancelledSubscriptions, expirePendingSubscriptions, generateUpcomingInvoices } from './billing';
 import { autoCloseResolvedIssues } from './community';
 import { applyDueFoodChanges } from './food-plan';
@@ -41,7 +42,27 @@ export async function runJobs() {
     endedStays: await endDueResidencies(today),
     // Wall-clock time, the same clock sign-in judges these by, so a pinned app clock never prunes a live session.
     prunedCredentials: await pruneCredentials(new Date()),
+    prunedRateLimits: await pruneRateLimits(now),
   };
+}
+
+/** Advisory lock key that lets one API instance at a time run the scheduled jobs. */
+export const JOBS_LOCK_KEY = 7_341_002;
+
+/** Runs the jobs while holding the cluster-wide jobs lock, or returns null when another instance holds it. */
+export async function runScheduledJobs(): Promise<Awaited<ReturnType<typeof runJobs>> | null> {
+  const conn = await getDb().$client.reserve();
+  try {
+    const [row] = await conn<{ locked: boolean }[]>`select pg_try_advisory_lock(${JOBS_LOCK_KEY}) as locked`;
+    if (!row?.locked) return null;
+    try {
+      return await runJobs();
+    } finally {
+      await conn`select pg_advisory_unlock(${JOBS_LOCK_KEY})`;
+    }
+  } finally {
+    conn.release();
+  }
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;
@@ -51,7 +72,8 @@ async function tick() {
   if (running) return;
   running = true;
   try {
-    const result = await runJobs();
+    const result = await runScheduledJobs();
+    if (!result) return;
     const changed = Object.entries(result).filter(([, n]) => n > 0);
     if (changed.length) console.log(`[jobs] ${changed.map(([k, n]) => `${k}=${n}`).join(' ')}`);
   } catch (e) {
