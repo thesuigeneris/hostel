@@ -34,3 +34,27 @@ test('no offers until an admin adds a brand and an offer; a resident then gets t
   await expect(tenant.getByText('HOSTELS50')).toBeVisible();
   await noSeriousAxe(tenant);
 });
+
+test('an offer with only a link reads as claimed once taken', async ({ browser }) => {
+  const admin = await signIn(browser, ADMIN, { next: '/admin/offers' });
+  await admin.goto('/admin/offers');
+  await admin.getByLabel('Brand name').fill('Link Only Kitchen');
+  await admin.getByLabel('Website or app link').fill('https://example.com');
+  await admin.getByRole('button', { name: 'Add brand' }).click();
+  await expect(admin.getByText('Brand added')).toBeVisible();
+  const offerForm = admin.locator('form').filter({ has: admin.getByRole('button', { name: 'Add offer' }) });
+  await offerForm.getByLabel('Brand').selectOption({ label: 'Link Only Kitchen' });
+  await admin.getByLabel('Title').fill('Student pricing');
+  await admin.getByLabel('Offer link').fill('https://example.com/students');
+  await admin.getByLabel('Ends', { exact: true }).fill('2099-12-31');
+  await admin.getByRole('button', { name: 'Add offer' }).click();
+  await expect(admin.getByText('Offer added')).toBeVisible();
+
+  const tenant = await signIn(browser, DEMO_TENANT, { next: '/offers' });
+  await tenant.goto('/offers');
+  await tenant.getByRole('button', { name: 'Get the code for Link Only Kitchen: Student pricing' }).click();
+  await expect(tenant.getByText('Claimed. Open the brand to use it.')).toBeVisible();
+  await expect(tenant.getByText('Claimed. Open Link Only Kitchen to use it.')).toBeVisible();
+  await expect(tenant.getByRole('button', { name: 'Get the code for Link Only Kitchen: Student pricing' })).toHaveCount(0);
+  await noSeriousAxe(tenant);
+});

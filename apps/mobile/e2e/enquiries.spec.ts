@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { logIn, OTP, PHONE, pageErrors } from './helpers';
+import { answerConfirm, logIn, OTP, PHONE, pageErrors, requestsTo } from './helpers';
 
 // PRP-19 in the app: the owner keeps a note, plans a call-back for today, finds it under the due filter, closes it as joined.
 
@@ -39,10 +39,19 @@ test('an owner notes an enquiry, plans a call-back, and closes it as joined', as
   await page.getByRole('button', { name: /Call back today \(1\)/ }).click();
   await expect(page.getByLabel('Note about Kiran Shah', { exact: true })).toHaveValue('Wants a lower bunk');
   await page.getByRole('button', { name: 'Joined', exact: true }).click();
-  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  // A note typed and not saved is kept when the request closes; closing asks first and Cancel sends nothing.
+  await page.getByLabel('Note about Kiran Shah', { exact: true }).fill('Wants a lower bunk, ground floor');
+  const closes = requestsTo(page, 'PATCH', /^\/owner\/visits\/[^/]+$/);
+  const close = page.getByRole('button', { name: 'Close', exact: true });
+  const question = "Close Kiran Shah's request? A closed request stays closed; they can send a new one.";
+  await answerConfirm(page, close, question, false);
+  await expect(close).toBeVisible();
+  expect(closes).toHaveLength(0);
+  await answerConfirm(page, close, question, true);
   await expect(page.getByText('Request closed')).toBeVisible();
+  expect(closes).toHaveLength(1);
 
   const [closed] = await call('/owner/visits?status=closed', { token: owner });
-  expect(closed).toMatchObject({ outcome: 'joined', followUpOn: null, note: 'Wants a lower bunk' });
+  expect(closed).toMatchObject({ outcome: 'joined', followUpOn: null, note: 'Wants a lower bunk, ground floor' });
   expect(errors).toEqual([]);
 });

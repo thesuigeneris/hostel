@@ -4,7 +4,7 @@ import { router } from '@/lib/router';
 import { useState } from 'react';
 import { RoleGate } from '@/components/owner/Gate';
 import { HostelHeader, Muted, Stat, StatGrid, Stepper, Upsell, whileLoading } from '@/components/owner/parts';
-import { Button, Card, ErrorText, H2, P, Screen } from '@/components/ui';
+import { Button, Card, ErrorText, H2, Loading, P, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 import { shiftMonth } from '@/lib/owner';
 import { useLoad } from '@/lib/useLoad';
@@ -27,10 +27,12 @@ function Dashboard() {
   const [month, setMonth] = useState(thisMonth);
   const s = useLoad(async () => {
     const [h, d] = await Promise.all([api.owner.hostel(id), api.owner.insights(id, month)]);
-    return { h, d };
+    return { h, d, month };
   }, [id, month]);
   const gate = whileLoading(s);
   if (gate) return gate;
+  // Occupancy and money figures are shown only under the month they belong to.
+  if (s.data!.month !== month) return <Loading />;
   const { h, d } = s.data!;
   const bill = d.planBill;
   const leftOut = d.revenue ? notCountedLabel(d.revenue.notCounted) : null;

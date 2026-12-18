@@ -1,8 +1,10 @@
 import { accessAllows, HOSTEL_TEAM_ROLE_LABEL, HOSTEL_TEAM_ROLE_SUMMARY, type MyTeamHostel } from '@hostels/shared';
 import Link from 'next/link';
+import { leaveTeamAction } from '@/app/owner/actions';
+import { SubmitButton } from './SubmitButton';
 import { Badge, Card, LinkButton } from './ui';
 
-/** Hostels the person helps run on an owner's team (PRP-23), each opening at its residents. */
+/** Hostels the person helps run on an owner's team (PRP-23), each opening at its residents; a member can leave. */
 export function TeamHostels({ team }: { team: MyTeamHostel[] }) {
   const enquiries = team.some((t) => accessAllows(t.role, 'enquiries'));
   return (
@@ -18,6 +20,13 @@ export function TeamHostels({ team }: { team: MyTeamHostel[] }) {
             </div>
             <p className="text-sm text-ink-soft">{t.area}</p>
             <p className="text-sm">{HOSTEL_TEAM_ROLE_SUMMARY[t.role]}</p>
+            <form action={leaveTeamAction} className="mt-auto border-t border-line pt-2">
+              <input type="hidden" name="memberId" value={t.memberId} />
+              <input type="hidden" name="hostelName" value={t.hostelName} />
+              <SubmitButton size="sm" variant="ghost" aria-label={`Leave this team at ${t.hostelName}`} confirm={`Leave the team at ${t.hostelName}? You lose access to this hostel at once, and only its owner can add you back.`}>
+                Leave this team
+              </SubmitButton>
+            </form>
           </Card>
         ))}
       </div>

@@ -1,4 +1,4 @@
-import type { Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /** Seeded demo people (apps/api/src/db/seed-data.ts); outside production every phone's code is 123456. */
 export const PHONE = { admin: '9000000001', owner: '9000000002', tenant: '9000000003', staff: '9000000006' } as const;
@@ -9,6 +9,26 @@ export function pageErrors(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(`${page.url()}: ${e.message}`));
   return errors;
+}
+
+/** Records each request the page sends with this method to a path matching the pattern. */
+export function requestsTo(page: Page, method: string, path: RegExp) {
+  const sent: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === method && path.test(new URL(r.url()).pathname)) sent.push(r.url());
+  });
+  return sent;
+}
+
+/** Taps a control that asks first, checks the question, and answers it. */
+export async function answerConfirm(page: Page, control: Locator, question: string, accept: boolean) {
+  let asked: string | null = null;
+  page.once('dialog', async (dialog) => {
+    asked = dialog.message();
+    await (accept ? dialog.accept() : dialog.dismiss());
+  });
+  await control.click();
+  await expect.poll(() => asked).toBe(question);
 }
 
 /** Signs in through the real phone-and-code screens, as a person does. */

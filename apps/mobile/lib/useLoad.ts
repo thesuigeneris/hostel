@@ -1,6 +1,19 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 import { errorMessage } from './api';
+
+/** Runs `reload` each time the app comes back to the foreground, as it does after a payment in the browser. */
+export function useReloadOnReturn(reload: () => unknown) {
+  const latest = useRef(reload);
+  latest.current = reload;
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') latest.current();
+    });
+    return () => sub.remove();
+  }, []);
+}
 
 /** Loads data when the screen gains focus, and again on pull-to-refresh or `reload()`. */
 export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
@@ -10,17 +23,24 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [refreshing, setRefreshing] = useState(false);
   const fnRef = useRef(fn);
   fnRef.current = fn;
+  const latest = useRef(0);
 
   const run = useCallback(async (pull = false) => {
+    const call = ++latest.current;
     if (pull) setRefreshing(true);
     try {
-      setData(await fnRef.current());
+      const value = await fnRef.current();
+      // A response that arrives after a newer load started is discarded, so the screen never shows older data.
+      if (call !== latest.current) return;
+      setData(value);
       setError(null);
     } catch (e) {
-      setError(errorMessage(e));
+      if (call === latest.current) setError(errorMessage(e));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (call === latest.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, deps);
 

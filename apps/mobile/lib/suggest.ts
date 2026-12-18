@@ -4,6 +4,9 @@ import type { Filters } from './search';
 /** How long typing must pause before suggestions are fetched. */
 export const SUGGEST_DEBOUNCE_MS = 250;
 
+/** How long the suggestion list stays after focus leaves the search box, so a press on a suggestion can land. */
+export const SUGGEST_HIDE_MS = 250;
+
 /** The text to look up, or null while it is too short to suggest anything useful. */
 export function suggestQuery(text: string): string | null {
   const q = text.trim().replace(/\s+/g, ' ').slice(0, SEARCH_TEXT_MAX);

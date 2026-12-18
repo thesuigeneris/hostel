@@ -2,13 +2,14 @@ import { FOOD_LABEL, monthLabel, OCCUPATION_LABEL, type RoommateCard, type Roomm
 import { Stack } from 'expo-router';
 import { router } from '@/lib/router';
 import { useState } from 'react';
-import { Linking } from 'react-native';
 import { whileLoading } from '@/components/owner/parts';
 import { RoommateProfileForm } from '@/components/RoommateProfileForm';
 import { Badge, Button, Card, Empty, ErrorText, Field, H2, Loading, Notice, P, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { useAction } from '@/lib/ownerAction';
+import { openLink } from '@/lib/links';
+import { phoneLink, whatsappLink } from '@/lib/owner';
+import { confirm, useAction } from '@/lib/ownerAction';
 import { useLoad } from '@/lib/useLoad';
 
 /** Finding a roommate (PRP-16): opt-in profiles; numbers show only after both people say yes. */
@@ -62,6 +63,7 @@ function Roommates() {
           <H2>{me ? 'Edit your profile' : 'Make your roommate profile'}</H2>
           <P muted>Only people with a profile see others. You show as your first name and initial.</P>
           <RoommateProfileForm
+            key={me ? 'edit' : 'new'}
             profile={me}
             busy={a.busy === 'save'}
             onSave={(input) => act('save', async () => { await api.roommates.save(input); setEditing(false); }, 'Profile saved')}
@@ -87,7 +89,7 @@ function Roommates() {
             <Row>
               {!editing && <Button small variant="secondary" title="Edit profile" onPress={() => setEditing(true)} />}
               <Button small variant="ghost" title={me.paused ? 'Show my profile again' : 'Pause my profile'} busy={a.busy === 'pause'} onPress={() => act('pause', () => api.roommates.pause(!me.paused), me.paused ? 'Profile shown again' : 'Profile paused')} />
-              <Button small variant="danger" title="Delete my roommate profile" busy={a.busy === 'remove'} onPress={() => act('remove', () => api.roommates.remove(), 'Profile deleted')} />
+              <Button small variant="danger" title="Delete my roommate profile" busy={a.busy === 'remove'} onPress={async () => { if (await confirm('Delete your roommate profile? Your requests and matches are removed with it.', 'Delete')) await act('remove', async () => { await api.roommates.remove(); setEditing(false); }, 'Profile deleted'); }} />
             </Row>
           </Card>
         </>
@@ -96,7 +98,7 @@ function Roommates() {
   );
 }
 
-type Act = (key: string, fn: () => Promise<unknown>, done: string) => void;
+type Act = (key: string, fn: () => Promise<unknown>, done: string) => Promise<unknown>;
 
 function Request({ r, a, act }: { r: RoommateRequestView; a: Run; act: Act }) {
   const name = r.person.name;
@@ -107,10 +109,19 @@ function Request({ r, a, act }: { r: RoommateRequestView; a: Run; act: Act }) {
         <P>You and {name} are connected</P>
         <P>+91 {phone}</P>
         <Row>
-          <Button small title="Call" label={`Call ${name}`} onPress={() => Linking.openURL(`tel:+91${phone}`)} />
-          <Button small variant="secondary" title="WhatsApp" label={`WhatsApp ${name}`} onPress={() => Linking.openURL(`https://wa.me/91${phone}?text=${encodeURIComponent('Hi, we connected on Hostels about sharing a place.')}`)} />
+          <Button small title="Call" label={`Call ${name}`} onPress={() => openLink(phoneLink(phone), a.setError, 'the phone app')} />
+          <Button small variant="secondary" title="WhatsApp" label={`WhatsApp ${name}`} onPress={() => openLink(whatsappLink(phone, 'Hi, we connected on Hostels about sharing a place.'), a.setError, 'WhatsApp')} />
           <Button small variant="ghost" title="Start a shared home" onPress={() => router.push('/households')} />
         </Row>
+      </Card>
+    );
+  }
+  // The other person deleted their account after connecting, so their number is gone.
+  if (r.status === 'accepted') {
+    return (
+      <Card>
+        <P>You and {name} were connected</P>
+        <P muted>Their number is no longer available.</P>
       </Card>
     );
   }
@@ -157,8 +168,28 @@ function Match({ c, a, act }: { c: RoommateCard; a: Run; act: Act }) {
       )}
       <Field label={`Why you’re reporting ${c.name}`} hint="Only if something feels wrong. Our team reads every report." maxLength={500} value={reason} onChangeText={setReason} />
       <Row>
-        <Button small variant="ghost" title="Report" label={`Report ${c.name}`} disabled={reason.trim().length < 3} busy={a.busy === `report-${c.id}`} onPress={() => act(`report-${c.id}`, () => api.roommates.report(c.id, reason), 'Reported. Our team will look at it.')} />
-        <Button small variant="ghost" title="Block" label={`Block ${c.name}`} busy={a.busy === `block-${c.id}`} onPress={() => act(`block-${c.id}`, () => api.roommates.block(c.id), 'Blocked. You won’t see each other again.')} />
+        <Button
+          small
+          variant="ghost"
+          title="Report"
+          label={`Report ${c.name}`}
+          disabled={reason.trim().length < 3}
+          busy={a.busy === `report-${c.id}`}
+          onPress={async () => {
+            const sent = await a.run(`report-${c.id}`, async () => { await api.roommates.report(c.id, reason); return true; }, 'Reported. Our team will look at it.');
+            if (sent) setReason('');
+          }}
+        />
+        <Button
+          small
+          variant="ghost"
+          title="Block"
+          label={`Block ${c.name}`}
+          busy={a.busy === `block-${c.id}`}
+          onPress={async () => {
+            if (await confirm(`Block ${c.name}? You won’t see each other again.`, 'Block')) await act(`block-${c.id}`, () => api.roommates.block(c.id), 'Blocked. You won’t see each other again.');
+          }}
+        />
       </Row>
     </Card>
   );

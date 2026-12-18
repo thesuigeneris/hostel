@@ -15,11 +15,12 @@ import {
 } from '@hostels/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Linking, Text } from 'react-native';
+import { Text } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
 import { Choice, HostelHeader, Stat, StatGrid, Stepper, Upsell, whileLoading } from '@/components/owner/parts';
-import { Button, Card, Empty, ErrorText, Field, H2, Notice, P, Row, Screen, StatusBadge } from '@/components/ui';
+import { Button, Card, Empty, ErrorText, Field, H2, Loading, Notice, P, Row, Screen, StatusBadge } from '@/components/ui';
 import { api } from '@/lib/api';
+import { openLink } from '@/lib/links';
 import { rentDraft, rentInput, shiftMonth, whatsappLink } from '@/lib/owner';
 import { useAction } from '@/lib/ownerAction';
 import { theme } from '@/lib/theme';
@@ -44,11 +45,13 @@ function Rent() {
       api.owner.hostel(id),
       api.owner.rent(id, month).catch((e) => (e instanceof ApiError && e.code === 'plan_required' ? null : Promise.reject(e))),
     ]);
-    return { h, sheet };
+    return { h, sheet, month };
   }, [id, month]);
   const a = useAction();
   const gate = whileLoading(s);
   if (gate) return gate;
+  // Payments and reminders are recorded only against the month whose sheet is on screen.
+  if (s.data!.month !== month) return <Loading />;
   const { h, sheet } = s.data!;
   const dueNow = month <= today.slice(0, 7);
   const unpaid = sheet ? sheet.rows.filter((r) => r.status !== 'paid').length : 0;
@@ -137,7 +140,7 @@ function RentRow({ row, month, today, hostel, a, onSaved }: RowProps) {
           <Button small title="Remind in app" variant="ghost" label={`Remind ${who} in the app`} busy={a.busy === `remind-${row.residencyId}`} disabled={!!a.busy} onPress={remind} />
         )}
         {row.status !== 'paid' && month <= today.slice(0, 7) && (
-          <Button small title="WhatsApp" variant="ghost" label={`Remind ${who} on WhatsApp`} onPress={() => Linking.openURL(whatsappLink(row.phone, whatsappText))} />
+          <Button small title="WhatsApp" variant="ghost" label={`Remind ${who} on WhatsApp`} onPress={() => openLink(whatsappLink(row.phone, whatsappText), a.setError, 'WhatsApp')} />
         )}
       </Row>
       <ErrorText>{invalid ?? (mine ? a.error : null)}</ErrorText>

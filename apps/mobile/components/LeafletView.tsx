@@ -53,7 +53,7 @@ export function LeafletView({
         onShouldStartLoadWithRequest={(req: WebViewNavigation) => {
           // The map page itself loads under the website's address; anything else (the map credits) opens in the browser.
           if (req.url === 'about:blank' || req.url.startsWith(WEB_URL)) return true;
-          Linking.openURL(req.url);
+          Linking.openURL(req.url).catch(() => undefined);
           return false;
         }}
         setSupportMultipleWindows={false}

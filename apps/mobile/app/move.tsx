@@ -1,15 +1,24 @@
 import { addDays, istDate, type PublicHostelDetail, rupees, SHARING_LABEL } from '@hostels/shared';
 import { router } from '@/lib/router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text } from 'react-native';
 import { DateChips } from '@/components/DateChips';
+import { SignInGate } from '@/components/SignInGate';
 import { Button, Card, Chip, Empty, ErrorState, ErrorText, H2, Loading, P, Row, Screen } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { dateProblem } from '@/lib/dates';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
 
-export default function Move() {
+export default function MoveScreen() {
+  return (
+    <SignInGate next="/move">
+      <Move />
+    </SignInGate>
+  );
+}
+
+function Move() {
   const { data, error, loading, reload } = useLoad(async () => {
     const [mine, verified] = await Promise.all([api.me.subscription(), api.hostels.search({ verified: 'true', limit: 50 })]);
     return { mine, verified: verified.items };
@@ -17,6 +26,7 @@ export default function Move() {
   const [slug, setSlug] = useState<string | null>(null);
   const [dest, setDest] = useState<PublicHostelDetail | null>(null);
   const [roomId, setRoomId] = useState<string | null>(null);
+  const picked = useRef(0);
   const today = istDate();
   const earliest = addDays(today, 1);
   const [date, setDate] = useState(earliest);
@@ -24,15 +34,19 @@ export default function Move() {
   const [err, setErr] = useState<string | null>(null);
 
   async function pick(s: string) {
+    const call = ++picked.current;
     setSlug(s);
+    setDest(null);
     setRoomId(null);
     setErr(null);
     try {
       const h = await api.hostels.get(s);
+      // Only the latest choice fills the room list, so the room sent always belongs to the hostel shown.
+      if (call !== picked.current) return;
       setDest(h);
-      setRoomId((cur) => cur ?? h.roomTypes.find((r) => r.id !== data?.mine?.roomType.id && r.bedsAvailable > 0)?.id ?? null);
+      setRoomId(h.roomTypes.find((r) => r.id !== data?.mine?.roomType.id && r.bedsAvailable > 0)?.id ?? null);
     } catch (e) {
-      setErr(errorMessage(e));
+      if (call === picked.current) setErr(errorMessage(e));
     }
   }
 

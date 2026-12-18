@@ -105,7 +105,7 @@ function Enquiry({ v, back, today }: { v: OwnerVisit; back: string; today: strin
             <input type="hidden" name="visitId" value={v.id} />
             <input type="hidden" name="status" value="closed" />
             {v.followUps && <OutcomeSelect who={who} />}
-            <SubmitButton size="sm" variant="secondary">Close</SubmitButton>
+            <SubmitButton size="sm" variant="secondary" confirm={`Close ${who}'s request? A closed request stays closed; they can send a new one.`}>Close</SubmitButton>
           </form>
         </div>
       )}

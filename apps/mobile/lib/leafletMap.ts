@@ -18,7 +18,35 @@ export type LeafletPage = {
   picker?: boolean;
   /** Fit all pins in view (several hostels). */
   fit?: boolean;
+  /** Points kept in view beside the pins when fitting, such as the person's own location. */
+  keep?: { lat: number; lng: number }[];
 };
+
+export type MapHostel = { id: string; slug: string; name: string; lat: number; lng: number; isVerified: boolean; minRent: number | null };
+
+const HYDERABAD = { lat: 17.4435, lng: 78.3772 };
+
+/** A map of hostels: several fit in view, a person's location stays in view beside them, and linked pins open their hostel. */
+export function hostelMapPage(hostels: MapHostel[], options: { center?: { lat: number; lng: number }; links?: boolean } = {}): Omit<LeafletPage, 'tiles' | 'colors'> {
+  const many = hostels.length > 1;
+  const links = options.links ?? many;
+  const first = options.center ?? (hostels[0] ? { lat: hostels[0].lat, lng: hostels[0].lng } : HYDERABAD);
+  return {
+    center: first,
+    zoom: many ? 13 : 16,
+    fit: many || (!!options.center && hostels.length > 0),
+    keep: options.center ? [options.center] : undefined,
+    pins: hostels.map((h) => ({
+      id: h.id,
+      lat: h.lat,
+      lng: h.lng,
+      label: h.name,
+      sub: h.minRent ? `From ₹${h.minRent.toLocaleString('en-IN')}/month` : undefined,
+      verified: h.isVerified,
+      slug: links ? h.slug : undefined,
+    })),
+  };
+}
 
 /** JSON safe inside a <script> element: no "</script>" or HTML comment can end it early. */
 export function scriptJson(value: unknown): string {
@@ -60,7 +88,8 @@ export function leafletHtml(page: LeafletPage): string {
       if (h.sub) { var sub = document.createElement('div'); sub.textContent = h.sub; box.appendChild(sub); }
       L.marker([h.lat, h.lng], { icon: icon(!!h.verified), title: h.label, alt: h.label }).addTo(map).bindPopup(box);
     });
-    if (P.fit && P.pins.length > 1) map.fitBounds(L.latLngBounds(P.pins.map(function (h) { return [h.lat, h.lng]; })), { padding: [32, 32] });
+    var shown = P.pins.concat(P.keep || []).map(function (h) { return [h.lat, h.lng]; });
+    if (P.fit && shown.length > 1) map.fitBounds(L.latLngBounds(shown), { padding: [32, 32], maxZoom: 16 });
   }
 })();
 </script></body></html>`;

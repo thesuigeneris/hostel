@@ -126,11 +126,11 @@ export function Stepper({ label, onPrev, onNext }: { label: string; onPrev: () =
 }
 
 /** One-of-many choice as chips, used in place of a select. */
-export function Choice<T extends string>({ label, value, options, onChange }: { label?: string; value: T | null; options: { value: T; label: string }[]; onChange: (v: T) => void }) {
+export function Choice<T extends string>({ label, value, options, onChange, disabled }: { label?: string; value: T | null; options: { value: T; label: string }[]; onChange: (v: T) => void; disabled?: boolean }) {
   return (
     <View style={{ gap: theme.spacing.xs }}>
       {label ? <Text style={{ fontSize: 14, fontWeight: '600', color: c.text }}>{label}</Text> : null}
-      <Row>{options.map((o) => <Chip key={o.value} label={o.label} active={o.value === value} onPress={() => onChange(o.value)} />)}</Row>
+      <Row>{options.map((o) => <Chip key={o.value} label={o.label} active={o.value === value} disabled={disabled} onPress={() => onChange(o.value)} />)}</Row>
     </View>
   );
 }

@@ -1,7 +1,9 @@
-import { type ComponentRef, createContext, type ReactNode, useCallback, useContext, useEffect, useRef } from 'react';
+import { type ComponentRef, createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Dimensions,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -54,7 +56,10 @@ function useRevealed(message: ReactNode) {
   const reveal = useContext(RevealContext);
   const ref = useRef<ComponentRef<typeof Text>>(null);
   useEffect(() => {
-    if (!message || !reveal) return;
+    if (!message) return;
+    // VoiceOver ignores live regions, so iOS reads a new message aloud itself.
+    if (Platform.OS === 'ios' && typeof message === 'string') AccessibilityInfo.announceForAccessibility(message);
+    if (!reveal) return;
     const t = setTimeout(() => ref.current?.measureInWindow((_x: number, y: number) => reveal(y)), 60);
     return () => clearTimeout(t);
   }, [message, reveal]);
@@ -71,7 +76,22 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'food' | 'danger';
  * `label` is the screen-reader name when the visible title needs context ("Skip (save ₹80): lunch on Tue 10 Nov").
  * Small buttons are 34 pt tall and reach out 5 pt each way, so the touch target is 44 pt.
  */
-export function Button({ title, onPress, variant = 'primary', disabled, busy, small, style, label }: { title: string; onPress: () => void; variant?: Variant; disabled?: boolean; busy?: boolean; small?: boolean; style?: ViewStyle; label?: string }) {
+export function Button({ title, onPress, variant = 'primary', disabled, busy: busyProp, small, style, label }: { title: string; onPress: () => unknown; variant?: Variant; disabled?: boolean; busy?: boolean; small?: boolean; style?: ViewStyle; label?: string }) {
+  const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const busy = !!busyProp || pending;
+  // A press whose work has not finished is ignored, so one button never sends the same request twice.
+  const press = () => {
+    if (inFlight.current) return;
+    const out = onPress();
+    if (!out || typeof (out as PromiseLike<unknown>).then !== 'function') return;
+    inFlight.current = true;
+    setPending(true);
+    Promise.resolve(out).finally(() => {
+      inFlight.current = false;
+      setPending(false);
+    });
+  };
   const v = {
     primary: { bg: c.brand, fg: c.white, border: c.brand },
     secondary: { bg: c.surface, fg: c.text, border: c.border },
@@ -84,9 +104,9 @@ export function Button({ title, onPress, variant = 'primary', disabled, busy, sm
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label ?? title}
-      accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
+      accessibilityState={{ disabled: !!(disabled || busy), busy }}
       hitSlop={small ? 5 : undefined}
-      onPress={onPress}
+      onPress={press}
       disabled={disabled || busy}
       style={({ pressed }) => [
         styles.button,
@@ -134,10 +154,17 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge label={status.replace(/_/g, ' ')} tone={STATUS_TONE[status] ?? 'gray'} />;
 }
 
-export function Chip({ label, active, onPress }: { label: string; active?: boolean; onPress: () => void }) {
+export function Chip({ label, active, onPress, disabled }: { label: string; active?: boolean; onPress: () => void; disabled?: boolean }) {
   // The chip is 34 px tall; the hit area reaches 46 px, above the 44 px touch target.
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: !!active }} onPress={onPress} hitSlop={{ top: 6, bottom: 6 }} style={[styles.chip, active && { backgroundColor: c.brand, borderColor: c.brand }]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!active, disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={{ top: 6, bottom: 6 }}
+      style={[styles.chip, active && { backgroundColor: c.brand, borderColor: c.brand }, disabled && { opacity: 0.5 }]}
+    >
       <Text style={{ color: active ? c.white : c.soft, fontSize: 13, fontWeight: '500' }}>{label}</Text>
     </Pressable>
   );
@@ -163,7 +190,7 @@ export function ErrorText({ children }: { children: ReactNode }) {
 export function Notice({ children }: { children: ReactNode }) {
   const ref = useRevealed(children);
   if (!children) return null;
-  return <Text ref={ref} style={{ color: c.brand, fontSize: 14, backgroundColor: c.brandSoft, padding: sp.md, borderRadius: theme.radius.sm, overflow: 'hidden' }}>{children}</Text>;
+  return <Text ref={ref} accessibilityLiveRegion="polite" style={{ color: c.brand, fontSize: 14, backgroundColor: c.brandSoft, padding: sp.md, borderRadius: theme.radius.sm, overflow: 'hidden' }}>{children}</Text>;
 }
 
 export function Loading() {

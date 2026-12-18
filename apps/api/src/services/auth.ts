@@ -94,7 +94,7 @@ export async function verifyOtp(
   // A verified OTP proves the person holds this phone.
   const user = await findOrCreateUser(input.phone, input.role, input.name, { verifiedAt: now });
   await linkInvitedResidencies(user);
-  return createSession(user.id, now);
+  return createSession(user.id);
 }
 
 /**
@@ -175,13 +175,14 @@ export function loginAllowed(user: { isDemo: boolean }): boolean {
   return !(env.isProduction && user.isDemo);
 }
 
-export async function createSession(userId: string, now = new Date()): Promise<AuthSession> {
+export async function createSession(userId: string): Promise<AuthSession> {
   const db = getDb();
   const [user] = await db.select().from(schema.users).where(eq(schema.users.id, userId)).limit(1);
   // Same generic error as a wrong password, so blocked demo accounts are indistinguishable.
   if (!user || !loginAllowed(user)) throw badCredentials();
   const token = randomToken(32);
-  const expiresAt = new Date(now.getTime() + SESSION_TTL_DAYS * 24 * HOUR_MS);
+  // Wall-clock time, the same clock the session lookup and credential pruning use, so a pinned app clock never ends a session.
+  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * HOUR_MS);
   await db.insert(schema.sessions).values({ tokenHash: sha256Hex(token), userId, expiresAt });
   return { user: withLiveRole(user), token, expiresAt: expiresAt.toISOString() };
 }
@@ -231,7 +232,7 @@ export async function redeemHandoff(code: string, now = new Date()): Promise<Aut
     .where(and(eq(h.codeHash, sha256Hex(code)), isNull(h.usedAt), gt(h.expiresAt, now)))
     .returning({ userId: h.userId });
   if (!row) throw new AppError('unauthorized', 'This link has expired. Open it again from the app.', 401);
-  return createSession(row.userId, now);
+  return createSession(row.userId);
 }
 
 // --- password login (no SMS needed) -----------------------------------------------------------------
@@ -298,7 +299,7 @@ export async function register(
     // Never attach a password to an existing (maybe OTP-only) account: that would be a takeover.
     throw new AppError('signup_failed', 'We couldn’t create an account with these details. If you already have one, log in instead.', 409);
   }
-  return createSession(inserted[0]!.id, now);
+  return createSession(inserted[0]!.id);
 }
 
 export async function loginWithPassword(input: { phone: string; password: string }, now = clock.now()): Promise<AuthSession> {
@@ -308,15 +309,15 @@ export async function loginWithPassword(input: { phone: string; password: string
   const ok = await Bun.password.verify(input.password, user?.passwordHash ?? (await dummyPasswordHash()));
   if (!user?.passwordHash || !ok || !loginAllowed(user)) throw badCredentials();
   await clearLoginAttempts(input.phone);
-  return createSession(user.id, now);
+  return createSession(user.id);
 }
 
 /** One-tap sign-in for seeded demo accounts, on dev and demo instances only. */
-export async function demoLogin(phone: string, now = clock.now()): Promise<AuthSession> {
+export async function demoLogin(phone: string): Promise<AuthSession> {
   if (!env.demoLoginEnabled) throw methodDisabled('Demo accounts aren’t available here.');
   const [user] = await getDb().select().from(schema.users).where(eq(schema.users.phone, phone)).limit(1);
   if (!user?.isDemo) throw badCredentials();
-  return createSession(user.id, now);
+  return createSession(user.id);
 }
 
 /** Set a first password, or change it (needs the current one). Signs out every other session. */

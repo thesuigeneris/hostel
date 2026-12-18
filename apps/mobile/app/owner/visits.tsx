@@ -16,14 +16,15 @@ import {
 import { Stack } from 'expo-router';
 import { router } from '@/lib/router';
 import { useState } from 'react';
-import { Linking, Text } from 'react-native';
+import { Text } from 'react-native';
 import { DateChips } from '@/components/DateChips';
 import { RoleGate } from '@/components/owner/Gate';
 import { Choice, whileLoading } from '@/components/owner/parts';
-import { Badge, Button, Card, Empty, ErrorText, Field, Notice, P, Row, Screen, StatusBadge } from '@/components/ui';
+import { Badge, Button, Card, Empty, ErrorText, Field, Loading, Notice, P, Row, Screen, StatusBadge } from '@/components/ui';
 import { api } from '@/lib/api';
+import { openLink } from '@/lib/links';
 import { phoneLink, whatsappLink } from '@/lib/owner';
-import { useAction } from '@/lib/ownerAction';
+import { confirm, useAction } from '@/lib/ownerAction';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
 
@@ -44,12 +45,14 @@ function Visits() {
   const s = useLoad(async () => {
     const status = filter === 'all' || filter === 'due' ? undefined : filter;
     const [visits, summary] = await Promise.all([api.owner.visits(status, { due: filter === 'due' }), api.owner.visitSummary()]);
-    return { visits, summary };
+    return { visits, summary, filter };
   }, [filter]);
   const a = useAction();
   const gate = whileLoading(s);
   if (gate) return gate;
   const { visits, summary } = s.data!;
+  // Cards from the previous chip stay off screen until the chosen chip's list arrives.
+  const current = s.data!.filter === filter;
   const options = [
     { value: 'all' as Filter, label: 'All' },
     ...VISIT_STATUSES.map((v) => ({ value: v as Filter, label: titleCase(v) })),
@@ -66,7 +69,9 @@ function Visits() {
       <Choice value={filter} options={options} onChange={setFilter} />
       <ErrorText>{a.error ?? s.error}</ErrorText>
       <Notice>{a.ok}</Notice>
-      {visits.length === 0 ? (
+      {!current ? (
+        <Loading />
+      ) : visits.length === 0 ? (
         <Empty title={filter === 'due' ? 'No call-backs due' : filter === 'all' ? 'No visit requests yet' : `No ${filter} requests`}>
           {filter === 'all' ? 'Requests appear here when seekers ask to see your hostel.' : 'Choose All to see every request.'}
         </Empty>
@@ -102,8 +107,8 @@ function Enquiry({ v, a, reload }: { v: OwnerVisit; a: Run; reload: () => unknow
       </Row>
       {open && (
         <Row>
-          <Button small variant="secondary" title={`Call +91 ${v.visitor.phone}`} onPress={() => Linking.openURL(phoneLink(v.visitor.phone))} />
-          <Button small variant="secondary" title="WhatsApp" onPress={() => Linking.openURL(whatsappLink(v.visitor.phone, `Hi ${v.visitor.name}, this is ${v.hostelName} about your visit.`))} />
+          <Button small variant="secondary" title={`Call +91 ${v.visitor.phone}`} onPress={() => openLink(phoneLink(v.visitor.phone), a.setError, 'the phone app')} />
+          <Button small variant="secondary" title="WhatsApp" onPress={() => openLink(whatsappLink(v.visitor.phone, `Hi ${v.visitor.name}, this is ${v.hostelName} about your visit.`), a.setError, 'WhatsApp')} />
         </Row>
       )}
 
@@ -139,9 +144,18 @@ function Enquiry({ v, a, reload }: { v: OwnerVisit; a: Run; reload: () => unknow
             title={VISIT_ACTION_LABEL[st]}
             variant={st === 'contacted' ? 'primary' : 'ghost'}
             busy={busy(st)}
-            onPress={() =>
-              act(st, () => api.owner.setVisit(v.id, st, st === 'closed' ? (outcome ?? undefined) : undefined), st === 'contacted' ? 'Marked as contacted' : 'Request closed')
-            }
+            onPress={async () => {
+              if (st === 'closed' && !(await confirm(`Close ${who}'s request? A closed request stays closed; they can send a new one.`, 'Close'))) return;
+              await act(
+                st,
+                async () => {
+                  // A note or call-back typed before the status change is kept, not dropped with the card.
+                  if (note.trim() !== v.note.trim() || followUpOn !== v.followUpOn) await api.owner.setVisitFollowUp(v.id, { note: note.trim(), followUpOn: st === 'closed' ? null : followUpOn });
+                  await api.owner.setVisit(v.id, st, st === 'closed' ? (outcome ?? undefined) : undefined);
+                },
+                st === 'contacted' ? 'Marked as contacted' : 'Request closed',
+              );
+            }}
           />
         ))}
         {!open && v.followUps && !v.outcome && (

@@ -194,6 +194,11 @@ export async function removeTeamMemberAction(form: FormData) {
   await run(`/owner/hostels/${id}/team`, async () => (await api()).owner.removeTeamMember(id, str(form, 'memberId')), { ok: 'Removed from the team' });
 }
 
+/** A manager or warden leaves a hostel's team themselves; the account page carries the result, as the owner area may close to them. */
+export async function leaveTeamAction(form: FormData) {
+  await run('/account', async () => (await api()).me.leaveTeam(str(form, 'memberId')), { ok: `You left the team at ${str(form, 'hostelName')}.` });
+}
+
 /** In-app rent reminder for one resident (PRP-22). */
 export async function remindRentAction(form: FormData) {
   const id = str(form, 'hostelId');

@@ -39,10 +39,19 @@ export default function Profile() {
     }
   }
 
+  // A background refresh that returns the same details leaves unsaved typing alone.
   useEffect(() => {
     setName(user?.name ?? '');
     setEmail(user?.email ?? '');
-  }, [user]);
+  }, [user?.name, user?.email]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clears the previous person's visits and messages when a different person signs in
+  useEffect(() => {
+    setVisits(undefined);
+    setVisitMsg({});
+    setOk(null);
+    setErr(null);
+  }, [user?.id, setVisits]);
 
   if (!ready) return <Loading />;
   if (!user) {
@@ -76,7 +85,7 @@ export default function Profile() {
       setVisitMsg({});
       try {
         const updated = await api.me.cancelVisit(v.id);
-        setVisits((visits ?? []).map((x) => (x.id === v.id ? { ...x, ...updated } : x)));
+        setVisits((current) => current?.map((x) => (x.id === v.id ? { ...x, ...updated } : x)));
         setVisitMsg({ ok: 'Visit request withdrawn.' });
       } catch (e) {
         // The hostel may have answered meanwhile; show where things stand now.

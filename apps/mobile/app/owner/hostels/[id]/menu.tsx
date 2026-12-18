@@ -1,10 +1,10 @@
 import { addDays, ApiError, dateLabel, istDate, type Meal, weekday, weekStart } from '@hostels/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
 import { Choice, HostelHeader, Muted, PausedPartnerNotice, Stepper, Upsell, whileLoading } from '@/components/owner/parts';
-import { Button, Card, ErrorText, Field, Notice, Screen } from '@/components/ui';
+import { Button, Card, ErrorText, Field, Loading, Notice, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 import { hasPlan, type MenuSlot, menuGrid, menuItems } from '@/lib/owner';
 import { confirm, useAction } from '@/lib/ownerAction';
@@ -27,39 +27,55 @@ function Menu() {
   const s = useLoad(async () => {
     const h = await api.owner.hostel(id);
     // The plan tier, not the effective plan: a paused Partner still feeds its existing subscribers.
-    if (!hasPlan(h.plan.plan, 'partner')) return { h, menu: null, partners: [] };
+    if (!hasPlan(h.plan.plan, 'partner')) return { h, menu: null, partners: [], week };
     const [menu, partners] = await Promise.all([
       api.owner.menu(id, week).catch((e) => (e instanceof ApiError && e.status === 404 ? null : Promise.reject(e))),
       api.hostels.foodPartners().catch(() => []),
     ]);
-    return { h, menu, partners };
+    return { h, menu, partners, week };
   }, [id, week]);
   const a = useAction();
   const [theme_, setTheme] = useState('');
   const [grid, setGrid] = useState<MenuSlot[]>([]);
   const [day, setDay] = useState(0);
 
+  const dirty = useRef(false);
+  const seeded = useRef<string | null>(null);
+
   useEffect(() => {
-    if (!s.data) return;
+    if (!s.data || s.data.week !== week) return;
+    // A refetch of the same week keeps unsaved edits; a new week or a saved state reseeds the grid.
+    if (dirty.current && seeded.current === week) return;
     setGrid(menuGrid(week, s.data.menu));
     setTheme(s.data.menu?.theme ?? '');
+    seeded.current = week;
   }, [s.data, week]);
 
   const gate = whileLoading(s);
   if (gate) return gate;
+  // The grid is edited and saved only for the week that was loaded.
+  if (s.data!.week !== week || seeded.current !== week) return <Loading />;
   const { h, partners } = s.data!;
   if (!hasPlan(h.plan.plan, 'partner')) {
-    return <Screen><HostelHeader h={h} /><Upsell hostelId={id} plan="partner" feature="Weekly menus" /></Screen>;
+    return <Screen><HostelHeader h={h} /><ErrorText>{s.error}</ErrorText><Upsell hostelId={id} plan="partner" feature="Weekly menus" /></Screen>;
   }
   const date = addDays(week, day);
   const slots = grid.filter((g) => g.date === date);
-  const edit = (meal: Meal, patch: Partial<MenuSlot>) => setGrid((g) => g.map((x) => (x.date === date && x.meal === meal ? { ...x, ...patch } : x)));
+  const edit = (meal: Meal, patch: Partial<MenuSlot>) => {
+    dirty.current = true;
+    setGrid((g) => g.map((x) => (x.date === date && x.meal === meal ? { ...x, ...patch } : x)));
+  };
+  const toWeek = async (to: string) => {
+    if (dirty.current && !(await confirm('Discard the unsaved changes to this week?', 'Discard'))) return;
+    dirty.current = false;
+    setWeek(to);
+  };
 
   return (
     <Screen refreshing={s.refreshing} onRefresh={s.refresh}>
       <HostelHeader h={h} />
       {h.plan.suspended && <PausedPartnerNotice hostelId={id} />}
-      <Stepper label={`Week of ${dateLabel(week)}${week === thisWeek ? ' (this week)' : ''}`} onPrev={() => setWeek(addDays(week, -7))} onNext={() => setWeek(addDays(week, 7))} />
+      <Stepper label={`Week of ${dateLabel(week)}${week === thisWeek ? ' (this week)' : ''}`} onPrev={() => toWeek(addDays(week, -7))} onNext={() => toWeek(addDays(week, 7))} />
       <ErrorText>{a.error ?? s.error}</ErrorText>
       <Notice>{a.ok}</Notice>
       <Button
@@ -69,11 +85,11 @@ function Menu() {
         busy={a.busy === 'copy'}
         onPress={async () => {
           if (!(await confirm("Replace this week with last week's menu?", 'Replace'))) return;
-          a.run('copy', async () => { await api.owner.copyLastWeek(id, week); await s.reload(); }, "Copied last week's menu");
+          a.run('copy', async () => { await api.owner.copyLastWeek(id, week); dirty.current = false; await s.reload(); }, "Copied last week's menu");
         }}
       />
       <Card>
-        <Field label="Theme" value={theme_} onChangeText={setTheme} maxLength={80} placeholder="South Indian week" />
+        <Field label="Theme" value={theme_} onChangeText={(v) => { dirty.current = true; setTheme(v); }} maxLength={80} placeholder="South Indian week" />
         <Choice value={String(day)} options={Array.from({ length: 7 }, (_, i) => ({ value: String(i), label: weekday(addDays(week, i)) }))} onChange={(v) => setDay(Number(v))} />
         <Text style={{ color: theme.colors.text, fontWeight: '700', fontSize: 16 }}>{weekday(date)}, {dateLabel(date)}</Text>
         {slots.map((sl) => (
@@ -94,7 +110,7 @@ function Menu() {
         <Button
           title="Save menu"
           busy={a.busy === 'save'}
-          onPress={() => a.run('save', async () => { await api.owner.saveMenu(id, week, { theme: theme_, items: menuItems(grid) }); await s.reload(); }, 'Menu saved')}
+          onPress={() => a.run('save', async () => { await api.owner.saveMenu(id, week, { theme: theme_, items: menuItems(grid) }); dirty.current = false; await s.reload(); }, 'Menu saved')}
         />
       </Card>
     </Screen>

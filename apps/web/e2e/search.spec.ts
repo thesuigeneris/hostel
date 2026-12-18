@@ -195,3 +195,23 @@ test('area pages hydrate without errors at every width, with the filter sheet op
   await page.goForward({ waitUntil: 'networkidle' });
   expect(errors).toEqual([]);
 });
+
+test('the property page records one view per open, and opening another hostel records that one', async ({ page }) => {
+  const { items } = await publicGet<SearchResult>('/hostels?limit=2');
+  const [a, b] = items as [HostelSummary, HostelSummary];
+  const sent: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.headers()['next-action']) sent.push(r.postData() ?? '');
+  });
+  const viewsOf = (slug: string) => sent.filter((body) => body.includes(`"${slug}"`)).length;
+
+  await page.goto(`/hostels/${a.slug}`);
+  await expect.poll(() => viewsOf(a.slug)).toBe(1);
+  await page.reload();
+  await expect.poll(() => viewsOf(a.slug)).toBe(2);
+  await page.goto(`/hostels?q=${encodeURIComponent(b.name)}`);
+  await page.getByRole('link', { name: b.name, exact: true }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/hostels/${b.slug}$`));
+  await expect.poll(() => viewsOf(b.slug)).toBe(1);
+  expect(viewsOf(a.slug)).toBe(2);
+});

@@ -1,10 +1,10 @@
 import { AUDIT_ACTIONS, type AuditAction, type AuditEvent, timeAgo, titleCase } from '@hostels/shared';
 import { Stack } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Text } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
 import { whileLoading } from '@/components/owner/parts';
-import { Button, Card, Chip, Empty, ErrorText, Field, P, Row, Screen } from '@/components/ui';
+import { Button, Card, Chip, Empty, ErrorText, Field, Loading, P, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
@@ -26,27 +26,32 @@ function AdminAudit() {
   const [text, setText] = useState('');
   const [q, setQ] = useState('');
   const [picking, setPicking] = useState(false);
-  const [older, setOlder] = useState<AuditEvent[]>([]);
-  const [more, setMore] = useState<{ busy: boolean; done: boolean; error: string | null }>({ busy: false, done: false, error: null });
+  const [more, setMore] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
   const s = useLoad(async () => {
-    setOlder([]);
-    setMore({ busy: false, done: false, error: null });
-    return api.admin.audit({ action, q: q || undefined, limit: PAGE });
+    setMore({ busy: false, error: null });
+    const events = await api.admin.audit({ action, q: q || undefined, limit: PAGE });
+    return { events, done: events.length < PAGE, action, q };
   }, [action, q]);
+  const shownRef = useRef(s.data);
+  shownRef.current = s.data;
   const gate = whileLoading(s);
   if (gate) return gate;
-  const events = [...s.data!, ...older];
+  const { events, done } = s.data!;
+  // The list on screen always belongs to the chosen action and search; another query's rows wait for their own load.
+  const current = s.data!.action === action && s.data!.q === q;
 
   async function loadOlder() {
-    const before = events.at(-1)?.createdAt;
+    const shown = s.data!;
+    const before = shown.events.at(-1)?.createdAt;
     if (!before) return;
-    setMore({ busy: true, done: false, error: null });
+    setMore({ busy: true, error: null });
     try {
-      const page = await api.admin.audit({ action, q: q || undefined, before, limit: PAGE });
-      setOlder((o) => [...o, ...page]);
-      setMore({ busy: false, done: page.length < PAGE, error: null });
+      const page = await api.admin.audit({ action: shown.action, q: shown.q || undefined, before, limit: PAGE });
+      // A page for a list that has since been reloaded or refiltered is dropped, so rows never mix two queries.
+      s.setData((d) => (d === shown ? { ...d, events: [...d.events, ...page.filter((n) => !d.events.some((e) => e.id === n.id))], done: page.length < PAGE } : d));
+      setMore({ busy: false, error: null });
     } catch {
-      setMore({ busy: false, done: false, error: 'Could not load older entries. Try again.' });
+      setMore({ busy: false, error: shownRef.current === shown ? 'Could not load older entries. Try again.' : null });
     }
   }
 
@@ -70,9 +75,9 @@ function AdminAudit() {
           ))}
         </Row>
       )}
-      {events.length === 0 ? <Empty title="Nothing logged yet" /> : events.map((e) => <AuditCard key={e.id} e={e} />)}
+      {!current ? (s.error ? null : <Loading />) : events.length === 0 ? <Empty title="Nothing logged yet" /> : events.map((e) => <AuditCard key={e.id} e={e} />)}
       <ErrorText>{more.error}</ErrorText>
-      {events.length >= PAGE && !more.done && <Button small variant="secondary" title="Older entries" busy={more.busy} onPress={loadOlder} />}
+      {current && !done && <Button small variant="secondary" title="Older entries" busy={more.busy} onPress={loadOlder} />}
     </Screen>
   );
 }

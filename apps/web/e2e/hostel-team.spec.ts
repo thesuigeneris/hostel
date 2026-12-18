@@ -70,3 +70,62 @@ test('an owner adds a manager, who signs in, sees only their tabs and records re
   await manager.goto(`/owner/hostels/${id}/rent`);
   await expect(manager).toHaveURL(/\/login/);
 });
+
+test('a warden leaves a hostel team themselves, and the owner area closes to them', async ({ browser }) => {
+  const WARDEN = '9555500909';
+  const owner = await apiToken(DEMO_OWNER);
+  const live = (await apiGet<Owned[]>(DEMO_OWNER, '/owner/hostels')).filter((x) => x.status === 'live');
+  const plans = await Promise.all(live.map((h) => apiGet<Detail>(DEMO_OWNER, `/owner/hostels/${h.id}`)));
+  const hostel = live.find((_, i) => plans[i]!.plan.effective !== 'free')!;
+  expect((await post(`/owner/hostels/${hostel.id}/team`, owner, { phone: WARDEN, name: 'Imran Khan', role: 'warden' })).status).toBe(201);
+
+  const warden = await signIn(browser, WARDEN, { name: 'Imran Khan', next: '/owner' });
+  await warden.goto('/owner');
+  warden.once('dialog', (d) => d.accept());
+  await warden.getByRole('button', { name: `Leave this team at ${hostel.name}` }).click();
+  await expect(warden).toHaveURL(/\/account/);
+  await expect(warden.getByRole('status')).toContainText(`You left the team at ${hostel.name}.`);
+  // With no hostel left to help run, the owner area sends them to log in as an owner.
+  await warden.goto('/owner');
+  await expect(warden).toHaveURL(/\/login/);
+});
+
+test('a dismissed leave keeps the hostel, and a leave already made in another tab is refused on the account page', async ({ browser }) => {
+  const HELPER = '9555500912';
+  const owner = await apiToken(DEMO_OWNER);
+  const live = (await apiGet<Owned[]>(DEMO_OWNER, '/owner/hostels')).filter((x) => x.status === 'live');
+  const plans = await Promise.all(live.map((h) => apiGet<Detail>(DEMO_OWNER, `/owner/hostels/${h.id}`)));
+  const hostel = live.find((_, i) => plans[i]!.plan.effective !== 'free')!;
+  expect((await post(`/owner/hostels/${hostel.id}/team`, owner, { phone: HELPER, name: 'Farah Begum', role: 'manager' })).status).toBe(201);
+
+  const page = await signIn(browser, HELPER, { name: 'Farah Begum', next: '/owner' });
+  await page.goto('/owner');
+  const actions: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.headers()['next-action']) actions.push(r.url());
+  });
+  const card = page.getByRole('link', { name: `${hostel.name}, as manager` });
+  const leave = page.getByRole('button', { name: `Leave this team at ${hostel.name}` });
+  let asked = false;
+  page.once('dialog', async (d) => {
+    asked = true;
+    await d.dismiss();
+  });
+  await leave.click();
+  await expect.poll(() => asked).toBe(true);
+  await expect(card).toBeVisible();
+  await expect(page).toHaveURL(/\/owner$/);
+  expect(actions).toEqual([]);
+
+  const other = await page.context().newPage();
+  await other.goto('/owner');
+  other.once('dialog', (d) => d.accept());
+  await other.getByRole('button', { name: `Leave this team at ${hostel.name}` }).click();
+  await expect(other.getByRole('status')).toContainText(`You left the team at ${hostel.name}.`);
+
+  page.once('dialog', (d) => d.accept());
+  await leave.click();
+  await expect(page).toHaveURL(/\/account/);
+  await expect(page.getByRole('alert').filter({ hasText: 'Team membership not found' })).toBeVisible();
+  expect(actions).toHaveLength(1);
+});

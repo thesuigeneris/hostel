@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { logIn, OTP, PHONE, pageErrors } from './helpers';
+import { answerConfirm, logIn, OTP, PHONE, pageErrors, requestsTo } from './helpers';
 
 // PRP-16 in the app: make a profile, find a match, ask to connect; their number shows only once they accept.
 
@@ -41,5 +41,42 @@ test('a resident makes a roommate profile, asks a match to connect, and sees the
   await call(`/roommates/requests/${request.id}/accept`, { method: 'POST', token });
   await page.reload();
   await expect(page.getByText(`+91 ${KAVYA}`)).toBeVisible();
+
+  // A sent report clears its reason, so the same report cannot go twice.
+  const reason = page.getByLabel('Why you’re reporting Kavya R.');
+  await reason.fill('Asked for money before any visit');
+  await page.getByRole('button', { name: 'Report Kavya R.' }).click();
+  await expect(page.getByText('Reported. Our team will look at it.')).toBeVisible();
+  await expect(reason).toHaveValue('');
+  await expect(page.getByRole('button', { name: 'Report Kavya R.' })).toBeDisabled();
+
+  // Blocking asks first: Cancel keeps the match, Block sends one request and the match is gone.
+  const blocks = requestsTo(page, 'POST', /^\/roommates\/[^/]+\/block$/);
+  const block = page.getByRole('button', { name: 'Block Kavya R.' });
+  const blockQuestion = 'Block Kavya R.? You won’t see each other again.';
+  await answerConfirm(page, block, blockQuestion, false);
+  await expect(page.getByText('Kavya R.', { exact: true })).toBeVisible();
+  expect(blocks).toHaveLength(0);
+  await answerConfirm(page, block, blockQuestion, true);
+  await expect(page.getByText('Blocked. You won’t see each other again.')).toBeVisible();
+  await expect(page.getByText('Kavya R.', { exact: true })).toHaveCount(0);
+  expect(blocks).toHaveLength(1);
+
+  // Deleting the profile asks first: Cancel sends nothing, Delete sends one request and the profile is gone.
+  await page.getByRole('button', { name: 'Edit profile' }).click();
+  const rent = page.getByLabel('Your share of the rent (₹ a month)');
+  await expect(rent).toHaveValue('12000');
+  const deletes = requestsTo(page, 'DELETE', /^\/roommates\/me$/);
+  const remove = page.getByRole('button', { name: 'Delete my roommate profile' });
+  const question = 'Delete your roommate profile? Your requests and matches are removed with it.';
+  await answerConfirm(page, remove, question, false);
+  await expect(remove).toBeVisible();
+  await answerConfirm(page, remove, question, true);
+  await expect(page.getByText('Profile deleted')).toBeVisible();
+  await expect(remove).toHaveCount(0);
+  expect(deletes).toHaveLength(1);
+  // The form that remains is a new, blank one, not the deleted profile's values.
+  await expect(page.getByText('Make your roommate profile')).toBeVisible();
+  await expect(rent).toHaveValue('');
   expect(errors).toEqual([]);
 });

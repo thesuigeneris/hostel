@@ -64,7 +64,7 @@ export default async function HouseholdPage({ params, searchParams }: Props) {
                               <input type="hidden" name="amount" value={t.amount} />
                               <input type="hidden" name="bucket" value={bucket} />
                               <input type="hidden" name="paidOn" value={today} />
-                              <SubmitButton size="sm" variant="secondary" aria-label={`Record ${nameOf(t.from)} paid ${nameOf(t.to)} ${rupees(t.amount)}`}>
+                              <SubmitButton size="sm" variant="secondary" confirm={`Record that ${nameOf(t.from)} paid ${nameOf(t.to)} ${rupees(t.amount)}? It can't be undone.`} aria-label={`Record ${nameOf(t.from)} paid ${nameOf(t.to)} ${rupees(t.amount)}`}>
                                 Record as paid
                               </SubmitButton>
                             </form>

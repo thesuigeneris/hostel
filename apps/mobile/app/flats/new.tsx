@@ -39,11 +39,20 @@ function Form({ edit }: { edit?: string }) {
   const gate = whileLoading(s);
   if (gate) return gate;
   const flat = s.data ?? null;
+  // An edit link to a listing that is gone never falls through to making a new one.
+  if (edit && !flat) {
+    return (
+      <Screen>
+        <Empty title="Listing not found">It may have been deleted. Your listings show everything you have posted.</Empty>
+        <Button title="My listings" onPress={() => router.dismissTo('/flats/mine')} />
+      </Screen>
+    );
+  }
   // The API ignores removePhotos on a new listing.
   const save = (input: FlatSubmit) =>
     a.run('save', async () => {
       await (flat ? api.flats.update(flat.id, input) : api.flats.create(input));
-      router.replace('/flats/mine');
+      router.dismissTo('/flats/mine');
     });
   return (
     <Screen>
