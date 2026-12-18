@@ -23,30 +23,35 @@ export default function ListingScreen() {
 function Listing() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const s = useLoad(() => api.owner.hostel(id), [id]);
+  // Photos and details each track their own request, so one finishing never re-enables the other's buttons.
+  const photo = useAction();
   const a = useAction();
   const gate = whileLoading(s);
   if (gate) return gate;
   const h = s.data!;
   const ids = h.photos.map((p) => p.id);
   // One photo change at a time, so a cover order or a removal is never built on a list another change is altering.
-  const photoBusy = !!a.busy && (a.busy === 'upload' || a.busy.startsWith('cover-') || a.busy.startsWith('del-'));
-  // Save shows its result beside its button at the end of the form; photo actions show theirs at the top.
-  const atSave = a.last === 'save';
+  const photoBusy = photo.busy !== null;
+  // A new action in either area replaces the result shown by the other.
+  const runPhoto = (key: string, fn: () => Promise<void>, done?: string) => {
+    a.setError(null);
+    return photo.run(key, fn, done);
+  };
 
   const upload = () =>
-    a.run('upload', async () => {
+    runPhoto('upload', async () => {
       const uploaded = await pickAndUploadPhoto('listing');
       if (!uploaded) return;
       await api.owner.addPhoto(id, uploaded.upload);
       await s.reload();
-      a.setOk('Photo added');
+      photo.setOk('Photo added');
     });
 
   return (
     <Screen refreshing={s.refreshing} onRefresh={s.refresh}>
       <HostelHeader h={h} />
-      <ErrorText>{(atSave ? null : a.error) ?? s.error}</ErrorText>
-      <Notice>{atSave ? null : a.ok}</Notice>
+      <ErrorText>{photo.error ?? s.error}</ErrorText>
+      <Notice>{photo.ok}</Notice>
 
       <Card>
         <H2>Photos</H2>
@@ -69,7 +74,7 @@ function Listing() {
                     disabled={photoBusy}
                     style={{ minHeight: 44, justifyContent: 'center', opacity: photoBusy ? 0.5 : 1 }}
                     onPress={() =>
-                      a.run(`cover-${p.id}`, async () => {
+                      runPhoto(`cover-${p.id}`, async () => {
                         const photos = await api.owner.reorderPhotos(id, coverOrder(ids, p.id));
                         s.setData((d) => d && { ...d, photos });
                       }, 'Cover photo set')
@@ -87,7 +92,7 @@ function Listing() {
                     style={{ minHeight: 44, justifyContent: 'center', opacity: photoBusy ? 0.5 : 1 }}
                     onPress={async () => {
                       if (!(await confirm('Remove this photo from your listing?', 'Remove'))) return;
-                      a.run(`del-${p.id}`, async () => {
+                      runPhoto(`del-${p.id}`, async () => {
                         await api.owner.deletePhoto(id, p.id);
                         s.setData((d) => d && { ...d, photos: d.photos.filter((x) => x.id !== p.id) });
                       }, 'Photo removed');
@@ -102,7 +107,7 @@ function Listing() {
             </View>
           ))}
         </View>
-        <Button title="Add a photo" variant="secondary" busy={a.busy === 'upload'} disabled={photoBusy && a.busy !== 'upload'} onPress={upload} />
+        <Button title="Add a photo" variant="secondary" busy={photo.busy === 'upload'} disabled={photoBusy && photo.busy !== 'upload'} onPress={upload} />
         <P muted>JPEG, PNG or WebP up to 5 MB.</P>
       </Card>
 
@@ -113,15 +118,16 @@ function Listing() {
           hostel={h}
           submitLabel="Save changes"
           busy={a.busy === 'save'}
-          onSubmit={(input) =>
-            a.run('save', async () => {
+          onSubmit={(input) => {
+            photo.setError(null);
+            return a.run('save', async () => {
               const saved = await api.owner.update(id, input);
               s.setData((d) => d && { ...d, ...saved });
-            }, 'Saved')
-          }
+            }, 'Saved');
+          }}
         />
-        <ErrorText>{atSave ? a.error : null}</ErrorText>
-        <Notice>{atSave ? a.ok : null}</Notice>
+        <ErrorText>{a.error}</ErrorText>
+        <Notice>{a.ok}</Notice>
       </Card>
     </Screen>
   );
