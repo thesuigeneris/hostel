@@ -57,5 +57,14 @@ export function toPhoto(r: Row<typeof schema.hostelPhotos>): HostelPhoto {
 }
 
 export function toRoomType(r: Row<typeof schema.roomTypes>): RoomType {
-  return { ...r, bedsUpdatedAt: r.bedsUpdatedAt?.toISOString() ?? null };
+  return {
+    id: r.id,
+    hostelId: r.hostelId,
+    sharing: r.sharing,
+    monthlyRent: r.monthlyRent,
+    advanceAmount: r.advanceAmount,
+    totalBeds: r.totalBeds,
+    bedsAvailable: r.bedsAvailable,
+    bedsUpdatedAt: r.bedsUpdatedAt?.toISOString() ?? null,
+  };
 }

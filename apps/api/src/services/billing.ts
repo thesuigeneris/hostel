@@ -20,6 +20,7 @@ import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { isBookable, planFor } from './access';
 import { cancelFoodChangesAfter, planOn, scheduledFoodChange, toFoodPlanChange } from './food-plan-state';
+import { toRoomType } from './mappers';
 
 type SubRow = typeof schema.subscriptions.$inferSelect;
 type InvoiceRow = typeof schema.invoices.$inferSelect;
@@ -321,7 +322,7 @@ export async function mySubscription(user: User) {
   return {
     subscription: toSubscription(sub),
     hostel: hostel!,
-    roomType: room!,
+    roomType: toRoomType(room!),
     currentPeriod: periodContaining(sub.startDate, today),
     invoices: invoices.map(toInvoice),
     scheduledMove: moves.find((m) => m.status === 'scheduled') ?? null,
