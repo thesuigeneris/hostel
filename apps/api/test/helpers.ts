@@ -1,11 +1,18 @@
+import { sql } from 'drizzle-orm';
 import { getDb } from '../src/db';
-import { truncateAll } from '../src/db/seed';
+import { ALL_TABLES } from '../src/db/seed';
 import { createApp } from '../src/app';
 
 export const app = createApp({ log: false });
 
+const DELETE_ALL = sql.raw(`with ${ALL_TABLES.map((t, i) => `d${i} as (delete from "${t}")`).join(', ')} select 1`);
+
+/** Empties every table in one transaction with foreign key checks paused for that transaction only. */
 export async function resetDb() {
-  await truncateAll(getDb());
+  await getDb().transaction(async (tx) => {
+    await tx.execute(sql`set local session_replication_role = replica`);
+    await tx.execute(DELETE_ALL);
+  });
 }
 
 /** `ip` is the address the request arrives from, as Bun's server reports it (otherwise none, read as "unknown"). */

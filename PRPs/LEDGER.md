@@ -997,3 +997,20 @@ app **65/65**; web **108/108** in one run. The native pass ran the release APK b
 | API-COLD-HOOK | `setDefaultTimeout` in the test preload, and `timeout` under `[test]` in `bunfig.toml`, reach only the first test file of a run; only the command line `--timeout` reaches every file. The stall reproduced in one of the two full runs, in `receipts.test.ts` | open: `bun test --timeout 60000` as the documented API gate, or a reset in `truncateAll` that creates no new files |
 | OWNER-HOME-FANOUT | The owner home loads each hostel's detail and insights on every return; the website shows every insight field, so one summary request needs a new endpoint for both clients | open |
 | WEB-EXPORT-SELECTED | A selected chip has `role=button`, where `aria-selected` is not valid; `aria-pressed` is the fitting attribute and React Native does not type it | open: matters only if the web export is ever shipped |
+
+## Test database reset (2026-12-18)
+
+The API tests reset the database with deletes inside one transaction that pauses foreign key checks, in place of a
+truncate of every table. Gates: typecheck 4/4; lint 677 files; shared **98/98**; API **401/401** in two consecutive runs
+of 98.2 s and 96.1 s, against 336.5 s with the truncate. The browser suites rebuild their database through `db:reset`,
+which keeps the truncate, so they were not rerun.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| API-COLD-HOOK | A test reset completes well inside the hook limit, empties every table and leaves foreign keys enforced | `apps/api/test/helpers.ts` `resetDb`; `apps/api/src/db/index.ts` `DB_POOL_SIZE` | `apps/api/test/reset.test.ts` › empties every table after a full seed, including rows that reference each other; › foreign keys are enforced again once the reset has committed; › ten resets of an empty database stay within the budget | verified |
+
+| Check | Setup | Result |
+|---|---|---|
+| Reset cost, 57 tables, empty | 30 runs each on `hostels_test` | truncate: median 606.6 ms, max 674.7 ms; deletes: median 1.3 ms, max 18.9 ms |
+| Budget test on the truncate reset | the committed `resetDb` restored for one run | fails at the 5 s test limit |
+| Foreign key test on a session-wide setting | `set local` changed to `set` for one run | fails: an insert on one pooled connection skips the key check |
