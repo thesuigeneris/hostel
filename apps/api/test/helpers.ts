@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import { getDb } from '../src/db';
 import { ALL_TABLES } from '../src/db/seed';
 import { createApp } from '../src/app';
+import { clearRatingPrior } from '../src/services/search';
 
 export const app = createApp({ log: false });
 
@@ -13,6 +14,7 @@ export async function resetDb() {
     await tx.execute(sql`set local session_replication_role = replica`);
     await tx.execute(DELETE_ALL);
   });
+  clearRatingPrior();
 }
 
 /** `ip` is the address the request arrives from, as Bun's server reports it (otherwise none, read as "unknown"). */

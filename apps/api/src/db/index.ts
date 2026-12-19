@@ -11,7 +11,8 @@ export type Tx = DB | Parameters<Parameters<DB['transaction']>[0]>[0];
 export const DB_POOL_SIZE = 10;
 
 function createDb(url: string) {
-  const client = postgres(url, { max: DB_POOL_SIZE, onnotice: () => {} });
+  // Just-in-time compilation adds hundreds of milliseconds to short queries, so API sessions turn it off.
+  const client = postgres(url, { max: DB_POOL_SIZE, onnotice: () => {}, connection: { jit: 'off' } });
   return { client, db: drizzle(client, { schema }) };
 }
 

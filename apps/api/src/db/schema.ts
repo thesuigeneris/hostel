@@ -197,6 +197,7 @@ export const hostels = pgTable(
   (t) => [
     index('hostels_owner_idx').on(t.ownerId),
     index('hostels_status_area_idx').on(t.status, t.area),
+    index('hostels_live_area_idx').on(sql`lower(${t.area})`).where(sql`${t.status} = 'live'`),
     check('hostels_fee_pct_range', sql`${t.platformFeePct} >= 0 and ${t.platformFeePct} <= 100`),
   ],
 );
@@ -259,6 +260,7 @@ export const visitRequests = pgTable(
   },
   (t) => [
     index('visit_requests_hostel_idx').on(t.hostelId),
+    index('visit_requests_user_idx').on(t.userId),
     index('visit_requests_due_idx').on(t.hostelId, t.followUpOn).where(sql`${t.followUpOn} is not null and ${t.status} <> 'closed'`),
     // One waiting request per person per hostel, even when the form is sent twice at once.
     uniqueIndex('visit_requests_one_open').on(t.hostelId, t.userId).where(sql`${t.status} = 'new'`),
@@ -510,6 +512,7 @@ export const residencies = pgTable(
     index('residencies_hostel_idx').on(t.hostelId, t.status),
     index('residencies_user_idx').on(t.userId),
     index('residencies_phone_idx').on(t.phone),
+    index('residencies_subscription_idx').on(t.subscriptionId),
     // One open owner invite or stay per phone per hostel, so two "add resident" taps at once make one invite.
     // Stays from subscriptions are left out: activating a paid plan must never fail on this index.
     uniqueIndex('residencies_one_open_owner_stay')
@@ -597,7 +600,7 @@ export const issues = pgTable(
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     closedAt: timestamp('closed_at', { withTimezone: true }),
   },
-  (t) => [index('issues_hostel_idx').on(t.hostelId, t.createdAt)],
+  (t) => [index('issues_hostel_idx').on(t.hostelId, t.createdAt), index('issues_reporter_idx').on(t.reporterId)],
 );
 
 export const issueUpdates = pgTable(
@@ -754,6 +757,7 @@ export const ownerInvoices = pgTable(
   (t) => [
     // One live bill per plan tier and period. The tier is part of the key because an upgrade on the first day of a
     // paid month starts the new plan's month on the same day as the old one (the old bill's unused days are credited).
+    index('owner_invoices_hostel_idx').on(t.hostelId, t.status),
     uniqueIndex('owner_invoices_plan_tier_period')
       .on(t.ownerPlanId, t.periodStart, t.plan)
       .where(sql`${t.status} <> 'void'`),

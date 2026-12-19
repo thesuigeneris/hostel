@@ -1033,7 +1033,7 @@ with the S3 contract against MinIO; website browser **108/108**; app browser **6
 | JOBS-LOCK | Only one API instance at a time runs the scheduled jobs | `apps/api/src/services/jobs.ts` `runScheduledJobs`, `JOBS_LOCK_KEY` | `shared-state.test.ts` › another holder of the jobs lock makes this instance skip the run; › concurrent runs leave the lock free | verified |
 | LIMIT-PRUNE | Expired limit and view windows are deleted by the jobs | `apps/api/src/services/request-limits.ts` `pruneRateLimits`; `runJobs` `prunedRateLimits` | `shared-state.test.ts` › pruning removes only expired windows | verified |
 | S3-PHOTOS | Photos can be kept in an S3 compatible bucket chosen by `STORAGE=s3`, and production refuses an incomplete S3 configuration | `apps/api/src/lib/storage.ts` `S3Storage`, `storageFromEnv`, `S3_SETTINGS`; `apps/api/src/lib/config-check.ts` | `storage.test.ts`: the same contract on local disk and on MinIO (13 tests with `S3_TEST_ENDPOINT`, 8 without); config check cases | verified |
-| SEARCH-READ-MODEL | A per-hostel ranking kept current on each room and review change, so a search reads one page from an index instead of ranking every live hostel | none | none | open: Postgres is the ceiling at about 200 searches a second on one machine with one or three API instances |
+| SEARCH-READ-MODEL | A per-hostel ranking kept current on each room and review change, so a search reads one page from an index instead of ranking every live hostel | none | none | open: a whole-city search aggregates every review and room of every live hostel (see "Search at realistic data sizes") |
 | DEP-DRIZZLE-ZOD | `drizzle-orm` 0.36.4 and `zod` 3.25.76 advisories | none | none | open: not reachable (identifiers come only from the schema; bodies are capped at 1 MB); upgrade as its own change |
 | MIGRATION-0029-DUPLICATES | Migration `0029` refuses a database that already holds food partners whose names differ only in case or spaces | none | the `hostels_stress` run below | open: a real instance merges such partners before upgrading |
 | LOAD-SOAK | Thirty minutes of steady load with memory, connections and latency sampled through the run | `bun run load` with thirty one-minute levels of 50 clients | the soak run below | verified: no latency drift, memory flat, connections constant |
@@ -1060,3 +1060,33 @@ with the S3 contract against MinIO; website browser **108/108**; app browser **6
 | Database restart under load | 20 clients for 120 s; `docker restart` of Postgres at 35 s | 23 errors in the 10 s around the restart (21 answered 500 with the generic body, 2 timed out); none before or after; `/ready` answered 200 without restarting the API |
 | Website pages under load | production build; home, search, area and hostel pages at 10, 25, 50, 100 clients | 45, 57, 53, 54 pages a second; p95 356, 659, 1,434, 2,851 ms; no errors |
 | Soak, one instance | 50 clients for 30 minutes as thirty 60 s levels; API memory and Postgres connections sampled every 30 s | 182,888 requests, no errors; p95 811 ms averaged over the first five minutes and 773 ms over the last five (range 494 to 1,388 ms, the slowest minutes overlapping other work on the same machine); API memory 97 to 122 MB after warm-up and 97 MB at the end; 10 database connections throughout; `/ready` 200 afterwards |
+
+## Search at realistic data sizes (2026-12-19)
+
+`bun run bench:search` in `apps/api` fills a disposable `*_scale` database with synthetic live hostels spread over 60
+Hyderabad areas, unevenly as real areas are, each with one to four room types, three photos and up to fifteen reviews
+from real stays, and prints the median time of each search shape. A search adds up rooms and reviews only for the
+hostels its filters match, counts its total in the same statement, and reuses the mean rating that anchors the ranking
+for a minute; API sessions run with just-in-time compilation off. Gates: typecheck 4/4; lint 693 files; shared 98/98; website unit 27/27; app unit 75/75; API 422/422; website browser 111/111; app browser 67/67.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| SEARCH-CANDIDATES | A search aggregates rooms and reviews only for the hostels its hostel filters match, and returns its total from the same statement | `apps/api/src/services/search.ts` `ctes` (`cand`), `searchHostels` (`count(*) over ()`) | `seeker.test.ts` › room and rating filters give the same total on every page, past the end and when nothing matches; › a page past the end still reports the real total; fails when the total is taken from the page's rows | verified |
+| SEARCH-RANK-ANCHOR | The mean rating that anchors the ranking score is recomputed at most once a minute per API process, while each hostel's own rating and review count stay live | `search.ts` `ratingPrior`, `RATING_PRIOR_TTL_MS`, `clearRatingPrior`; `test/helpers.ts` `resetDb` | `seeker.test.ts` › the ranking anchor is reused for a minute while each hostel shows its new rating at once; fails when the cache is disabled | verified |
+| DB-JIT-OFF | API database sessions do not use just-in-time compilation | `apps/api/src/db/index.ts` `createDb` (`connection: { jit: 'off' }`) | the full API suite; the scale runs below | verified |
+| AREA-INDEX | An area search finds its hostels through an index | `schema.ts` `hostels_live_area_idx` on `lower(area)` for live hostels; migration `0032` | the scale run below: a small area at 50,000 hostels, 40 ms without the index, 24 ms with it | verified |
+| FK-HOT-INDEXES | The per-user and per-hostel lists on everyday screens read through an index | `schema.ts` `issues_reporter_idx`, `visit_requests_user_idx`, `owner_invoices_hostel_idx`, `residencies_subscription_idx`; migration `0032` | the full API suite on the migrated schema | verified |
+| SCALE-BENCH | A repeatable benchmark of every search shape at growing data sizes, refusing any database not named `*_scale` | `apps/api/src/scripts/search-bench.ts`, `apps/api/src/scripts/scale-data.sql` | the runs below; refused a database named `not_disposable` with exit 1 | verified |
+| FK-UNINDEXED-REST | Foreign key columns without an index, read only by the account export and deletion or by deletes of a parent row | none | the catalogue query below | open: 44 columns; deleting 375,000 residencies took over two minutes because `reviews.residency_id` has no index |
+| FLAKE-SEEKER-RATING | `seeker.test.ts` › a single 5★ review does not outrank many good ones | none | 1 failure in 8 runs: the test ran 5.5 s, past the 5 s default, and the next reset removed its data | open: normally 1.3 s; recurs, then the fixture is shortened or the test sets its own limit |
+
+| Check | Setup | Result |
+|---|---|---|
+| Search, 5,000 hostels (12,500 rooms, 37,476 reviews) | median of 25 runs per shape, one at a time | before: whole city 123 ms, big area 353, small area 219, text 183, near me 146, sharing and food 162, rated 4 and up 75; after: 78, 31, 9, 38, 39, 65, 50 |
+| Search, 20,000 hostels (150,000 reviews) | median of 11 runs | before: whole city 533 ms, big area 508, small area 498, text 530; after: 319, 110, 23, 149 |
+| Search, 50,000 hostels (375,000 reviews, 359 MB) | median of 11 runs | before: whole city 2,223 ms, big area 1,651, small area 1,529, text 1,718; after: 961, 288, 40 (24 with the area index), 437 |
+| Where a whole-city search spends its time | `EXPLAIN ANALYZE`, 50,000 hostels | review totals 860 ms, room totals 260 ms, of 1,324 ms |
+| Just-in-time compilation | one whole-city search, 5,000 hostels, per-candidate form | 600 to 680 ms with it, 200 to 250 ms without |
+| HTTP load, 5,000 hostels | `bun run load`, 10, 50, 100, 200, 400 clients, 15 s each, one API instance | before: 20, 20, 21, 27, 53 requests a second; p95 1,095, 3,521, 6,727, 10,114, 10,124 ms; 316 of 407 and 794 of 801 requests failed at 200 and 400 clients. after: 47, 51, 62, 65, 88 requests a second; p95 591, 1,473, 2,760, 5,853, 8,592 ms; no errors |
+| What bounds the load | 10 clients for 20 s, `docker stats` and `pg_stat_activity` every 2 s | Postgres 760 to 790% of 8 CPUs; almost every active statement was a whole-city search |
+| Foreign keys without an index | catalogue query over `pg_constraint` and `pg_index` | 48 columns; the 4 that everyday screens filter on are indexed by migration `0032` |

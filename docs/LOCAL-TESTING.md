@@ -142,6 +142,14 @@ docker compose --profile s3 up -d minio minio-bucket                 # MinIO on 
 (cd apps/api && S3_TEST_ENDPOINT=http://localhost:9100 TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_test bun test test/storage.test.ts)
 ```
 
+Load and scale. `bun run load` drives the public read paths against a running API and exits 1 when a level breaks its p95 or error limit. `bun run bench:search` fills a database whose name ends in `_scale` with synthetic hostels at each size and prints the median time of each search shape; it refuses any other database because it replaces every hostel:
+
+```bash
+(cd apps/api && LOAD_API_URL=http://localhost:4000 LOAD_LEVELS=10,50,100 bun run load)
+docker compose exec postgres createdb -U postgres hostels_scale    # once
+(cd apps/api && BENCH_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_scale BENCH_SIZES=5000,20000 bun run bench:search)
+```
+
 Browser tests (about 5 minutes; they build the website and use their own database and ports, so your data is safe):
 
 ```bash
@@ -150,7 +158,7 @@ docker compose exec postgres createdb -U postgres hostels_e2e     # once (or: cr
 (cd apps/web && bun run e2e:fresh)
 ```
 
-Expected on `dev` today: API 294 pass, shared 65, web unit 21, mobile 58, browser 87 pass, typecheck and lint clean.
+Expected on `dev` today: API 422 pass, shared 98, web unit 27, mobile 75, website browser 111 pass, app browser 67 pass, typecheck and lint clean.
 The API and browser tests **wipe** the database they point at: never point them at one with data you want.
 
 ## 7. Optional: the production setup on your laptop

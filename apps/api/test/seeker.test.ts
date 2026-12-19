@@ -3,6 +3,7 @@ import { addDays, standardsFor, VISIT_MAX_DAYS_AHEAD } from '@hostels/shared';
 import { eq } from 'drizzle-orm';
 import { getDb, schema } from '../src/db';
 import { setClock } from '../src/lib/clock';
+import { clearRatingPrior, RATING_PRIOR_TTL_MS } from '../src/services/search';
 import { activeSubscriber, admin, liveHostel, newOwner, newTenant } from './fixtures';
 import { call, resetDb } from './helpers';
 
@@ -61,6 +62,22 @@ describe('sort by rating', () => {
     // "Rated 4★ or higher" only counts ratings a page shows: one review reads "New", not 5.0.
     expect(names(await search('minRating=4'))).toEqual(['Many Reviews House']);
   });
+
+  test('the ranking anchor is reused for a minute while each hostel shows its new rating at once', async () => {
+    await reviewed('Single Review House', [5]);
+    await reviewed('Steady Reviews House', [4, 4, 4, 4, 4, 4]);
+    clearRatingPrior();
+    const first = await Promise.all(Array.from({ length: 5 }, () => search('sort=rating')));
+    for (const page of first) expect(names(page)).toEqual(['Single Review House', 'Steady Reviews House']);
+
+    await reviewed('Low Reviews House', [1, 1, 1, 1, 1, 1]);
+    const cached = await search('sort=rating');
+    expect(names(cached)).toEqual(['Single Review House', 'Steady Reviews House', 'Low Reviews House']);
+    expect(cached.items.find((i) => i.name === 'Low Reviews House')).toMatchObject({ rating: 1, reviewCount: 6 });
+
+    setClock(new Date(new Date(`${TODAY}T06:00:00Z`).getTime() + RATING_PRIOR_TTL_MS));
+    expect(names(await search('sort=rating'))).toEqual(['Steady Reviews House', 'Single Review House', 'Low Reviews House']);
+  });
 });
 
 describe('paging', () => {
@@ -85,6 +102,21 @@ describe('paging', () => {
     expect(await search('limit=1&page=9')).toMatchObject({ items: [], total: 3, page: 9 });
     expect(await search('limit=2&page=2')).toMatchObject({ total: 3 });
     expect((await search('limit=2&page=2')).items).toHaveLength(1);
+  });
+
+  test('room and rating filters give the same total on every page, past the end and when nothing matches', async () => {
+    await reviewed('Alpha House', [5, 5, 4]);
+    await reviewed('Bravo House', [4, 4, 4]);
+    await reviewed('Charlie House', [2, 2, 2]);
+    await liveHostel(ownerToken, adminToken, { name: 'Delta House', rooms: [{ ...ROOM, sharing: 'private', monthlyRent: 15000 }] });
+    for (const query of ['minRating=4', 'sharing=2-sharing&minRating=4', 'maxRent=10000&sort=rating']) {
+      const expected = (await search(query)).total;
+      for (let p = 1; p <= 4; p++) expect((await search(`${query}&limit=1&page=${p}`)).total).toBe(expected);
+    }
+    expect((await search('minRating=4')).total).toBe(2);
+    expect((await search('maxRent=10000')).total).toBe(3);
+    expect(await search('minRating=4&limit=1&page=7')).toMatchObject({ items: [], total: 2 });
+    expect(await search('sharing=4-sharing')).toMatchObject({ items: [], total: 0 });
   });
 
   test('each hostel shows one cover, the first photo, whatever its photo count, on every page', async () => {

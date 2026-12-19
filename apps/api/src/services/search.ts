@@ -3,6 +3,7 @@ import { RATING_MIN_REVIEWS, RATING_PRIOR_WEIGHT, SUGGEST_MAX_AREAS, type search
 import { type SQL, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { getDb } from '../db';
+import { clock } from '../lib/clock';
 import { photoUrl } from '../lib/uploads';
 import { slugify } from './listings';
 import { countsTowardRating } from './review-rating';
@@ -24,21 +25,48 @@ export function escapeLike(text: string): string {
 const contains = (text: string) => `%${escapeLike(text)}%`;
 const startsWith = (text: string) => `${escapeLike(text)}%`;
 
-// Live hostels and the numbers search needs: the cheapest matching room, beds free and ratings.
-// `prior` is the mean of every visible review, the anchor for the shrunk average that ranks by rating.
-function ctes(roomWhere: SQL[]) {
+const and = (parts: SQL[]) => sql.join(parts, sql` and `);
+
+// Hostels matching the hostel filters, then the cheapest matching room, beds free and ratings for those hostels only.
+function ctes(hostelWhere: SQL[], roomWhere: SQL[]) {
   return sql`
-    with rm as (
+    with cand as (
+      select h.id from hostels h where ${and(hostelWhere)}
+    ), rm as (
       select r.hostel_id, min(r.monthly_rent) as min_rent, sum(r.beds_available)::int as beds_free,
              count(*)::int as room_count
-      from room_types r where ${sql.join(roomWhere, sql` and `)} group by r.hostel_id
+      from room_types r join cand on cand.id = r.hostel_id where ${and(roomWhere)} group by r.hostel_id
     ), rv as (
-      select hostel_id, round(avg(rating)::numeric, 1)::float as rating, count(*)::int as review_count, sum(rating)::float as rating_sum
-      from reviews where not hidden and ${countsTowardRating('reviews')} group by hostel_id
-    ), prior as (
+      select reviews.hostel_id, round(avg(rating)::numeric, 1)::float as rating, count(*)::int as review_count, sum(rating)::float as rating_sum
+      from reviews join cand on cand.id = reviews.hostel_id where not hidden and ${countsTowardRating('reviews')} group by reviews.hostel_id
+    )`;
+}
+
+/** How long one API process reuses the mean rating that anchors the ranking score. */
+export const RATING_PRIOR_TTL_MS = 60_000;
+let priorCache: { mean: number; at: number } | null = null;
+let priorLoad: Promise<number> | null = null;
+
+/** Mean of every counted review on a live hostel, recomputed at most once a minute since it scans every review. */
+async function ratingPrior(): Promise<number> {
+  const now = clock.now().getTime();
+  if (priorCache && now >= priorCache.at && now - priorCache.at < RATING_PRIOR_TTL_MS) return priorCache.mean;
+  priorLoad ??= (async () => {
+    const [row] = (await getDb().execute(sql`
       select coalesce(avg(r.rating)::float, 0) as mean
       from reviews r join hostels x on x.id = r.hostel_id and x.status = 'live' where not r.hidden and ${countsTowardRating('r')}
-    )`;
+    `)) as unknown as { mean: number }[];
+    priorCache = { mean: Number(row?.mean ?? 0), at: now };
+    return priorCache.mean;
+  })().finally(() => {
+    priorLoad = null;
+  });
+  return priorLoad;
+}
+
+/** Drops the cached ranking anchor, for test resets. */
+export function clearRatingPrior() {
+  priorCache = null;
 }
 
 // Looked up per returned row after the limit, so a search never reads the photos of hostels it does not show.
@@ -52,21 +80,25 @@ export async function searchHostels(q: Search): Promise<SearchResult> {
   const near = q.lat !== undefined && q.lng !== undefined;
   const distance = near ? haversine(q.lat!, q.lng!) : sql`null::float`;
   const verified = sql`(h.partner_status = 'verified' and not coalesce(p.suspended, false))`;
+  const ranked = q.sort === 'recommended' || q.sort === 'rating';
+  const prior = ranked ? await ratingPrior() : 0;
   // Shrunk average: few reviews stay near the overall mean, so one 5★ review can't outrank fifty at 4.8.
-  const score = sql`(case when rv.review_count > 0 then (${RATING_PRIOR_WEIGHT} * prior.mean + rv.rating_sum) / (${RATING_PRIOR_WEIGHT} + rv.review_count) end)`;
+  const score = sql`(case when rv.review_count > 0 then (${RATING_PRIOR_WEIGHT} * ${prior}::float8 + rv.rating_sum) / (${RATING_PRIOR_WEIGHT} + rv.review_count) end)`;
 
-  const where: SQL[] = [sql`h.status = 'live'`];
-  if (q.area) where.push(sql`lower(h.area) = lower(${q.area})`);
+  const hostelWhere: SQL[] = [sql`h.status = 'live'`];
+  if (q.area) hostelWhere.push(sql`lower(h.area) = lower(${q.area})`);
   if (q.q) {
     const text = contains(q.q);
-    where.push(sql`(h.name ilike ${text} or h.area ilike ${text} or h.address ilike ${text})`);
+    hostelWhere.push(sql`(h.name ilike ${text} or h.area ilike ${text} or h.address ilike ${text})`);
   }
-  if (q.gender) where.push(sql`h.gender_type = ${q.gender}`);
-  if (q.food) where.push(sql`h.food_available`);
+  if (q.gender) hostelWhere.push(sql`h.gender_type = ${q.gender}`);
+  if (q.food) hostelWhere.push(sql`h.food_available`);
+  if (near && q.radiusKm) hostelWhere.push(sql`${distance} <= ${q.radiusKm}`);
+
+  const where: SQL[] = [sql`true`];
   if (q.verified) where.push(verified);
   // "Rated 4★ or higher" means a rating the page shows: below the review threshold a hostel reads "New".
   if (q.minRating) where.push(sql`rv.review_count >= ${RATING_MIN_REVIEWS} and rv.rating >= ${q.minRating}`);
-  if (near && q.radiusKm) where.push(sql`${distance} <= ${q.radiusKm}`);
 
   // Room filters narrow which rooms count toward the price shown, and drop hostels with none left.
   const roomWhere: SQL[] = [sql`true`];
@@ -87,29 +119,31 @@ export async function searchHostels(q: Search): Promise<SearchResult> {
 
   const from = sql`
     from hostels h
+    join cand on cand.id = h.id
     left join rm on rm.hostel_id = h.id
     left join rv on rv.hostel_id = h.id
     left join owner_plans p on p.hostel_id = h.id
-    cross join prior
-    where ${sql.join(where, sql` and `)}`;
+    where ${and(where)}`;
 
   const db = getDb();
   const offset = (q.page - 1) * q.limit;
   const rows = (await db.execute(sql`
-    ${ctes(roomWhere)}
+    ${ctes(hostelWhere, roomWhere)}
     select h.id, h.slug, h.name, h.city, h.area, h.lat, h.lng, h.gender_type, h.food_available, ${verified} as is_verified,
            ${coverPhoto} as cover, rm.min_rent, coalesce(rm.beds_free, 0) as beds_free, ${sharingTypes(roomWhere)} as sharing_types,
-           rv.rating, coalesce(rv.review_count, 0) as review_count, ${distance} as distance_km
+           rv.rating, coalesce(rv.review_count, 0) as review_count, ${distance} as distance_km, count(*) over ()::int as total
     ${from}
     order by ${order}
     limit ${q.limit} offset ${offset}
   `)) as unknown as Record<string, unknown>[];
 
-  // The total is counted on its own, so a page past the end still reports how many hostels match.
+  // A page past the end carries no rows, so only then is the total counted on its own.
   const total =
-    offset === 0 && rows.length < q.limit
-      ? rows.length
-      : Number(((await db.execute(sql`${ctes(roomWhere)} select count(*)::int as total ${from}`)) as unknown as { total: number }[])[0]!.total);
+    rows.length > 0
+      ? Number(rows[0]!.total)
+      : offset === 0
+        ? 0
+        : Number(((await db.execute(sql`${ctes(hostelWhere, roomWhere)} select count(*)::int as total ${from}`)) as unknown as { total: number }[])[0]!.total);
 
   const items: HostelSummary[] = rows.map((r) => ({
     id: r.id as string,

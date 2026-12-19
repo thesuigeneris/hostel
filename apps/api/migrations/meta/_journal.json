@@ -225,6 +225,13 @@
       "when": 1797587869319,
       "tag": "0031_absurd_dust",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797677065787,
+      "tag": "0032_curved_jetstream",
+      "breakpoints": true
     }
   ]
 }
