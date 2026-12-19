@@ -17,6 +17,7 @@ import {
 } from '@hostels/shared';
 import { getTableName, is, sql } from 'drizzle-orm';
 import { PgTable } from 'drizzle-orm/pg-core';
+import { refreshAllHostelRatings } from './hostel-ratings';
 import { closeDb, type DB, getDb, schema } from './index';
 import { runMigrations } from './migrate';
 import { DEMO_PHONES, EXTRA_OWNERS, FOOD_PARTNERS, HOSTELS, RULES, THEMES } from './seed-data';
@@ -55,6 +56,7 @@ const REVIEW_TEXTS = [
 /** Dev seed: Hyderabad hostels, plans, menus, residents with history, and the demo logins. */
 export async function seed(db: DB, today = istDate()) {
   await seedData(db, today);
+  await refreshAllHostelRatings(db);
   // Everyone the seed creates is a demo person: they can sign in on dev and demo instances only (PRP-01).
   await db.execute(sql`update users set is_demo = true, phone_verified_at = coalesce(phone_verified_at, created_at)`);
 }

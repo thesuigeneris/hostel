@@ -23,7 +23,7 @@ import {
 } from '@hostels/shared';
 import { and, asc, desc, eq, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { countsTowardRating } from './review-rating';
+import { countsTowardRating } from '../db/hostel-ratings';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';

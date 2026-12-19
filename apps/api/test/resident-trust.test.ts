@@ -272,4 +272,30 @@ describe('An owner-added review counts toward the rating only once a rent record
 
     expect(await ratingsOf()).toMatchObject({ rating: 4, reviewCount: 1 });
   });
+
+  test('search shows the same stars as the page: counted once rent backs the stay, dropped while hidden, back when shown', async () => {
+    const searchedOf = async () => {
+      const items = ((await call('/hostels')).body as { items: { id: string; rating: number | null; reviewCount: number }[] }).items;
+      const { rating, reviewCount } = items.find((i) => i.id === pro.hostel.id)!;
+      return { rating, reviewCount };
+    };
+    const r = await invite('2026-11-09');
+    expect((await call(`/me/residencies/${r.residencyId}/accept`, { token: r.token, method: 'POST' })).status).toBe(200);
+    setClock('2026-11-23T06:00:00Z');
+    const posted = await review(r.token);
+    expect(posted.status).toBe(200);
+    expect(await searchedOf()).toEqual({ rating: null, reviewCount: 0 });
+
+    const rent = { token: ownerToken, method: 'PUT', body: { month: '2026-11', amountPaid: 7000 } };
+    expect((await call(`/owner/hostels/${pro.hostel.id}/rent/${r.residencyId}`, rent)).status).toBe(200);
+    expect(await searchedOf()).toEqual({ rating: 4, reviewCount: 1 });
+
+    const hide = await call(`/admin/reviews/${posted.body.id}/hide`, { token: adminToken, body: { reason: 'Shares personal details' } });
+    expect(hide.status).toBe(200);
+    expect(await searchedOf()).toEqual({ rating: null, reviewCount: 0 });
+    expect(await ratingsOf()).toMatchObject({ rating: null, reviewCount: 0 });
+
+    expect((await call(`/admin/reviews/${posted.body.id}/unhide`, { token: adminToken, method: 'POST' })).status).toBe(200);
+    expect(await searchedOf()).toEqual({ rating: 4, reviewCount: 1 });
+  });
 });

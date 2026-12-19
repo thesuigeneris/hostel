@@ -1033,7 +1033,7 @@ with the S3 contract against MinIO; website browser **108/108**; app browser **6
 | JOBS-LOCK | Only one API instance at a time runs the scheduled jobs | `apps/api/src/services/jobs.ts` `runScheduledJobs`, `JOBS_LOCK_KEY` | `shared-state.test.ts` › another holder of the jobs lock makes this instance skip the run; › concurrent runs leave the lock free | verified |
 | LIMIT-PRUNE | Expired limit and view windows are deleted by the jobs | `apps/api/src/services/request-limits.ts` `pruneRateLimits`; `runJobs` `prunedRateLimits` | `shared-state.test.ts` › pruning removes only expired windows | verified |
 | S3-PHOTOS | Photos can be kept in an S3 compatible bucket chosen by `STORAGE=s3`, and production refuses an incomplete S3 configuration | `apps/api/src/lib/storage.ts` `S3Storage`, `storageFromEnv`, `S3_SETTINGS`; `apps/api/src/lib/config-check.ts` | `storage.test.ts`: the same contract on local disk and on MinIO (13 tests with `S3_TEST_ENDPOINT`, 8 without); config check cases | verified |
-| SEARCH-READ-MODEL | A per-hostel ranking kept current on each room and review change, so a search reads one page from an index instead of ranking every live hostel | none | none | open: a whole-city search aggregates every review and room of every live hostel (see "Search at realistic data sizes") |
+| SEARCH-READ-MODEL | A per-hostel ranking kept current on each room and review change, so a search reads one page from an index instead of ranking every live hostel | none | none | open: ratings are stored per hostel (RATING-TOTALS); a whole-city search still adds up the rooms of every live hostel and sorts them all |
 | DEP-DRIZZLE-ZOD | `drizzle-orm` 0.36.4 and `zod` 3.25.76 advisories | none | none | open: not reachable (identifiers come only from the schema; bodies are capped at 1 MB); upgrade as its own change |
 | MIGRATION-0029-DUPLICATES | Migration `0029` refuses a database that already holds food partners whose names differ only in case or spaces | none | the `hostels_stress` run below | open: a real instance merges such partners before upgrading |
 | LOAD-SOAK | Thirty minutes of steady load with memory, connections and latency sampled through the run | `bun run load` with thirty one-minute levels of 50 clients | the soak run below | verified: no latency drift, memory flat, connections constant |
@@ -1090,3 +1090,25 @@ for a minute; API sessions run with just-in-time compilation off. Gates: typeche
 | HTTP load, 5,000 hostels | `bun run load`, 10, 50, 100, 200, 400 clients, 15 s each, one API instance | before: 20, 20, 21, 27, 53 requests a second; p95 1,095, 3,521, 6,727, 10,114, 10,124 ms; 316 of 407 and 794 of 801 requests failed at 200 and 400 clients. after: 47, 51, 62, 65, 88 requests a second; p95 591, 1,473, 2,760, 5,853, 8,592 ms; no errors |
 | What bounds the load | 10 clients for 20 s, `docker stats` and `pg_stat_activity` every 2 s | Postgres 760 to 790% of 8 CPUs; almost every active statement was a whole-city search |
 | Foreign keys without an index | catalogue query over `pg_constraint` and `pg_index` | 48 columns; the 4 that everyday screens filter on are indexed by migration `0032` |
+
+## Stored rating totals (2026-12-19)
+
+`hostel_ratings` holds the count and the sum of each hostel's counted reviews. Every write that changes which reviews
+count (a review posted or edited, a review hidden or shown, a rent record that corroborates an owner-added stay)
+recounts that hostel in the same transaction, under a per-hostel advisory lock, so the last writer sees every commit.
+Search reads the totals by hostel key; the rating rule lives in `apps/api/src/db/hostel-ratings.ts` beside the
+recount. Gates: typecheck 4/4; lint 694 files; shared 98/98; website unit 27/27; app unit 75/75; API 426/426; website browser 111/111; app browser 67/67.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| RATING-TOTALS | Each hostel's counted review count and rating sum are stored and kept current by every write that changes them | `schema.ts` `hostelRatings`; `db/hostel-ratings.ts` `refreshHostelRating`, `refreshAllHostelRatings`; `services/residents.ts` `recordRent`, `upsertReview`, `moderateReview`; `db/seed.ts` `seed` | `hostel-ratings.test.ts` › after a full seed every hostel holds the totals a recount gives; › reviews posted and then edited at the same moment leave the totals equal to a recount (fails 3 of 3 runs without the lock); `resident-trust.test.ts` › search shows the same stars as the page: counted once rent backs the stay, dropped while hidden, back when shown; removing any one recount fails a test | verified |
+| RATING-BACKFILL | Existing hostels receive their totals when the table is created | migration `0033` backfill statement | `hostel-ratings.test.ts` › the backfill in the migration gives the same totals as a recount | verified |
+| SEARCH-RATINGS-READ | Search and the ranking anchor read the stored totals instead of every review | `search.ts` `ctes` (`rv`), `ratingPrior` | the search suites; the runs below | verified |
+
+| Check | Setup | Result |
+|---|---|---|
+| Search, 5,000 hostels | `bun run bench:search`, median of 11 runs | whole city 38 ms, page 5 50, big area 18, small area 8, text 21, near me 18, sharing and food 34, rated 4 and up 7 |
+| Search, 20,000 hostels | median of 11 runs | whole city 156 ms (319 before), big area 50 (110), small area 13 (23), text 75 (149), rated 4 and up 17 |
+| Search, 50,000 hostels (284 MB) | median of 11 runs | whole city 383 ms (961 before), big area 105 (288), small area 15 (24), text 189 (437), near me 185, sharing and food 322, rated 4 and up 34 |
+| A misestimated candidate set | `EXPLAIN ANALYZE`, big area at 50,000 hostels, totals joined through the candidate set | the planner expected 250 candidates, found 6,455 and rescanned them per row: 7,691 ms; joined by hostel key: 171 ms |
+| HTTP load, 5,000 hostels | `bun run load`, 10, 50, 100, 200, 400 clients, 15 s each, one API instance | 107, 119, 125, 127, 137 requests a second (47, 51, 62, 65, 88 before); p95 215, 631, 1,286, 2,864, 4,920 ms; no errors |

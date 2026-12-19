@@ -558,6 +558,15 @@ export const reviews = pgTable(
   ],
 );
 
+/** Count and sum of each hostel's counted reviews, kept current on every write that changes which reviews count. */
+export const hostelRatings = pgTable('hostel_ratings', {
+  hostelId: text('hostel_id')
+    .primaryKey()
+    .references(() => hostels.id, { onDelete: 'cascade' }),
+  reviewCount: integer('review_count').notNull().default(0),
+  ratingSum: integer('rating_sum').notNull().default(0),
+});
+
 export const reviewFlags = pgTable(
   'review_flags',
   {

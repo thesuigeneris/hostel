@@ -21,6 +21,7 @@ const config = z
 process.env.DATABASE_URL = config.BENCH_DATABASE_URL;
 const { getDb, closeDb } = await import('../db');
 const { runMigrations } = await import('../db/migrate');
+const { refreshAllHostelRatings } = await import('../db/hostel-ratings');
 const { clearRatingPrior, searchHostels } = await import('../services/search');
 
 /** Search shapes the public pages send, each timed on its own. */
@@ -43,6 +44,7 @@ const template = await Bun.file(new URL('./scale-data.sql', import.meta.url)).te
 const results = [];
 for (const hostels of config.BENCH_SIZES) {
   await client.begin((tx) => tx.unsafe(template.replaceAll('$HOSTELS', String(hostels))));
+  await refreshAllHostelRatings(getDb());
   await client.unsafe('analyze');
   clearRatingPrior();
   const [size] = await client`select pg_size_pretty(pg_database_size(current_database())) as size`;

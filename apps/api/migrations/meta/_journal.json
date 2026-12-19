@@ -232,6 +232,13 @@
       "when": 1797677065787,
       "tag": "0032_curved_jetstream",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797679259226,
+      "tag": "0033_gifted_spiral",
+      "breakpoints": true
     }
   ]
 }

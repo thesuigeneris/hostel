@@ -6,7 +6,6 @@ import { getDb } from '../db';
 import { clock } from '../lib/clock';
 import { photoUrl } from '../lib/uploads';
 import { slugify } from './listings';
-import { countsTowardRating } from './review-rating';
 
 type Search = z.output<typeof searchSchema>;
 
@@ -27,7 +26,7 @@ const startsWith = (text: string) => `${escapeLike(text)}%`;
 
 const and = (parts: SQL[]) => sql.join(parts, sql` and `);
 
-// Hostels matching the hostel filters, then the cheapest matching room, beds free and ratings for those hostels only.
+// Hostels matching the hostel filters, then the cheapest matching room and beds free for those hostels only; ratings are stored per hostel.
 function ctes(hostelWhere: SQL[], roomWhere: SQL[]) {
   return sql`
     with cand as (
@@ -37,8 +36,8 @@ function ctes(hostelWhere: SQL[], roomWhere: SQL[]) {
              count(*)::int as room_count
       from room_types r join cand on cand.id = r.hostel_id where ${and(roomWhere)} group by r.hostel_id
     ), rv as (
-      select reviews.hostel_id, round(avg(rating)::numeric, 1)::float as rating, count(*)::int as review_count, sum(rating)::float as rating_sum
-      from reviews join cand on cand.id = reviews.hostel_id where not hidden and ${countsTowardRating('reviews')} group by reviews.hostel_id
+      select s.hostel_id, round(s.rating_sum::numeric / s.review_count, 1)::float as rating, s.review_count, s.rating_sum::float as rating_sum
+      from hostel_ratings s where s.review_count > 0
     )`;
 }
 
@@ -47,14 +46,14 @@ export const RATING_PRIOR_TTL_MS = 60_000;
 let priorCache: { mean: number; at: number } | null = null;
 let priorLoad: Promise<number> | null = null;
 
-/** Mean of every counted review on a live hostel, recomputed at most once a minute since it scans every review. */
+/** Mean of every counted review on a live hostel, recomputed at most once a minute since it reads every live hostel's totals. */
 async function ratingPrior(): Promise<number> {
   const now = clock.now().getTime();
   if (priorCache && now >= priorCache.at && now - priorCache.at < RATING_PRIOR_TTL_MS) return priorCache.mean;
   priorLoad ??= (async () => {
     const [row] = (await getDb().execute(sql`
-      select coalesce(avg(r.rating)::float, 0) as mean
-      from reviews r join hostels x on x.id = r.hostel_id and x.status = 'live' where not r.hidden and ${countsTowardRating('r')}
+      select coalesce(sum(s.rating_sum)::float / nullif(sum(s.review_count), 0), 0) as mean
+      from hostel_ratings s join hostels x on x.id = s.hostel_id and x.status = 'live'
     `)) as unknown as { mean: number }[];
     priorCache = { mean: Number(row?.mean ?? 0), at: now };
     return priorCache.mean;
