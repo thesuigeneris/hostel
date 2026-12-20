@@ -830,5 +830,8 @@ export type OwnerInsights = {
   };
 };
 
+/** One hostel on the owner home, with its detail and insights; either is null when that part could not be loaded. */
+export type OwnerHomeHostel = { hostel: Hostel; detail: OwnerHostelDetail | null; insights: OwnerInsights | null };
+
 /** Owner Issues tab badges: issues waiting over a day for the hostel's first answer, in total and per hostel. */
 export type OwnerIssueSummary = { needsResponse: number; byHostel: Record<string, number> };

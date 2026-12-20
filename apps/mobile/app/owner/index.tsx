@@ -36,20 +36,15 @@ function OwnerOrTeam() {
 
 function OwnerHome() {
   const s = useLoad(async () => {
-    const [hostels, visits, issues, summary, team] = await Promise.all([
-      api.owner.hostels(),
+    const [home, visits, issues, summary, team] = await Promise.all([
+      api.owner.home(),
       api.owner.visits('new'),
       api.owner.issues(),
       api.owner.issueSummary().catch(() => ({ needsResponse: 0, byHostel: {} as Record<string, number> })),
       api.me.team(),
     ]);
-    // Each hostel loads on its own, so one that fails is marked on its card instead of blanking the whole home screen.
-    const rows = await Promise.all(
-      hostels.map(async (hostel) => {
-        const [detail, insight] = await Promise.allSettled([api.owner.hostel(hostel.id), api.owner.insights(hostel.id)]);
-        return { hostel, detail: detail.status === 'fulfilled' ? detail.value : null, insight: insight.status === 'fulfilled' ? insight.value : null };
-      }),
-    );
+    // One request carries every hostel; a part that failed arrives as null and is marked on that hostel's card.
+    const rows = home.map(({ hostel, detail, insights }) => ({ hostel, detail, insight: insights }));
     return { rows, visits, issues, summary, team };
   });
   const gate = whileLoading(s);

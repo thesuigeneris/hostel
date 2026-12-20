@@ -59,6 +59,7 @@ import type {
   MySubscription,
   MyVisit,
   OtpSent,
+  OwnerHomeHostel,
   OwnerHostelDetail,
   OwnerInvoice,
   OwnerPayouts,
@@ -290,6 +291,7 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
     },
     owner: {
       hostels: () => request<Hostel[]>('/owner/hostels'),
+      home: () => request<OwnerHomeHostel[]>('/owner/home'),
       hostel: (id: string) => request<OwnerHostelDetail>(`/owner/hostels/${seg(id)}`),
       create: (input: HostelInput) => request<Hostel>('/owner/hostels', { body: input }),
       update: (id: string, input: HostelUpdateInput) => request<Hostel>(`/owner/hostels/${seg(id)}`, { method: 'PATCH', body: input }),

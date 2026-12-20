@@ -25,26 +25,23 @@ export default async function OwnerHome() {
       </>
     );
   }
-  const [hostels, visits, issues, summary, enquiries] = await Promise.all([
-    client.owner.hostels(),
+  const [home, visits, issues, summary, enquiries] = await Promise.all([
+    client.owner.home(),
     client.owner.visits('new'),
     client.owner.issues(),
     issueSummary(),
     client.owner.visitSummary(),
   ]);
-  const [details, insights] = await Promise.all([
-    Promise.all(hostels.map((h) => client.owner.hostel(h.id))),
-    Promise.all(hostels.map((h) => client.owner.insights(h.id))),
-  ]);
-  const insightFor = new Map(insights.map((i) => [i.hostelId, i]));
   const openIssues = issues.filter((i) => i.status !== 'resolved' && i.status !== 'closed');
-  const freeBeds = details.reduce((n, h) => n + h.roomTypes.reduce((m, r) => m + r.bedsAvailable, 0), 0);
+  const freeBeds = home.reduce((n, { detail }) => n + (detail?.roomTypes.reduce((m, r) => m + r.bedsAvailable, 0) ?? 0), 0);
+  // A hostel whose detail or insights failed to load is marked on its own card instead of failing the whole page.
+  const partial = home.some((r) => !r.detail || !r.insights);
   const today = istDate();
 
   return (
     <>
       <PageHeader title="Your hostels" actions={<LinkButton href="/owner/hostels/new">Add a hostel</LinkButton>} />
-      {hostels.length === 0 ? (
+      {home.length === 0 ? (
         <Empty
           title="List your first hostel"
           action={<LinkButton href="/owner/hostels/new">List your hostel free</LinkButton>}
@@ -54,8 +51,13 @@ export default async function OwnerHome() {
         </Empty>
       ) : (
         <>
+          {partial && (
+            <p className="mb-4 rounded-xl border border-food/50 bg-food-soft px-3 py-2 text-sm text-ink">
+              Some hostel details did not load, so the figures may be incomplete. <Link href="/owner">Try again</Link>
+            </p>
+          )}
           <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Hostels" value={hostels.length} hint={`${hostels.filter((h) => h.status === 'live').length} live`} />
+            <Stat label="Hostels" value={home.length} hint={`${home.filter((r) => r.hostel.status === 'live').length} live`} />
             <Stat label="Free beds" value={freeBeds} hint="Keep this current so tenants call at the right time" />
             <Stat
               label="New visit requests"
@@ -69,8 +71,20 @@ export default async function OwnerHome() {
             />
           </div>
           <div className="grid gap-4 md:grid-cols-2">
-            {details.map((h) => {
-              const i = insightFor.get(h.id);
+            {home.map(({ hostel, detail: h, insights: i }) => {
+              if (!h) {
+                return (
+                  <Card key={hostel.id} className="flex flex-col">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <Link href={`/owner/hostels/${hostel.id}`} className="text-lg font-semibold [overflow-wrap:anywhere]">{hostel.name}</Link>
+                        <div className="text-sm text-ink-soft">{hostel.area} · details did not load</div>
+                      </div>
+                      <StatusBadge kind="hostel" status={hostel.status} />
+                    </div>
+                  </Card>
+                );
+              }
               const step = ownerNextStep(
                 {
                   status: h.status,
@@ -105,6 +119,7 @@ export default async function OwnerHome() {
                     {h.ratings.rating !== null && ` · ★ ${h.ratings.rating.toFixed(1)} (${h.ratings.reviewCount})`}
                   </div>
                   {h.status === 'live' && i && <InsightsRow hostelId={h.id} insights={i} />}
+                  {!i && <p className="mt-3 text-sm text-ink-soft">The plan bill could not be checked just now.</p>}
                   <div className={cx('mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm', STEP_TONE[step.tone])}>
                     <p className="min-w-0 [overflow-wrap:anywhere]">
                       <span className="sr-only">Next step: </span>

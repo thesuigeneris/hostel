@@ -33,6 +33,7 @@ import { hostelIdsFor } from '../services/access';
 import { openReports, ownerIssues } from '../services/community';
 import { ownerIssueSummary } from '../services/issue-response';
 import { ownerInsights } from '../services/insights';
+import { ownerHome } from '../services/owner-home';
 import { copyLastWeek, headcount, ownerMenu, saveMenu, subscribers } from '../services/food';
 import {
   addPhoto,
@@ -67,6 +68,7 @@ export const ownerRoutes = new Hono<AppEnv>()
   // Owners and admins; a hostel's manager or warden only on the routes their role grants (PRP-23).
   .use('/owner/*', requireAuth(), ownerArea)
   .get('/owner/hostels', async (c) => c.json(await ownerHostels(c.get('user'))))
+  .get('/owner/home', async (c) => c.json(await ownerHome(c.get('user'))))
   .post('/owner/hostels', async (c) => c.json(await createHostel(c.get('user'), await parseBody(c, hostelInputSchema)), 201))
   .get('/owner/hostels/:id', async (c) => c.json(await ownerHostelDetail(c.get('user'), c.req.param('id'))))
   .patch('/owner/hostels/:id', async (c) =>

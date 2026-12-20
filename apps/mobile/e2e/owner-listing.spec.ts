@@ -232,28 +232,54 @@ test('the plan screen, My Stay and subscribe reload when the app comes back from
   expect(errors).toEqual([]);
 });
 
+type HomeRow = { hostel: { id: string }; detail: unknown; insights: unknown };
+
+/** Rewrites the next owner home answer once it is armed, as if parts of it had failed to load on the server. */
+async function degradeHomeOnce(page: Page, change: (rows: HomeRow[]) => void) {
+  const armed = { on: false };
+  await page.route((url) => onApi(url) && url.pathname === '/owner/home', async (route) => {
+    if (!armed.on) return route.fallback();
+    armed.on = false;
+    const response = await route.fetch();
+    const rows = (await response.json()) as HomeRow[];
+    change(rows);
+    await route.fulfill({ response, json: rows });
+  });
+  return armed;
+}
+
 test('one hostel that fails to load is marked on its own card; the rest of the home screen still shows', async ({ page }) => {
   const errors = pageErrors(page);
   const owned: { id: string }[] = await call('/owner/hostels', { token: await token(PHONE.owner) });
   const sunrise = await hostelIdOf('sunrise-residency-gachibowli');
   const blueroof = await hostelIdOf('blueroof-kondapur');
-  const detail = await failOnce(page, (url, method) => method === 'GET' && url.pathname === `/owner/hostels/${sunrise}`);
-  const billing = await failOnce(page, (url, method) => method === 'GET' && url.pathname === `/owner/hostels/${blueroof}/insights`);
+  const degraded = await degradeHomeOnce(page, (rows) => {
+    for (const row of rows) {
+      if (row.hostel.id === sunrise) row.detail = null;
+      if (row.hostel.id === blueroof) row.insights = null;
+    }
+  });
   await logIn(page, PHONE.owner);
-  detail.on = true;
-  billing.on = true;
+  degraded.on = true;
+  const homeReads = requestsTo(page, 'GET', /^\/owner\/home$/);
+  const hostelReads = requestsTo(page, 'GET', /^\/owner\/hostels\/[^/]+(\/insights)?$/);
   await page.goto('/owner');
   const partial = page.getByText('Some hostel details did not load, so the figures may be incomplete.');
   await expect(partial).toBeVisible();
   await expect(page.getByText(/· details did not load$/)).toHaveCount(1);
   await expect(page.getByText('The plan bill could not be checked just now.')).toHaveCount(1);
   await expect(page.getByRole('link', { name: /^Manage / })).toHaveCount(owned.length);
+  // Every hostel arrives in one request; the home screen never reads hostels one at a time.
+  expect(homeReads).toHaveLength(1);
+  expect(hostelReads).toEqual([]);
 
   await page.getByRole('button', { name: 'Try again' }).click();
   await expect(partial).toHaveCount(0);
   await expect(page.getByText(/· details did not load$/)).toHaveCount(0);
   await expect(page.getByText('The plan bill could not be checked just now.')).toHaveCount(0);
   await expect(page.getByRole('link', { name: /^Manage / })).toHaveCount(owned.length);
+  expect(homeReads).toHaveLength(2);
+  expect(hostelReads).toEqual([]);
   expect(errors).toEqual([]);
 });
 
