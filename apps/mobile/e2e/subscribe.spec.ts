@@ -72,5 +72,11 @@ test('logging in on the subscribe screen never shows the purchase form to a pers
   await expect(page.getByText('The bed is released. Pick a room and food plan again.')).toBeVisible();
   await expect(form).toBeVisible();
   expect(cancels).toHaveLength(1);
+
+  // A fresh open while signed in reads the hostel once, after the session check rather than before it.
+  const hostelReads = requestsTo(page, 'GET', new RegExp(`^/hostels/${h.slug}$`));
+  await page.reload();
+  await expect(form).toBeVisible();
+  expect(hostelReads).toHaveLength(1);
   expect(errors).toEqual([]);
 });

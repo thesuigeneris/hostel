@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { logIn, OTP, PHONE, pageErrors } from './helpers';
+import { closeContexts, logIn, newPage, OTP, PHONE, pageErrors } from './helpers';
 
 // PRP-22 in the app: the owner reminds a resident from the rent tracker; the resident sees it on My Stay and says "Got it".
 
@@ -20,6 +20,8 @@ async function token(phone: string): Promise<string> {
   return (await call('/auth/verify', { body: { phone, otp: OTP } })).token;
 }
 
+test.afterEach(closeContexts);
+
 test('an owner reminds a resident in the app; the resident sees it on My Stay and acknowledges it', async ({ browser }) => {
   const owner = await token(PHONE.owner);
   const hostels: { id: string; status: string; name: string }[] = await call('/owner/hostels', { token: owner });
@@ -34,7 +36,7 @@ test('an owner reminds a resident in the app; the resident sees it on My Stay an
   const added = await call(`/owner/hostels/${hostel.id}/residents`, { token: owner, body: { phone: RESIDENT, name: 'Nikhil Rao', monthlyRent: 9000, startDate: today } });
   await call(`/me/residencies/${added.id}/accept`, { token: await token(RESIDENT), method: 'POST' });
 
-  const ownerPage = await (await browser.newContext()).newPage();
+  const ownerPage = await newPage(browser);
   const errors = pageErrors(ownerPage);
   await logIn(ownerPage, PHONE.owner);
   await ownerPage.goto(`/owner/hostels/${hostel.id}/rent`);
@@ -48,7 +50,7 @@ test('an owner reminds a resident in the app; the resident sees it on My Stay an
   await expect(ownerPage.getByText(/^Reminded .* · not seen yet$/)).toBeVisible();
   await expect(ownerPage.getByRole('button', { name: 'Remind Nikhil Rao in the app' })).toHaveCount(0);
 
-  const residentPage = await (await browser.newContext()).newPage();
+  const residentPage = await newPage(browser);
   errors.push(...pageErrors(residentPage));
   await logIn(residentPage, RESIDENT);
   await residentPage.goto('/stay');

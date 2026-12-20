@@ -27,10 +27,11 @@ import { confirm } from '@/lib/confirm';
 export default function Subscribe() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const { user, ready } = useAuth();
+  // The first load waits for the session check, so a signed-in person's screen is read once rather than once as a guest.
   const { data, error, loading, reload } = useLoad(async () => {
     const [h, mine] = await Promise.all([api.hostels.get(slug), user ? api.me.subscription() : Promise.resolve(null)]);
     return { h, mine, userId: user?.id ?? null };
-  }, [slug, user?.id]);
+  }, [slug, user?.id], !ready);
   const [roomId, setRoomId] = useState<string | null>(null);
   const [plan, setPlan] = useState<MealPlan>('full');
   const [diet, setDiet] = useState<Diet>('veg');

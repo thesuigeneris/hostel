@@ -15,8 +15,8 @@ export function useReloadOnReturn(reload: () => unknown) {
   }, []);
 }
 
-/** Loads data when the screen gains focus, and again on pull-to-refresh or `reload()`. */
-export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
+/** Loads data when the screen gains focus, and again on pull-to-refresh or `reload()`; while `wait` is true the load is held. */
+export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = [], wait = false) {
   const [data, setData] = useState<T | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -46,8 +46,8 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
 
   useFocusEffect(
     useCallback(() => {
-      run();
-    }, [run]),
+      if (!wait) run();
+    }, [run, wait]),
   );
 
   return { data, error, loading, refreshing, reload: () => run(), refresh: () => run(true), setData };

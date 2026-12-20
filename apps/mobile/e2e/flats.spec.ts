@@ -74,8 +74,11 @@ test('a seeker finds an approved room, asks to see it, and gets the number once 
 
   const { received } = await call('/flats/mine', { token: lister });
   await call(`/flats/requests/${received[0].id}/accept`, { token: lister, method: 'POST' });
+  // A fresh open while signed in reads the flat once, after the session check rather than before it.
+  const flatReads = requestsTo(page, 'GET', new RegExp(`^/flats/${id}$`));
   await page.reload();
   await expect(page.getByText(`+91 ${RAVI}`)).toBeVisible();
+  expect(flatReads).toHaveLength(1);
 
   // A sent report clears its reason, so the same report cannot go twice.
   const reason = page.getByLabel('What’s wrong with this listing');

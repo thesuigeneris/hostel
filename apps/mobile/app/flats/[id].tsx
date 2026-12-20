@@ -17,11 +17,12 @@ import { useLoad } from '@/lib/useLoad';
 /** A live flat or room. The address stays hidden; the lister's number shows once they accept. */
 export default function FlatScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { user } = useAuth();
+  const { user, ready } = useAuth();
+  // The first load waits for the session check, so a signed-in person never sees the guest view first.
   const s = useLoad(async () => {
     const [flat, mine] = await Promise.all([api.flats.get(id), user ? api.flats.mine() : Promise.resolve(null)]);
     return { flat, mine };
-  }, [id, user?.id]);
+  }, [id, user?.id], !ready);
   const a = useAction();
   const today = istDate();
   const [date, setDate] = useState(addDays(today, 1));

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { logIn, OTP, PHONE, pageErrors } from './helpers';
+import { closeContexts, logIn, newPage, OTP, PHONE, pageErrors } from './helpers';
 
 // PRP-20 in the app: the owner records a deposit on the register; the resident sees it on their stay.
 
@@ -20,6 +20,8 @@ async function token(phone: string): Promise<string> {
   return (await call('/auth/verify', { body: { phone, otp: OTP } })).token;
 }
 
+test.afterEach(closeContexts);
+
 test('an owner records a deposit in the app, and the resident sees it on their stay', async ({ browser }) => {
   const owner = await token(PHONE.owner);
   const hostels: { id: string; status: string }[] = await call('/owner/hostels', { token: owner });
@@ -34,7 +36,7 @@ test('an owner records a deposit in the app, and the resident sees it on their s
   const added = await call(`/owner/hostels/${hostelId}/residents`, { token: owner, body: { phone: RESIDENT, name: 'Imran Khan', monthlyRent: 8000, startDate: today } });
   await call(`/me/residencies/${added.id}/accept`, { token: await token(RESIDENT), method: 'POST' });
 
-  const ownerPage = await (await browser.newContext()).newPage();
+  const ownerPage = await newPage(browser);
   const errors = pageErrors(ownerPage);
   await logIn(ownerPage, PHONE.owner);
   await ownerPage.goto(`/owner/hostels/${hostelId}/residents`);
@@ -57,7 +59,7 @@ test('an owner records a deposit in the app, and the resident sees it on their s
   expect((await formCheck.boundingBox())!.y).toBeLessThan((await register.boundingBox())!.y);
   await expect(saved).toHaveCount(0);
 
-  const residentPage = await (await browser.newContext()).newPage();
+  const residentPage = await newPage(browser);
   await logIn(residentPage, RESIDENT);
   await residentPage.goto(`/home/${hostelId}`);
   await expect(residentPage.getByText('Your deposit')).toBeVisible();
