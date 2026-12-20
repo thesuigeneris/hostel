@@ -209,6 +209,25 @@ describe('I6: me-too', () => {
     }
     expect((await detail(b, id)).upvotes).toBe(1);
   });
+
+  test('taking a me-too back lowers the count once; the reporter, the hostel, an outsider or an unknown issue cannot', async () => {
+    const a = await resident('Anil Kumar');
+    const b = await resident('Bina');
+    const id = await report(a);
+    const unvote = (token?: string, target = id) => call(`/issues/${target}/upvote`, { token, method: 'DELETE' });
+    expect((await call(`/issues/${id}/upvote`, { token: b, method: 'PUT' })).body.upvotes).toBe(1);
+    const back = await unvote(b);
+    expect(back.status).toBe(200);
+    expect(back.body).toMatchObject({ id, upvotes: 0 });
+    expect((await unvote(b)).body.upvotes).toBe(0);
+
+    expect((await unvote(a)).status).toBe(409);
+    expect((await unvote(ownerToken)).status).toBe(403);
+    expect((await unvote((await newTenant('Outsider')).token)).status).toBe(404);
+    expect((await unvote(b, 'iss_missing')).status).toBe(404);
+    expect((await unvote()).status).toBe(401);
+    expect((await detail(a, id)).upvotes).toBe(0);
+  });
 });
 
 describe('I7: other residents never learn who reported', () => {

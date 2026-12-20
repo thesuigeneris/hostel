@@ -49,6 +49,93 @@ describe('board likes', () => {
   });
 });
 
+describe('board posts and comments', () => {
+  async function board() {
+    const a = await newTenant('Anil Kumar');
+    const b = await newTenant('Bina Shah');
+    await activeSubscriber(a.token, hostel.id, room.id);
+    await activeSubscriber(b.token, hostel.id, room.id);
+    const outsider = await newTenant('Outsider');
+    return { a: a.token, b: b.token, outsider: outsider.token };
+  }
+  const post = async (token: string, body: string) => (await call(`/hostels/${hostel.id}/community`, { token, body: { kind: 'general', body } })).body.id as string;
+  const feed = async (token: string) => (await call(`/hostels/${hostel.id}/community`, { token })).body as { id: string; comments: { id: string }[] }[];
+  const remove = (path: string, token?: string) => call(path, { token, method: 'DELETE' });
+
+  test('the author or the hostel deletes a post with its comments; another resident, an outsider or an unknown id cannot', async () => {
+    const { a, b, outsider } = await board();
+    const mine = await post(a, 'Lost a blue umbrella');
+    const theirs = await post(b, 'Selling a study lamp');
+    const comment = (await call(`/posts/${mine}/comments`, { token: b, body: { body: 'Saw one at the gate' } })).body.id as string;
+
+    const refused = await remove(`/posts/${mine}`, b);
+    expect(refused.status).toBe(403);
+    expect((await remove(`/posts/${mine}`, outsider)).status).toBe(404);
+    expect((await remove('/posts/pst_missing', a)).status).toBe(404);
+    expect((await remove(`/posts/${mine}`)).status).toBe(401);
+    expect((await feed(b)).map((p) => p.id).sort()).toEqual([mine, theirs].sort());
+
+    expect((await remove(`/posts/${mine}`, a)).body).toEqual({ ok: true });
+    expect((await remove(`/posts/${mine}`, a)).status).toBe(404);
+    expect((await remove(`/comments/${comment}`, b)).status).toBe(404);
+    expect((await call(`/posts/${mine}/like`, { token: b, method: 'PUT' })).status).toBe(404);
+    expect((await remove(`/posts/${theirs}`, ownerToken)).body).toEqual({ ok: true });
+    expect(await feed(a)).toEqual([]);
+  });
+
+  test('only the hostel hides a comment, which resolves its report; the author or the hostel deletes it', async () => {
+    const { a, b, outsider } = await board();
+    const id = await post(a, 'Movie night on Friday?');
+    const comment = (await call(`/posts/${id}/comments`, { token: b, body: { body: 'Call me on my number' } })).body.id as string;
+    expect((await call(`/comments/${comment}/report`, { token: a, body: { reason: 'Shares a phone number' } })).body).toEqual({ ok: true });
+    expect((await call('/owner/reports', { token: ownerToken })).body).toMatchObject([{ targetType: 'comment', targetId: comment, reason: 'Shares a phone number' }]);
+
+    const hide = (token: string | undefined, body: unknown = { hidden: true }, target = comment) => call(`/comments/${target}`, { token, method: 'PATCH', body });
+    expect((await hide(a)).status).toBe(403);
+    expect((await hide(b)).status).toBe(403);
+    expect((await hide(outsider)).status).toBe(404);
+    expect((await hide(ownerToken, { hidden: true }, 'cmt_missing')).status).toBe(404);
+    expect((await hide(undefined)).status).toBe(401);
+    for (const body of [{}, { hidden: 'yes' }, { hidden: null }]) expect((await hide(ownerToken, body)).status).toBe(400);
+    expect((await feed(a))[0]!.comments.map((c) => c.id)).toEqual([comment]);
+
+    expect((await hide(ownerToken)).body).toEqual({ ok: true });
+    expect((await feed(a))[0]!.comments).toEqual([]);
+    expect((await feed(b))[0]!.comments).toEqual([]);
+    expect((await feed(ownerToken))[0]!.comments).toMatchObject([{ id: comment, hidden: true }]);
+    expect((await call('/owner/reports', { token: ownerToken })).body).toEqual([]);
+    expect((await hide(ownerToken, { hidden: false })).body).toEqual({ ok: true });
+    expect((await feed(a))[0]!.comments.map((c) => c.id)).toEqual([comment]);
+
+    expect((await remove(`/comments/${comment}`, a)).status).toBe(403);
+    expect((await remove(`/comments/${comment}`, outsider)).status).toBe(404);
+    expect((await remove('/comments/cmt_missing', b)).status).toBe(404);
+    expect((await remove(`/comments/${comment}`)).status).toBe(401);
+    expect((await remove(`/comments/${comment}`, b)).body).toEqual({ ok: true });
+    expect((await remove(`/comments/${comment}`, b)).status).toBe(404);
+    expect((await feed(a))[0]!.comments).toEqual([]);
+  });
+
+  test('a comment report needs a reason and a reachable comment; an owner sees only reports from their own hostels', async () => {
+    const { a, b, outsider } = await board();
+    const id = await post(a, 'Water cooler is leaking');
+    const comment = (await call(`/posts/${id}/comments`, { token: b, body: { body: 'Rude words here' } })).body.id as string;
+    const report = (token: string | undefined, body: unknown, target = comment) => call(`/comments/${target}/report`, { token, body });
+    for (const body of [{}, { reason: '' }, { reason: '   ' }, { reason: 'no' }, { reason: 'x'.repeat(301) }]) expect((await report(a, body)).status).toBe(400);
+    expect((await report(outsider, { reason: 'Rude words' })).status).toBe(404);
+    expect((await report(a, { reason: 'Rude words' }, 'cmt_missing')).status).toBe(404);
+    expect((await report(undefined, { reason: 'Rude words' })).status).toBe(401);
+    expect((await report(a, { reason: 'x'.repeat(300) })).body).toEqual({ ok: true });
+    expect((await report(a, { reason: 'Rude words again' })).body).toEqual({ ok: true });
+    expect((await call('/owner/reports', { token: ownerToken })).body).toMatchObject([{ targetId: comment, reason: 'x'.repeat(300) }]);
+
+    const otherOwner = await newOwner();
+    expect((await call('/owner/reports', { token: otherOwner })).body).toEqual([]);
+    expect((await call('/owner/reports', { token: a })).status).toBe(403);
+    expect((await call('/owner/reports')).status).toBe(401);
+  });
+});
+
 describe('page views and owner insights', () => {
   test('anyone can record a view; owners on Pro/Partner see 30-day views, Free sees them locked', async () => {
     // Three visitors (a visitor counts once per half hour; see admin-limits.test.ts), then one more the next day.

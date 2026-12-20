@@ -109,6 +109,38 @@ describe('offers', () => {
     expect(bad.status).toBe(400);
   });
 
+  test('brands list by name; an admin switches an offer off and on again; an unknown offer or a bad body is refused', async () => {
+    expect((await call('/admin/brands', { token: adminToken })).body).toEqual([]);
+    const zeta = await brand('Zeta Meals');
+    const alpha = await brand('Alpha Laundry');
+    const brands = (await call('/admin/brands', { token: adminToken })).body as { id: string; name: string; active: boolean }[];
+    expect(brands.map((x) => [x.id, x.name, x.active])).toEqual([
+      [alpha, 'Alpha Laundry', true],
+      [zeta, 'Zeta Meals', true],
+    ]);
+
+    const id = await offer(zeta);
+    const t = await newTenant();
+    expect(await visible(t.token)).toEqual([id]);
+    const off = await call(`/admin/offers/${id}`, { token: adminToken, method: 'PATCH', body: { active: false } });
+    expect(off.status).toBe(200);
+    expect(off.body).toMatchObject({ id, active: false, brand: { id: zeta, name: 'Zeta Meals' } });
+    expect(await visible(t.token)).toEqual([]);
+    expect((await call(`/admin/offers/${id}`, { token: adminToken, method: 'PATCH', body: { active: true } })).body).toMatchObject({ id, active: true });
+    expect(await visible(t.token)).toEqual([id]);
+
+    expect((await call('/admin/offers/ofr_missing', { token: adminToken, method: 'PATCH', body: { active: false } })).status).toBe(404);
+    for (const body of [{}, { active: 'no' }, { active: null }]) {
+      expect((await call(`/admin/offers/${id}`, { token: adminToken, method: 'PATCH', body })).status).toBe(400);
+    }
+    expect((await call('/admin/brands', { token: t.token })).status).toBe(403);
+    expect((await call(`/admin/offers/${id}`, { token: t.token, method: 'PATCH', body: { active: false } })).status).toBe(403);
+    expect((await call(`/admin/offers/${id}`, { method: 'PATCH', body: { active: false } })).status).toBe(401);
+    expect(await visible(t.token)).toEqual([id]);
+    const switched = (await getDb().select().from(schema.auditEvents)).filter((a) => a.action === 'offer.update').map((a) => a.summary);
+    expect(switched.sort()).toEqual(['Zeta Meals: 20% off your first order switched off', 'Zeta Meals: 20% off your first order switched on']);
+  });
+
   test('my export has my claims; deleting my account removes them, and the brand keeps its count', async () => {
     const id = await offer(await brand());
     const t = await newTenant();

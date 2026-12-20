@@ -194,6 +194,23 @@ describe('search', () => {
     expect(res.body.map((a: { area: string }) => a.area)).toEqual(['Ameerpet', 'Gachibowli', 'Madhapur']);
     expect(res.body[0].slug).toBe('ameerpet');
   });
+
+  test('sitemap data lists each live hostel by slug and area, and the areas; a draft is left out', async () => {
+    const draft = await call('/owner/hostels', {
+      token: ownerToken,
+      body: { name: 'Delta', area: 'Kondapur', lat: 17.46, lng: 78.36, genderType: 'boys', contactPhone: '9876500004' },
+    });
+    expect(draft.status).toBe(201);
+    const res = await call('/sitemap-data');
+    expect(res.status).toBe(200);
+    const hostels = res.body.hostels as { slug: string; area: string }[];
+    expect(hostels.map((h) => h.area).sort()).toEqual(['Ameerpet', 'Gachibowli', 'Madhapur']);
+    expect(hostels.every((h) => Object.keys(h).sort().join() === 'area,slug')).toBe(true);
+    const searchable = ((await call('/hostels?limit=50')).body.items as { slug: string }[]).map((h) => h.slug);
+    expect(hostels.map((h) => h.slug).sort()).toEqual(searchable.sort());
+    expect(hostels.map((h) => h.slug)).not.toContain(draft.body.slug);
+    expect(res.body.areas).toEqual((await call('/areas')).body);
+  });
 });
 
 describe('visit requests', () => {

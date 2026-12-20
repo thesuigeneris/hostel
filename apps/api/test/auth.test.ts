@@ -219,6 +219,17 @@ describe('sessions', () => {
     expect((await call('/me', { token })).status).toBe(401);
   });
 
+  test('logout ends only the session it is sent with; without one, or a second time, it is refused', async () => {
+    const phone = await login('9876543210');
+    const laptop = await login('9876543210');
+    expect((await call('/auth/logout', { method: 'POST' })).status).toBe(401);
+    expect((await call('/auth/logout', { token: 'nope', method: 'POST' })).status).toBe(401);
+    expect((await call('/auth/logout', { token: phone, method: 'POST' })).body).toEqual({ ok: true });
+    expect((await call('/auth/logout', { token: phone, method: 'POST' })).status).toBe(401);
+    expect((await call('/me', { token: phone })).status).toBe(401);
+    expect((await call('/me', { token: laptop })).status).toBe(200);
+  });
+
   test('a pinned app clock never ends a session, whichever way it was signed in', async () => {
     setClock('2020-01-01T06:00:00Z');
     try {

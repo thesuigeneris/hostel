@@ -58,6 +58,59 @@ describe('menus', () => {
     expect(res.status).toBe(402);
     expect(res.body.error).toBe('plan_required');
   });
+
+  test('the owner reads a saved week, or null for an empty one; not a Tuesday, a bad date, another owner or a tenant', async () => {
+    const read = (token: string | undefined, weekStart: string, hostelId = hostel.id) => call(`/owner/hostels/${hostelId}/menus/${weekStart}`, { token });
+    const empty = await read(ownerToken, '2026-11-09');
+    expect(empty.status).toBe(200);
+    expect(empty.body).toBeNull();
+    await call(`/owner/hostels/${hostel.id}/menus/2026-11-09`, { token: ownerToken, method: 'PUT', body: week('South Indian week') });
+    const saved = (await read(ownerToken, '2026-11-09')).body;
+    expect(saved).toMatchObject({ hostelId: hostel.id, weekStart: '2026-11-09', theme: 'South Indian week' });
+    expect(saved.items.map((i: { date: string; meal: string }) => `${i.date} ${i.meal}`).slice(0, 4)).toEqual(['2026-11-09 breakfast', '2026-11-09 lunch', '2026-11-09 dinner', '2026-11-10 breakfast']);
+    expect((await read(ownerToken, '2026-11-16')).body).toBeNull();
+
+    expect((await read(ownerToken, '2026-11-10')).status).toBe(400);
+    for (const bad of ['2026-02-30', '09-11-2026', 'monday']) expect({ bad, status: (await read(ownerToken, bad)).status }).toEqual({ bad, status: 400 });
+    expect((await read(await newOwner(), '2026-11-09')).status).toBe(404);
+    expect((await read((await newTenant()).token, '2026-11-09')).status).toBe(403);
+    expect((await read(undefined, '2026-11-09')).status).toBe(401);
+    expect((await read(ownerToken, '2026-11-09', 'hst_missing')).status).toBe(404);
+  });
+
+  test('the headcount is for the hostel’s own owner only, on a real date', async () => {
+    const count = (token: string | undefined, query = '') => call(`/owner/hostels/${hostel.id}/headcount${query}`, { token });
+    expect((await count(ownerToken)).status).toBe(200);
+    expect((await count(ownerToken, '?date=2026-11-31')).status).toBe(400);
+    expect((await count(ownerToken, '?date=tomorrow')).status).toBe(400);
+    expect((await count(await newOwner())).status).toBe(404);
+    expect((await count((await newTenant()).token)).status).toBe(403);
+    expect((await count(undefined)).status).toBe(401);
+  });
+});
+
+describe('room types', () => {
+  test('an owner deletes an unused room type; another owner, a tenant, an unknown room or a room in use cannot', async () => {
+    const added = await call(`/owner/hostels/${hostel.id}/rooms`, { token: ownerToken, body: { sharing: '3-sharing', monthlyRent: 8000, totalBeds: 6, bedsAvailable: 6 } });
+    expect(added.status).toBe(201);
+    const extra = added.body.id as string;
+    const remove = (token: string | undefined, roomId: string) => call(`/owner/rooms/${roomId}`, { token, method: 'DELETE' });
+
+    expect((await remove(await newOwner(), extra)).status).toBe(404);
+    expect((await remove((await newTenant()).token, extra)).status).toBe(403);
+    expect((await remove(undefined, extra)).status).toBe(401);
+    expect((await remove(ownerToken, 'rmt_missing')).status).toBe(404);
+    expect((await call(`/hostels/${hostel.slug}`)).body.roomTypes.map((r: { id: string }) => r.id)).toContain(extra);
+
+    expect((await remove(ownerToken, extra)).body).toEqual({ ok: true });
+    expect((await remove(ownerToken, extra)).status).toBe(404);
+    expect((await call(`/hostels/${hostel.slug}`)).body.roomTypes.map((r: { id: string }) => r.id)).toEqual([room.id]);
+
+    await activeSubscriber((await newTenant()).token, hostel.id, room.id);
+    const inUse = await remove(ownerToken, room.id);
+    expect(inUse.status).toBe(409);
+    expect(inUse.body).toMatchObject({ error: 'invalid_state', message: 'This room type has subscriptions; set beds free to 0 instead' });
+  });
 });
 
 describe('meal skips and headcount', () => {

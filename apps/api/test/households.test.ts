@@ -75,6 +75,72 @@ describe('members', () => {
       expect({ path, status: (await call(path, { token: outsider.token, body })).status }).toEqual({ path, status: 404 });
     }
   });
+
+  test('my UPI ID shows to the others and clears with null; a bad ID, an outsider or someone who left is refused', async () => {
+    const f = await flat();
+    const upi = (token: string | undefined, body: unknown, id = f.id) => call(`/households/${id}/upi`, { token, method: 'PUT', body });
+    const upiOf = async (memberId: string) => ((await call(`/households/${f.id}`, { token: f.asha.token })).body.members as { id: string; upiId: string | null }[]).find((x) => x.id === memberId)!.upiId;
+
+    const saved = await upi(f.ravi.token, { upiId: '  ravi.kumar@okaxis  ' });
+    expect(saved.status).toBe(200);
+    expect(saved.body).toMatchObject({ id: f.m.ravi, isMe: true, upiId: 'ravi.kumar@okaxis' });
+    expect(await upiOf(f.m.ravi)).toBe('ravi.kumar@okaxis');
+    const longest = `${'a'.repeat(256)}@okaxis`;
+    expect((await upi(f.kiran.token, { upiId: longest })).body).toMatchObject({ upiId: longest });
+    for (const upiId of ['', 'ravi', 'ravi@', '@okaxis', 'ravi@1bank', 'r@okaxis', `${'a'.repeat(257)}@okaxis`, 'ravi kumar@okaxis', 42]) {
+      expect({ upiId, status: (await upi(f.ravi.token, { upiId })).status }).toEqual({ upiId, status: 400 });
+    }
+    expect((await upi(f.ravi.token, {})).status).toBe(400);
+    expect((await upi((await newTenant()).token, { upiId: 'x.y@okaxis' })).status).toBe(404);
+    expect((await upi(f.ravi.token, { upiId: 'x.y@okaxis' }, 'hh_missing')).status).toBe(404);
+    expect((await upi(undefined, { upiId: 'x.y@okaxis' })).status).toBe(401);
+    expect(await upiOf(f.m.ravi)).toBe('ravi.kumar@okaxis');
+
+    expect((await upi(f.ravi.token, { upiId: null })).body).toMatchObject({ upiId: null });
+    expect(await upiOf(f.m.ravi)).toBeNull();
+    // Kiran owes and is owed nothing, so Kiran may leave; a member who left cannot set one.
+    expect((await call(`/households/${f.id}/leave`, { token: f.kiran.token, method: 'POST' })).body).toEqual({ ok: true });
+    expect((await upi(f.kiran.token, { upiId: 'kiran@okaxis' })).status).toBe(404);
+  });
+
+  test('a household needs a name and a known kind; an invite is answered once, only by the invited phone', async () => {
+    const asha = await newTenant('Asha Rao');
+    const ravi = await newTenant('Ravi Kumar');
+    const kiran = await newTenant('Kiran S');
+    const other = await newTenant('Other Person');
+    for (const body of [{}, { name: '', kind: 'flat' }, { name: '   ', kind: 'flat' }, { name: 'x'.repeat(61), kind: 'flat' }, { name: 'Flat 302', kind: 'hostel' }, { name: 'Flat 302' }]) {
+      expect((await call('/households', { token: asha.token, body })).status).toBe(400);
+    }
+    expect((await call('/households', { body: { name: 'Flat 302', kind: 'flat' } })).status).toBe(401);
+    expect((await call('/households')).status).toBe(401);
+    expect((await call('/households', { token: asha.token })).body).toEqual({ households: [], invites: [] });
+
+    const created = await call('/households', { token: asha.token, body: { name: 'x'.repeat(60), kind: 'family' } });
+    expect(created.status).toBe(201);
+    const id = created.body.id as string;
+    for (const p of [ravi, kiran]) {
+      expect((await call(`/households/${id}/members`, { token: asha.token, body: { phone: p.phone, name: 'Housemate' } })).status).toBe(201);
+    }
+    const inviteOf = async (token: string) => (await call('/households', { token })).body.invites[0].memberId as string;
+    const answer = (token: string | undefined, action: 'accept' | 'decline', memberId: string) => call(`/households/invites/${memberId}/${action}`, { token, method: 'POST' });
+
+    const forRavi = await inviteOf(ravi.token);
+    expect((await answer(other.token, 'accept', forRavi)).status).toBe(404);
+    expect((await answer(asha.token, 'decline', forRavi)).status).toBe(404);
+    expect((await answer(ravi.token, 'accept', 'mem_missing')).status).toBe(404);
+    expect((await answer(undefined, 'accept', forRavi)).status).toBe(401);
+    expect((await answer(ravi.token, 'accept', forRavi)).body).toMatchObject({ id });
+    expect((await answer(ravi.token, 'accept', forRavi)).status).toBe(404);
+    expect((await answer(ravi.token, 'decline', forRavi)).status).toBe(404);
+
+    // Accepting and declining at the same moment: exactly one answer applies.
+    const forKiran = await inviteOf(kiran.token);
+    const both = await Promise.all([answer(kiran.token, 'accept', forKiran), answer(kiran.token, 'decline', forKiran)]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 404]);
+    const kiranStatus = ((await call(`/households/${id}`, { token: asha.token })).body.members as Member[]).find((x) => x.id === forKiran)?.status;
+    expect(kiranStatus ?? 'declined').toBe(both[0]!.status === 200 ? 'active' : 'declined');
+    expect((await call('/households', { token: asha.token })).body.households).toMatchObject([{ id, kind: 'family', members: both[0]!.status === 200 ? 3 : 2 }]);
+  });
 });
 
 describe('expenses and balances', () => {
