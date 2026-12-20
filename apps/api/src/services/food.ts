@@ -332,7 +332,10 @@ export async function addFoodPartner(input: z.output<typeof foodPartnerInputSche
 
 export async function updateFoodPartner(id: string, patch: z.output<typeof foodPartnerUpdateSchema>) {
   try {
-    const [row] = await getDb().update(schema.foodPartners).set(patch).where(eq(schema.foodPartners.id, id)).returning();
+    const fp = schema.foodPartners;
+    const [row] = Object.keys(patch).length
+      ? await getDb().update(fp).set(patch).where(eq(fp.id, id)).returning()
+      : await getDb().select().from(fp).where(eq(fp.id, id));
     if (!row) throw notFound('Food partner');
     return row;
   } catch (e) {

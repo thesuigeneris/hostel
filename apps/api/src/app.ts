@@ -31,6 +31,8 @@ export function createApp(opts: { log?: boolean } = {}) {
   // Photos under /uploads are shown on the website and in the app, so they may be loaded cross-origin.
   app.use('*', secureHeaders({ crossOriginResourcePolicy: 'cross-origin' }));
   app.use('*', cors({ origin: env.corsOrigins, allowHeaders: ['Authorization', 'Content-Type'], credentials: true }));
+  // Postgres text cannot hold a null character, so an address carrying one is refused before any lookup.
+  app.use('*', async (c, next) => (c.req.url.includes('%00') ? c.json({ error: 'validation', message: 'The request address contains a null character' }, 400) : next()));
   app.use('*', async (c, next) => {
     // Uploads carry their own, larger limit.
     if (c.req.path === '/uploads') return next();

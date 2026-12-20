@@ -82,11 +82,9 @@ export async function updateHostel(user: User, hostelId: string, patch: HostelUp
   return getDb().transaction(async (tx) => {
     // Locked, so the trail of a live listing's edits records what each save really replaced (edge case O3).
     const [before] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, h.id)).for('update');
-    const [row] = await tx
-      .update(schema.hostels)
-      .set({ ...patch, ...(before!.status === 'rejected' ? { status: 'draft' as const, rejectionReason: null } : {}) })
-      .where(eq(schema.hostels.id, h.id))
-      .returning();
+    const fields = { ...patch, ...(before!.status === 'rejected' ? { status: 'draft' as const, rejectionReason: null } : {}) };
+    if (!Object.keys(fields).length) return toHostel(before!);
+    const [row] = await tx.update(schema.hostels).set(fields).where(eq(schema.hostels.id, h.id)).returning();
     await recordMaterialEdit(tx, before!, row!, user.id);
     return toHostel(row!);
   });

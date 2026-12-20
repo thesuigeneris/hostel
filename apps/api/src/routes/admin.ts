@@ -30,7 +30,7 @@ import {
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { clock } from '../lib/clock';
-import { parseBody, parseQuery } from '../lib/validate';
+import { parse, parseBody, parseQuery } from '../lib/validate';
 import { type AppEnv, requireAuth, staffAllowlist } from '../middleware/auth';
 import { adminStats } from '../services/admin-stats';
 import { audit, listAudit } from '../services/audit';
@@ -332,7 +332,7 @@ export const adminRoutes = new Hono<AppEnv>()
   .get('/admin/reports', async (c) => c.json(await reportQueue()))
   .get('/admin/content/hidden', async (c) => c.json(await hiddenContent()))
   .post('/admin/content/:type/:id/:action{hide|unhide|keep}', async (c) => {
-    const type = contentTargetSchema.parse(c.req.param('type'));
+    const type = parse(contentTargetSchema, c.req.param('type'));
     const action = c.req.param('action') as 'hide' | 'unhide' | 'keep';
     // Hiding and keeping say why; showing again is the undo.
     const { reason } = action === 'unhide' ? { reason: '' } : await parseBody(c, moderationSchema);
