@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import postgres from 'postgres';
 import { getDb, schema } from '../src/db';
+import { migrationsFolder } from '../src/db/migrate';
 import { setClock } from '../src/lib/clock';
 import { grantStaff } from '../src/services/staff';
 import { admin, newTenant, nextPhone, uploadPhoto } from './fixtures';
@@ -75,6 +78,22 @@ describe('listing and review', () => {
     expect((await call(`/flats/${id}/renew`, { token: t.token, method: 'POST' })).status).toBe(200);
     expect(await search()).toEqual([id]);
     expect((await mine(t.token)).listings[0]).toMatchObject({ status: 'live', liveUntil: '2027-01-20' });
+  });
+
+  test('only the lister renews, and only a listing that is approved and not withdrawn', async () => {
+    const t = await newTenant();
+    const id = await listed(t.token);
+    const renew = (token: string, flat = id) => call(`/flats/${flat}/renew`, { token, method: 'POST' });
+    expect((await renew(t.token)).status).toBe(409);
+    await approve(id);
+    const other = await newTenant();
+    expect((await renew(other.token)).status).toBe(404);
+    expect((await renew(t.token, 'flt_missing')).status).toBe(404);
+    expect((await call(`/flats/${id}/renew`, { method: 'POST' })).status).toBe(401);
+    expect((await renew(t.token)).body).toMatchObject({ id, status: 'live', liveUntil: '2026-12-20' });
+    expect((await call(`/flats/${id}/withdraw`, { token: t.token, method: 'POST' })).status).toBe(200);
+    expect((await renew(t.token)).status).toBe(409);
+    expect((await mine(t.token)).listings[0]).toMatchObject({ status: 'withdrawn' });
   });
 
   test('a rejected listing says why; editing sends it back for review; only the lister withdraws it', async () => {
@@ -160,6 +179,32 @@ describe('asking to see it', () => {
     expect((await call(`/flats/requests/${received.id}/accept`, { token: lister.token, method: 'POST' })).status).toBe(200);
     expect((await mine(seeker.token)).sent[0]).toMatchObject({ status: 'accepted', person: { phone: lister.phone } });
   });
+
+  test('only the lister declines, once; the number stays hidden and the seeker may ask again', async () => {
+    const lister = await newTenant('Lakshmi Devi');
+    const id = await listed(lister.token);
+    await approve(id);
+    const seeker = await newTenant('Arjun Rao');
+    expect((await call(`/flats/${id}/requests`, { token: seeker.token, body: { preferredDate: '2026-11-22' } })).status).toBe(201);
+    const [received] = (await mine(lister.token)).received;
+    const answer = (token: string, verb: 'accept' | 'decline', request = received.id) => call(`/flats/requests/${request}/${verb}`, { token, method: 'POST' });
+
+    const stranger = await newTenant();
+    expect((await answer(seeker.token, 'decline')).status).toBe(404);
+    expect((await answer(stranger.token, 'decline')).status).toBe(404);
+    expect((await answer(lister.token, 'decline', 'frq_missing')).status).toBe(404);
+    expect((await call(`/flats/requests/${received.id}/decline`, { method: 'POST' })).status).toBe(401);
+    const declined = await answer(lister.token, 'decline');
+    expect(declined.status).toBe(200);
+    expect(declined.body).toEqual({ ok: true });
+    expect((await mine(seeker.token)).sent[0]).toMatchObject({ status: 'declined', person: { phone: null } });
+
+    expect((await answer(lister.token, 'decline')).status).toBe(404);
+    expect((await answer(lister.token, 'accept')).status).toBe(404);
+    expect((await mine(seeker.token)).sent[0]).toMatchObject({ status: 'declined', person: { phone: null } });
+    expect((await call(`/flats/${id}/requests`, { token: seeker.token, body: { preferredDate: '2026-11-23' } })).status).toBe(201);
+    expect((await mine(lister.token)).received.map((r: { status: string }) => r.status).sort()).toEqual(['declined', 'pending']);
+  });
 });
 
 describe('reports and privacy', () => {
@@ -184,6 +229,81 @@ describe('reports and privacy', () => {
     expect((await call('/admin/flat-reports', { token: adminToken })).body).toEqual([]);
   });
 
+  test('a dismissed report leaves the listing live; a short reason, a hidden or unknown listing and a second answer are refused', async () => {
+    const t = await newTenant();
+    const id = await listed(t.token);
+    const seeker = await newTenant();
+    const reason = 'The photos are of another flat';
+    const report = (flat: string, text: string) => call(`/flats/${flat}/report`, { token: seeker.token, body: { reason: text } });
+    expect((await report(id, reason)).status).toBe(404);
+    await approve(id);
+    expect((await report(id, 'no')).status).toBe(400);
+    expect((await report(id, '   ')).status).toBe(400);
+    expect((await report(id, 'x'.repeat(501))).status).toBe(400);
+    expect((await report('flt_missing', reason)).status).toBe(404);
+    expect((await call(`/flats/${id}/report`, { body: { reason } })).status).toBe(401);
+    expect((await report(id, reason)).status).toBe(201);
+
+    const [open] = (await call('/admin/flat-reports', { token: adminToken })).body;
+    const dismiss = (token: string, reportId = open.id) => call(`/admin/flat-reports/${reportId}/dismiss`, { token, method: 'POST' });
+    expect((await dismiss(await fieldRep())).status).toBe(403);
+    expect((await dismiss(seeker.token)).status).toBe(403);
+    expect((await dismiss(adminToken, 'frp_missing')).status).toBe(404);
+    const res = await dismiss(adminToken);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ ok: true });
+    expect((await call('/admin/flat-reports', { token: adminToken })).body).toEqual([]);
+    expect(await search()).toEqual([id]);
+    expect((await mine(t.token)).listings[0]).toMatchObject({ status: 'live' });
+
+    expect((await dismiss(adminToken)).status).toBe(404);
+    expect((await call(`/admin/flat-reports/${open.id}/takedown`, { token: adminToken, method: 'POST' })).status).toBe(404);
+    const audits = (await getDb().select().from(schema.auditEvents)).filter((a) => a.action === 'flat.dismiss');
+    expect(audits).toMatchObject([{ targetType: 'flat_report', targetId: open.id }]);
+  });
+
+  test('one open report per person: a repeat answers with the same report, and a fresh one opens once it is resolved', async () => {
+    const t = await newTenant();
+    const id = await listed(t.token);
+    await approve(id);
+    const seeker = await newTenant();
+    const other = await newTenant();
+    const report = async (token: string, reason: string) => {
+      const res = await call(`/flats/${id}/report`, { token, body: { reason } });
+      expect(res.status).toBe(201);
+      return res.body.id as string;
+    };
+    const queue = async () => (await call('/admin/flat-reports', { token: adminToken })).body as { id: string; reason: string }[];
+
+    const first = await report(seeker.token, 'The photos are of another flat');
+    expect(await report(seeker.token, 'The rent shown is wrong')).toBe(first);
+    const theirs = await report(other.token, 'The rent shown is wrong');
+    expect(theirs).not.toBe(first);
+    expect((await queue()).map((r) => r.id).sort()).toEqual([first, theirs].sort());
+    expect((await queue()).find((r) => r.id === first)?.reason).toBe('The photos are of another flat');
+
+    expect((await call(`/admin/flat-reports/${first}/dismiss`, { token: adminToken, method: 'POST' })).status).toBe(200);
+    const again = await report(seeker.token, 'The photos are of another flat');
+    expect(again).not.toBe(first);
+    expect((await queue()).map((r) => r.id).sort()).toEqual([again, theirs].sort());
+  });
+
+  test('two decisions on one report at once: one is applied and the other answers 404', async () => {
+    const t = await newTenant();
+    const id = await listed(t.token);
+    await approve(id);
+    const seeker = await newTenant();
+    expect((await call(`/flats/${id}/report`, { token: seeker.token, body: { reason: 'The photos are of another flat' } })).status).toBe(201);
+    const [open] = (await call('/admin/flat-reports', { token: adminToken })).body;
+    const decide = (action: 'dismiss' | 'takedown') => call(`/admin/flat-reports/${open.id}/${action}`, { token: adminToken, method: 'POST' });
+
+    const statuses = (await Promise.all([decide('dismiss'), decide('takedown')])).map((r) => r.status);
+    expect(statuses.sort()).toEqual([200, 404]);
+    const decisions = (await getDb().select().from(schema.auditEvents)).filter((a) => a.action === 'flat.dismiss' || a.action === 'flat.takedown');
+    expect(decisions).toHaveLength(1);
+    expect((await call('/admin/flat-reports', { token: adminToken })).body).toEqual([]);
+  });
+
   test('my export has my listings and requests; deleting my account takes my listings down and removes my requests', async () => {
     const lister = await newTenant();
     const id = await listed(lister.token);
@@ -202,5 +322,85 @@ describe('reports and privacy', () => {
     expect(await search()).toEqual([]);
     const [row] = await getDb().select().from(schema.flats);
     expect(row).toMatchObject({ status: 'withdrawn', address: '' });
+  });
+});
+
+const ROOMMATE = {
+  gender: 'woman',
+  sameGenderOnly: true,
+  areas: ['Madhapur'],
+  budget: 12000,
+  moveIn: '2026-12',
+  food: 'veg',
+  smoking: 'no',
+  sleep: 'early',
+  occupation: 'working',
+  languages: ['Telugu'],
+  note: 'Quiet and tidy.',
+};
+
+describe('migration 0034', () => {
+  test('keeps the first open report per person and closes the newer duplicates before building the one-open indexes', async () => {
+    const statements = readFileSync(`${migrationsFolder}/0034_report_one_open.sql`, 'utf8')
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim());
+    const closing = statements.filter((s) => /^(--[^\n]*\n)*\s*UPDATE\b/.test(s));
+    const indexes = statements.filter((s) => s.startsWith('CREATE UNIQUE INDEX'));
+    expect(closing).toHaveLength(2);
+    expect(indexes).toHaveLength(2);
+    // The duplicates close before the indexes they would violate are built.
+    expect(statements.indexOf(closing.at(-1)!)).toBeLessThan(statements.indexOf(indexes[0]!));
+
+    // Rows made through the API so every reference is real.
+    const lister = await newTenant('Asha Rao');
+    const flatId = await listed(lister.token);
+    await approve(flatId);
+    expect((await call('/roommates/me', { token: lister.token, method: 'PUT', body: ROOMMATE })).status).toBe(200);
+    const first = await newTenant();
+    const second = await newTenant();
+
+    const sql = postgres(process.env.DATABASE_URL!, { max: 1, onnotice: () => {} });
+    const rollback = new Error('rollback');
+    try {
+      await sql.begin(async (tx) => {
+        // Back to the shape before 0034: no one-open indexes.
+        await tx`DROP INDEX flat_reports_one_open`;
+        await tx`DROP INDEX roommate_reports_one_open`;
+        const users = await tx`SELECT id, phone FROM users WHERE phone IN (${first.phone}, ${second.phone})`;
+        const idOf = (phone: string) => users.find((u) => u.phone === phone)!.id as string;
+        const [a, b] = [idOf(first.phone), idOf(second.phone)];
+        const [profile] = await tx`SELECT id FROM roommate_profiles`;
+        await tx`INSERT INTO flat_reports (id, flat_id, reporter_id, reason, resolved, created_at) VALUES
+          ('frp_first', ${flatId}, ${a}, 'The photos are of another flat', false, '2026-11-01T06:00:00Z'),
+          ('frp_repeat', ${flatId}, ${a}, 'The photos are of another flat', false, '2026-11-02T06:00:00Z'),
+          ('frp_closed', ${flatId}, ${a}, 'An earlier report', true, '2026-10-01T06:00:00Z'),
+          ('frp_other', ${flatId}, ${b}, 'Asked for money before a visit', false, '2026-11-03T06:00:00Z')`;
+        await tx`INSERT INTO roommate_reports (id, reporter_id, profile_id, reason, resolved, created_at) VALUES
+          ('rmr_b', ${a}, ${profile!.id}, 'The same second with the larger id', false, '2026-11-05T06:00:00Z'),
+          ('rmr_a', ${a}, ${profile!.id}, 'The same second with the smaller id', false, '2026-11-05T06:00:00Z'),
+          ('rmr_other', ${b}, ${profile!.id}, 'Another person', false, '2026-11-06T06:00:00Z')`;
+
+        for (const s of statements) await tx.unsafe(s);
+
+        const open = async (table: 'flat_reports' | 'roommate_reports') =>
+          (await tx.unsafe(`SELECT id FROM ${table} WHERE NOT resolved ORDER BY id`)).map((r) => r.id);
+        expect(await open('flat_reports')).toEqual(['frp_first', 'frp_other']);
+        expect(await open('roommate_reports')).toEqual(['rmr_a', 'rmr_other']);
+        const again = await tx
+          .savepoint((sp) => sp`INSERT INTO flat_reports (id, flat_id, reporter_id, reason) VALUES ('frp_again', ${flatId}, ${a}, 'Again')`)
+          .then(() => 'saved', (e) => e.code);
+        expect(again).toBe('23505');
+        throw rollback;
+      });
+    } catch (e) {
+      if (e !== rollback) throw e;
+    } finally {
+      await sql.end();
+    }
+    // Rolled back: the indexes are in place again.
+    const after = await getDb().execute<{ indexname: string }>(
+      `SELECT indexname FROM pg_indexes WHERE indexname IN ('flat_reports_one_open', 'roommate_reports_one_open') ORDER BY indexname`,
+    );
+    expect([...after].map((r) => r.indexname)).toEqual(['flat_reports_one_open', 'roommate_reports_one_open']);
   });
 });

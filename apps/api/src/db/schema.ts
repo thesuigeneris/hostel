@@ -1292,7 +1292,12 @@ export const roommateReports = pgTable(
     resolved: boolean('resolved').notNull().default(false),
     createdAt: createdAt(),
   },
-  (t) => [index('roommate_reports_open_idx').on(t.resolved, t.createdAt), index('roommate_reports_profile_idx').on(t.profileId)],
+  // One open report per person per profile; a resolved report does not block a new one.
+  (t) => [
+    index('roommate_reports_open_idx').on(t.resolved, t.createdAt),
+    index('roommate_reports_profile_idx').on(t.profileId),
+    uniqueIndex('roommate_reports_one_open').on(t.profileId, t.reporterId).where(sql`not ${t.resolved}`),
+  ],
 );
 
 // --- PRP-17: flats and rooms to rent. Reviewed before going live; the address is never public. ---
@@ -1388,6 +1393,11 @@ export const flatReports = pgTable(
     resolved: boolean('resolved').notNull().default(false),
     createdAt: createdAt(),
   },
-  (t) => [index('flat_reports_open_idx').on(t.resolved, t.createdAt), index('flat_reports_flat_idx').on(t.flatId)],
+  // One open report per person per listing; a resolved report does not block a new one.
+  (t) => [
+    index('flat_reports_open_idx').on(t.resolved, t.createdAt),
+    index('flat_reports_flat_idx').on(t.flatId),
+    uniqueIndex('flat_reports_one_open').on(t.flatId, t.reporterId).where(sql`not ${t.resolved}`),
+  ],
 );
 

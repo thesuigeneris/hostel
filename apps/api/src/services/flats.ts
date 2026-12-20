@@ -268,6 +268,12 @@ export async function myFlats(user: User): Promise<MyFlats> {
 
 export async function reportFlat(user: User, flatId: string, reason: string) {
   await publicRow(flatId);
-  const [row] = await getDb().insert(schema.flatReports).values({ id: newId('frp'), flatId, reporterId: user.id, reason, createdAt: clock.now() }).returning({ id: schema.flatReports.id });
+  const rep = schema.flatReports;
+  // A repeat while the first report is still open changes nothing and answers with that report.
+  const [row] = await getDb()
+    .insert(rep)
+    .values({ id: newId('frp'), flatId, reporterId: user.id, reason, createdAt: clock.now() })
+    .onConflictDoUpdate({ target: [rep.flatId, rep.reporterId], targetWhere: sql`not ${rep.resolved}`, set: { resolved: false } })
+    .returning({ id: rep.id });
   return { id: row!.id };
 }

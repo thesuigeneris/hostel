@@ -230,7 +230,13 @@ export async function blockRoommate(user: User, profileId: string) {
 
 export async function reportRoommate(user: User, profileId: string, reason: string) {
   const target = await profileById(profileId);
-  const [row] = await getDb().insert(schema.roommateReports).values({ id: newId('rmr'), reporterId: user.id, profileId: target.id, reason }).returning({ id: schema.roommateReports.id });
+  const rep = schema.roommateReports;
+  // A repeat while the first report is still open changes nothing and answers with that report.
+  const [row] = await getDb()
+    .insert(rep)
+    .values({ id: newId('rmr'), reporterId: user.id, profileId: target.id, reason })
+    .onConflictDoUpdate({ target: [rep.profileId, rep.reporterId], targetWhere: sql`not ${rep.resolved}`, set: { resolved: false } })
+    .returning({ id: rep.id });
   return { id: row!.id };
 }
 
@@ -256,15 +262,17 @@ export async function roommateReports(): Promise<AdminRoommateReport[]> {
 /** Hides the reported profile from everyone and closes every open report on it; or dismisses one report. */
 export async function resolveRoommateReport(reportId: string, hide: boolean) {
   const rep = schema.roommateReports;
-  const db = getDb();
-  const [report] = await db.select().from(rep).where(eq(rep.id, reportId));
-  if (!report) throw notFound('Report');
-  await db.transaction(async (tx) => {
+  await getDb().transaction(async (tx) => {
+    // Closing the report in one conditional update lets only one of two concurrent decisions apply.
+    const [report] = await tx
+      .update(rep)
+      .set({ resolved: true })
+      .where(and(eq(rep.id, reportId), eq(rep.resolved, false)))
+      .returning({ profileId: rep.profileId });
+    if (!report) throw notFound('Report');
     if (hide) {
       await tx.update(p).set({ hiddenAt: clock.now() }).where(eq(p.id, report.profileId));
-      await tx.update(rep).set({ resolved: true }).where(eq(rep.profileId, report.profileId));
-    } else {
-      await tx.update(rep).set({ resolved: true }).where(eq(rep.id, reportId));
+      await tx.update(rep).set({ resolved: true }).where(and(eq(rep.profileId, report.profileId), eq(rep.resolved, false)));
     }
   });
   return { ok: true as const };

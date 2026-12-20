@@ -78,26 +78,26 @@ export async function flatReportQueue(): Promise<AdminFlatReport[]> {
   return rows.map(({ report, flat }) => ({ id: report.id, reason: report.reason, createdAt: report.createdAt.toISOString(), flat }));
 }
 
-async function openReport(reportId: string) {
-  const [report] = await getDb().select().from(rep).where(and(eq(rep.id, reportId), eq(rep.resolved, false)));
+/** Closes one open report in a conditional update, so only the first of two concurrent decisions on it applies. */
+async function closeOpenReport(tx: Tx, reportId: string) {
+  const [report] = await tx.update(rep).set({ resolved: true }).where(and(eq(rep.id, reportId), eq(rep.resolved, false))).returning();
   if (!report) throw notFound('Report');
   return report;
 }
 
 /** Takes the listing down with the report as the reason the lister sees, and closes every report on it. */
 export async function takeDownFlat(reportId: string) {
-  const report = await openReport(reportId);
   const row = await getDb().transaction(async (tx) => {
+    const report = await closeOpenReport(tx, reportId);
     const [saved] = await tx.update(f).set({ status: 'rejected', rejectReason: report.reason, liveUntil: null }).where(eq(f.id, report.flatId)).returning();
     await declineOpen(tx, report.flatId);
-    await tx.update(rep).set({ resolved: true }).where(eq(rep.flatId, report.flatId));
+    await tx.update(rep).set({ resolved: true }).where(and(eq(rep.flatId, report.flatId), eq(rep.resolved, false)));
     return saved!;
   });
   return toMyFlat(row);
 }
 
 export async function dismissFlatReport(reportId: string) {
-  await openReport(reportId);
-  await getDb().update(rep).set({ resolved: true }).where(eq(rep.id, reportId));
+  await getDb().transaction((tx) => closeOpenReport(tx, reportId));
   return { ok: true as const };
 }
