@@ -6,6 +6,7 @@ import { HTTPException } from 'hono/http-exception';
 import { logger } from 'hono/logger';
 import { env } from './lib/env';
 import { AppError } from './lib/errors';
+import { redactRequestLine } from './lib/log-redact';
 import { auditAdminActing } from './middleware/admin-audit';
 import type { AppEnv } from './middleware/auth';
 import { applyRateLimits } from './middleware/rate-limit';
@@ -25,7 +26,8 @@ import { tenantRoutes } from './routes/tenant';
 export function createApp(opts: { log?: boolean } = {}) {
   const app = new Hono<AppEnv>();
 
-  if (opts.log ?? true) app.use('*', logger());
+  // Invite link tokens and signed link signatures grant access, so the request log masks them.
+  if (opts.log ?? true) app.use('*', logger((line) => console.log(redactRequestLine(line))));
   // Photos under /uploads are shown on the website and in the app, so they may be loaded cross-origin.
   app.use('*', secureHeaders({ crossOriginResourcePolicy: 'cross-origin' }));
   app.use('*', cors({ origin: env.corsOrigins, allowHeaders: ['Authorization', 'Content-Type'], credentials: true }));

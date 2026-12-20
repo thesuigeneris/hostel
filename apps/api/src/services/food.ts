@@ -144,12 +144,8 @@ async function activeSubscription(user: User) {
 }
 
 /** The hostel serving a subscriber on a date (a scheduled move switches it from the move date). */
-async function hostelOn(sub: typeof schema.subscriptions.$inferSelect, date: string) {
-  const [move] = await getDb()
-    .select()
-    .from(schema.moveRequests)
-    .where(and(eq(schema.moveRequests.subscriptionId, sub.id), eq(schema.moveRequests.status, 'scheduled'), lte(schema.moveRequests.moveDate, date)));
-  return move?.toHostelId ?? sub.hostelId;
+function hostelOn(sub: typeof schema.subscriptions.$inferSelect, move: { moveDate: string; toHostelId: string } | undefined, date: string) {
+  return move && move.moveDate <= date ? move.toHostelId : sub.hostelId;
 }
 
 export async function myMenu(user: User, days = 7) {
@@ -158,20 +154,29 @@ export async function myMenu(user: User, days = 7) {
   const now = clock.now();
   const db = getDb();
   const end = addDays(today, days - 1);
-  const skips = await db
-    .select()
-    .from(schema.mealSkips)
-    .where(and(eq(schema.mealSkips.subscriptionId, sub.id), gte(schema.mealSkips.date, today), lte(schema.mealSkips.date, end)));
+  // A subscription holds at most one scheduled move (move_requests_one_scheduled), so one read serves every day.
+  const [skips, partners, change, [move]] = await Promise.all([
+    db
+      .select()
+      .from(schema.mealSkips)
+      .where(and(eq(schema.mealSkips.subscriptionId, sub.id), gte(schema.mealSkips.date, today), lte(schema.mealSkips.date, end))),
+    db.select().from(schema.foodPartners),
+    scheduledFoodChange(db, sub.id),
+    db
+      .select({ moveDate: schema.moveRequests.moveDate, toHostelId: schema.moveRequests.toHostelId })
+      .from(schema.moveRequests)
+      .where(and(eq(schema.moveRequests.subscriptionId, sub.id), eq(schema.moveRequests.status, 'scheduled'))),
+  ]);
   const skipped = new Set(skips.map((s) => `${s.date}:${s.meal}`));
-  const partners = await db.select().from(schema.foodPartners);
-  const change = await scheduledFoodChange(db, sub.id);
-  const weeks = new Map<string, MenuWeek | null>();
-  const out = [];
-  for (let d = 0; d < days; d++) {
+  const served = Array.from({ length: days }, (_, d) => {
     const date = addDays(today, d);
-    const hostelId = await hostelOn(sub, date);
-    const key = `${hostelId}:${weekStart(date)}`;
-    if (!weeks.has(key)) weeks.set(key, await loadWeek(hostelId, weekStart(date)));
+    const hostelId = hostelOn(sub, move, date);
+    return { date, hostelId, start: weekStart(date), key: `${hostelId}:${weekStart(date)}` };
+  });
+  const wanted = new Map(served.map((s) => [s.key, s]));
+  const weeks = new Map(await Promise.all([...wanted.values()].map(async (s) => [s.key, await loadWeek(s.hostelId, s.start)] as const)));
+  const out = [];
+  for (const { date, hostelId, key } of served) {
     const week = weeks.get(key);
     const inService = !sub.cancelAt || date <= sub.cancelAt;
     out.push({

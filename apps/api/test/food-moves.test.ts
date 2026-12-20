@@ -180,6 +180,37 @@ describe('moves', () => {
     const res = await call('/me/moves', { token: t.token, body: { toRoomTypeId: free.rooms[0].id, moveDate: '2026-11-20' } });
     expect(res.body.error).toBe('not_verified');
   });
+
+  test('the menu follows a scheduled move from its date, across a week boundary', async () => {
+    const dest = await liveHostel(ownerToken, adminToken, { partner: true, area: 'Madhapur' });
+    const lunches = (theme: string, dates: string[]) => ({ theme, items: dates.map((date) => ({ date, meal: 'lunch', vegDish: `${theme} thali` })) });
+    await call(`/owner/hostels/${hostel.id}/menus/2026-11-30`, { token: ownerToken, method: 'PUT', body: lunches('Origin first week', ['2026-12-05', '2026-12-06']) });
+    await call(`/owner/hostels/${hostel.id}/menus/2026-12-07`, { token: ownerToken, method: 'PUT', body: lunches('Origin second week', ['2026-12-07', '2026-12-08']) });
+    await call(`/owner/hostels/${dest.hostel.id}/menus/2026-12-07`, { token: ownerToken, method: 'PUT', body: lunches('Destination', ['2026-12-07', '2026-12-08', '2026-12-11']) });
+    const t = await newTenant();
+    await activeSubscriber(t.token, hostel.id, room.id, 'full');
+    setClock('2026-12-05T06:00:00Z');
+    await runJobs();
+    expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-08' } })).status).toBe(201);
+
+    const menu = await call('/me/menu?days=7', { token: t.token });
+    expect(menu.status).toBe(200);
+    const days = menu.body.days.map((d: { date: string; hostelId: string; theme: string | null; meals: { meal: string; vegDish: string | null }[] }) => [
+      d.date,
+      d.hostelId === dest.hostel.id ? 'destination' : d.hostelId === hostel.id ? 'origin' : d.hostelId,
+      d.theme,
+      d.meals.find((m) => m.meal === 'lunch')?.vegDish ?? null,
+    ]);
+    expect(days).toEqual([
+      ['2026-12-05', 'origin', 'Origin first week', 'Origin first week thali'],
+      ['2026-12-06', 'origin', 'Origin first week', 'Origin first week thali'],
+      ['2026-12-07', 'origin', 'Origin second week', 'Origin second week thali'],
+      ['2026-12-08', 'destination', 'Destination', 'Destination thali'],
+      ['2026-12-09', 'destination', 'Destination', null],
+      ['2026-12-10', 'destination', 'Destination', null],
+      ['2026-12-11', 'destination', 'Destination', 'Destination thali'],
+    ]);
+  });
 });
 
 describe('payouts', () => {

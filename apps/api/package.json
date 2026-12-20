@@ -17,6 +17,7 @@
     "staff:grant": "bun run src/scripts/grant-staff.ts",
     "staff:revoke": "bun run src/scripts/revoke-staff.ts",
     "load": "bun run src/scripts/load-test.ts",
+    "load:journeys": "bun run src/scripts/load-journeys.ts",
     "bench:search": "bun run src/scripts/search-bench.ts"
   },
   "dependencies": {

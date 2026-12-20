@@ -146,6 +146,18 @@ Load and scale. `bun run load` drives the public read paths against a running AP
 
 ```bash
 (cd apps/api && LOAD_API_URL=http://localhost:4000 LOAD_LEVELS=10,50,100 bun run load)
+```
+
+`bun run load:journeys` signs seekers, residents and owners in and drives what their screens request, writes included (visit requests, issues, posts, expenses), with timings per step. It runs only against an API whose OTP is stubbed, so it never sends a text message. Point the API at a disposable database, raise the request limits, and pass the API's log file so the run also fails on any 5xx answer, unexpected log line or leaked session token:
+
+```bash
+(cd apps/api && NO_COLOR=1 RATE_LIMIT_FACTOR=1000 JOBS=off bun run src/index.ts > api.log 2>&1 &)
+(cd apps/api && LOAD_API_URL=http://localhost:4000 LOAD_API_LOG=api.log LOAD_LEVELS=10,50,100 bun run load:journeys)
+```
+
+Search at size:
+
+```bash
 docker compose exec postgres createdb -U postgres hostels_scale    # once
 (cd apps/api && BENCH_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_scale BENCH_SIZES=5000,20000 bun run bench:search)
 ```
