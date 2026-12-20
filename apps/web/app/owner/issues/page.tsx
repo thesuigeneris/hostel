@@ -2,12 +2,13 @@ import { ApiError, ISSUE_CATEGORIES } from '@hostels/shared';
 import Link from 'next/link';
 import { IssueList } from '@/components/Community';
 import { Badge, Card, PageHeader, Stat } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireUser } from '@/lib/api';
 import { timeAgo, titleCase } from '@/lib/format';
 
 const DAY = 24 * 3600_000;
 
 export default async function OwnerIssuesPage() {
+  await requireUser('/owner');
   const client = await api();
   // Hostels the person owns and those they help run (PRP-23), for naming each issue's hostel.
   const [issues, owned, team] = await Promise.all([

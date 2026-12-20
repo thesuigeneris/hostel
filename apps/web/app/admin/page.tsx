@@ -2,11 +2,12 @@ import type { StaffStats } from '@hostels/shared';
 import Link from 'next/link';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Card, Flash, PageHeader, Stat } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireUser } from '@/lib/api';
 import { monthLabel, notCountedLabel, rupees } from '@/lib/format';
 import { runJobsAction } from './actions';
 
 export default async function AdminHome({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
+  await requireUser('/admin', 'admin', 'staff');
   const q = await searchParams;
   const s = await (await api()).admin.stats();
   // Staff get the work-queue counts only.

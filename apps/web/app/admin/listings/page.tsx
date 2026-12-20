@@ -2,7 +2,7 @@ import { HOSTEL_STATUSES, type HostelStatus } from '@hostels/shared';
 import Link from 'next/link';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Card, Empty, Flash, Input, PageHeader, pageParam, pillClass, PrevNext, StatusBadge } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireUser } from '@/lib/api';
 import { dateLabel, GENDER_LABEL } from '@/lib/format';
 import { approveAction, rejectAction } from '../actions';
 
@@ -13,6 +13,7 @@ type Props = { searchParams: Promise<{ status?: string; q?: string; page?: strin
 const PAGE = 25;
 
 export default async function AdminListings({ searchParams }: Props) {
+  await requireUser('/admin/listings', 'admin', 'staff');
   const q = await searchParams;
   const status: HostelStatus = HOSTEL_STATUSES.includes(q.status as HostelStatus) ? (q.status as HostelStatus) : 'pending';
   const client = await api();

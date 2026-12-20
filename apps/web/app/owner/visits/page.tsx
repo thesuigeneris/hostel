@@ -16,7 +16,7 @@ import { notFound } from 'next/navigation';
 import { setVisitAction, visitFollowUpAction } from '@/app/owner/actions';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Badge, Card, Empty, Field, Flash, Input, PageHeader, pillClass, Select, StatusBadge, Textarea } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireUser } from '@/lib/api';
 import { dateLabel, phoneLink, timeAgo, whatsappLink } from '@/lib/format';
 
 type Props = { searchParams: Promise<{ status?: string; due?: string; error?: string; ok?: string }> };
@@ -24,6 +24,7 @@ type Props = { searchParams: Promise<{ status?: string; due?: string; error?: st
 const FILTER_LABEL: Record<VisitStatus, string> = { new: 'New', contacted: 'Contacted', closed: 'Closed' };
 
 export default async function VisitsPage({ searchParams }: Props) {
+  await requireUser('/owner');
   const q = await searchParams;
   const due = q.due === 'true';
   const status = !due && VISIT_STATUSES.includes(q.status as VisitStatus) ? (q.status as VisitStatus) : undefined;

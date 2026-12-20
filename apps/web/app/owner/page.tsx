@@ -2,7 +2,7 @@ import { istDate, type NextStep, OWNER_PLANS, type OwnerInsights, ownerNextStep 
 import Link from 'next/link';
 import { Badge, Card, cx, Empty, LinkButton, PageHeader, Stat, StatusBadge } from '@/components/ui';
 import { TeamHostels } from '@/components/TeamHostels';
-import { api, currentUser } from '@/lib/api';
+import { api, requireUser } from '@/lib/api';
 import { rupees } from '@/lib/format';
 import { issueSummary, sectionHref, waitingLabel } from '@/lib/owner';
 
@@ -14,10 +14,11 @@ const STEP_TONE: Record<NextStep['tone'], string> = {
 };
 
 export default async function OwnerHome() {
+  const user = await requireUser('/owner');
   const client = await api();
-  const [user, team] = await Promise.all([currentUser(), client.me.team()]);
+  const team = await client.me.team();
   // A manager or warden who owns no hostel sees only the hostels they help run (PRP-23).
-  if (user?.role !== 'owner' && user?.role !== 'admin') {
+  if (user.role !== 'owner' && user.role !== 'admin') {
     return (
       <>
         <PageHeader title="Hostels you help run" subtitle="Your role decides what you can see and change at each hostel. The owner can change it at any time." />

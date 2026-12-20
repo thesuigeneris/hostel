@@ -1174,3 +1174,30 @@ website unit 27/27; app unit 75/75; API 448/448; website browser 112/112; app br
 | Owner home requests | the app's owner home with two hostels, `owner-listing.spec.ts` | one `GET /owner/home` and no per-hostel reads on load, and one more home read after Try again; the screen made one request for the list and two for each hostel before |
 | Signed-in reads | the app's flat and subscribe screens, reloaded while signed in | two reads of the flat and of the hostel before the change, one after |
 | Refused session cookie | two website page views carrying an unknown session token, before the change | two `/me` calls answered 401 and no cookie was set; after the change one page view deletes the cookie |
+
+## One open report per person, decisions applied once, page guards and endpoint coverage (2026-12-21)
+
+A person who reports a flat listing or a roommate profile again while the first report is open gets that report back,
+and an admin decision on a report closes it in one conditional update, so of two decisions sent together one applies
+and the other answers 404. Migration `0034` closes the newer of any open duplicates before it adds the rule. Admin and
+owner pages on the website check the session before their first API request. Every endpoint now has a passing test as
+a caller allowed to use it. Gates: typecheck 4/4; lint 708 files; shared 98/98; website unit 29/29; app unit
+75/75; API 473/473; website browser 112/112; app browser 67/67.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| REPORT-ONE-OPEN | One open report per person per flat listing and per roommate profile; a repeat while it is open changes nothing and answers with that report, and a new report opens once it is resolved | `apps/api/src/db/schema.ts` `flat_reports_one_open`, `roommate_reports_one_open`; `apps/api/src/services/flats.ts` `reportFlat`; `apps/api/src/services/roommates.ts` `reportRoommate` | `flats.test.ts` › one open report per person: a repeat answers with the same report, and a fresh one opens once it is resolved; `roommates.test.ts` › one open report per person per profile, and each report is decided once; both failed before the change | verified |
+| REPORT-DECIDE-ONCE | A report is decided once: a second decision, or one sent at the same moment, answers 404 and changes nothing | `apps/api/src/services/flat-review.ts` `closeOpenReport`, `takeDownFlat`, `dismissFlatReport`; `apps/api/src/services/roommates.ts` `resolveRoommateReport` | `flats.test.ts` › two decisions on one report at once: one is applied and the other answers 404; the roommates test above (hide and dismiss together give 200 and 404) | verified |
+| REPORT-MIGRATION | An existing database keeps the first open report of each person on each listing or profile, closes the newer ones, then gains both indexes | `apps/api/migrations/0034_report_one_open.sql` | `flats.test.ts` › migration 0034 › keeps the first open report per person and closes the newer duplicates before building the one-open indexes | verified |
+| WEB-PAGE-GUARD | Admin pages and owner pages redirect a signed-out or wrong-role visitor before any API request | `apps/web/app/admin/page.tsx`, `admin/changes/page.tsx`, `admin/listings/page.tsx`, `owner/page.tsx`, `owner/issues/page.tsx`, `owner/visits/page.tsx` (`requireUser`); `apps/web/lib/owner.ts` `ownerHostel` | `apps/web/test/page-guards.test.ts` (2 tests); both fail on the pages before the change, naming three admin and three owner pages | verified |
+| API-ENDPOINT-COVERAGE | Every endpoint is called by a passing test as a caller allowed to use it, and the refusals each endpoint can give are tested where it takes input | tests only | `auth`, `best-of-both`, `flats`, `food-moves`, `food-partners`, `households`, `listings`, `offers`, `owner-replies`, `resident-issues`, `resident-trust`, `roommates` test files; the recorded run below | verified |
+| WEB-GUARD-LIVE | Signed-out visits to owner and admin pages leave no API error in the website log | the pages above | the signed-out visits below; the website browser run | verified |
+
+| Check | Setup | Result |
+|---|---|---|
+| Reports before the change | the new `flats.test.ts` and `roommates.test.ts` cases against the old services | 18 pass, 3 fail: a repeat opened a second report, and hide and dismiss sent together both answered 200 |
+| Indexes on the test database | `pg_indexes` after the migrations | `flat_reports_one_open` and `roommate_reports_one_open` with `WHERE (NOT resolved)`; 35 migrations applied |
+| Endpoint coverage | full API run with a request recorder loaded: 16,669 requests matched to 226 router endpoints | 226 of 226 endpoints with a passing call (209 before), 203 with a refusal test written for them (179 before), every endpoint with at least one refusal; the only 5xx answers are the two injected outages (`/ready` with the database down, a payment order with the provider down) |
+| Signed-out page visits before the change | eight owner and admin pages requested without a session on the running website | each answered 307 to the login page, and the website log gained nine `ApiError` stacks, most 401 "Sign in to continue" |
+| Signed-out page visits after the change | the same eight pages on the rebuilt website | each answered 307 to the login page, and the website log has no `ApiError` line |
+| Website browser run | the server output of the 112 tests | no `ApiError` line; the run before the change logged two 403 stacks from the admin home |

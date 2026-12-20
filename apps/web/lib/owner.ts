@@ -2,9 +2,11 @@ import 'server-only';
 import { accessAllows, ApiError, type OwnerIssueSummary, type OwnerPlanTier, type OwnerSection, type TeamArea } from '@hostels/shared';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
-import { api, currentUser } from './api';
+import { api, currentUser, requireUser } from './api';
 
 export const ownerHostel = cache(async (id: string) => {
+  // A layout redirect does not stop the page from rendering, so a signed-out visitor is sent to log in before any read.
+  await requireUser('/owner');
   try {
     return await (await api()).owner.hostel(id);
   } catch (e) {
