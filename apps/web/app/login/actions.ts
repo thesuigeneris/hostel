@@ -107,3 +107,14 @@ export async function logoutAction() {
   }
   redirect('/');
 }
+
+/** Deletes the session cookie only when the API refuses it, so later pages stop sending a session that has ended. */
+export async function forgetRefusedSessionAction() {
+  const jar = await cookies();
+  if (!jar.get(SESSION_COOKIE)) return;
+  try {
+    await (await api()).me.get();
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) jar.delete(SESSION_COOKIE);
+  }
+}

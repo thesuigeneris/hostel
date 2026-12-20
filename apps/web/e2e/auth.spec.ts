@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { DEMO_TENANT } from './helpers';
+import { type BrowserContext, expect, test } from '@playwright/test';
+import { API, DEMO_TENANT, OTP, WEB } from './helpers';
 
 // PRP-01: sign-in without SMS, and demo accounts. Runs against the dev-mode API (OTP stub on, demo login on).
 const stamp = Date.now().toString().slice(-7);
@@ -57,4 +57,33 @@ test('demo accounts sign in with one tap in development', async ({ page }) => {
   await expect(page.getByText(`+91 ${DEMO_TENANT}`, { exact: false })).toBeVisible();
   // Demo accounts can't set a password.
   await expect(page.getByRole('heading', { name: 'Password' })).toHaveCount(0);
+});
+
+test('a session cookie the API refuses is deleted after one page, while a live session is kept', async ({ browser }) => {
+  const hasSession = async (context: BrowserContext) => (await context.cookies()).some((c) => c.name === 'hostels_session');
+  const post = (path: string, body: unknown, token?: string) =>
+    fetch(`${API}${path}`, { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body) });
+  const phone = `95${stamp.padStart(8, '2')}`;
+  await post('/auth/otp', { phone });
+  const { token } = (await (await post('/auth/verify', { phone, otp: OTP })).json()) as { token: string };
+
+  const live = await browser.newContext();
+  await live.addCookies([{ name: 'hostels_session', value: token, url: WEB }]);
+  const page = await live.newPage();
+  await page.goto('/');
+  await page.goto('/hostels');
+  await page.waitForLoadState('networkidle');
+  expect(await hasSession(live)).toBe(true);
+
+  // Signing out through the app ends the session on the server while this browser still holds its cookie.
+  expect((await post('/auth/logout', {}, token)).status).toBe(200);
+  await page.goto('/');
+  await expect.poll(() => hasSession(live)).toBe(false);
+  await live.close();
+
+  const stale = await browser.newContext();
+  await stale.addCookies([{ name: 'hostels_session', value: 'not-a-session-token', url: WEB }]);
+  await (await stale.newPage()).goto('/hostels');
+  await expect.poll(() => hasSession(stale)).toBe(false);
+  await stale.close();
 });

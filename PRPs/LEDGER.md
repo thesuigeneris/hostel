@@ -1150,3 +1150,27 @@ anonymous caller and as each role, and holds the shared client and the router to
 | Client and router | each of the 218 client methods called with recorded requests | every request reaches a route; 4 routes have no client method (`GET /ready`, `POST /webhooks/razorpay`, `GET /uploads/:key`, `POST /uploads`) |
 | The 3D homepage in a headless browser | one and two homepages left open, Chromium, 8 logical CPUs | 3.25 and 4.52 CPUs drawing; 0.00 once the page moves away or with reduced motion |
 | Website tests after the design spec | tests 10 to 24 of the website browser run, against the run before the change | tests 11 to 24 took 75 s instead of 164 s, and tests 10 to 24 105 s instead of 168 s; the flats journey passed in 13 s where it had failed after 46 s; test 10 itself took 30.5 s instead of 4.6 s, and 10.1 s on the rerun, 4 s of it in the hook that closes its contexts |
+
+## Owner home in one request, screens that wait for the session and refused session cookies (2026-12-21)
+
+The owner home on the app and the website reads every hostel with its detail and insights through `GET /owner/home`,
+one request in place of one for the list and two for each hostel. A detail or insights read that fails arrives as
+null, and that hostel is marked on its own card while the rest of the screen still shows. A signed-in person opening a
+flat or the subscribe screen reads it once, after the session check. The website deletes a session cookie the API
+refuses after one page view, so later pages stop sending it. Gates: typecheck 4/4; lint 707 files; shared 98/98;
+website unit 27/27; app unit 75/75; API 448/448; website browser 112/112; app browser 67/67.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| OWNER-HOME-ONE-READ | The owner home on the app and the website reads every hostel with its detail and insights in one request | `apps/api/src/services/owner-home.ts` `ownerHome`; `apps/api/src/routes/owner.ts` `GET /owner/home`; `packages/shared/src/client.ts` `owner.home`; `apps/mobile/app/owner/index.tsx` `OwnerHome`; `apps/web/app/owner/page.tsx` | `owner-home.test.ts` › lists every hostel the owner runs, oldest first and drafts included, with the detail and insights of their own endpoints; › an owner or an admin with no hostels gets an empty list; a resident, a hostel manager and a signed-out caller are refused; app `owner-listing.spec.ts` › one hostel that fails to load is marked on its own card; the rest of the home screen still shows (one home read, no per-hostel reads); website `owner-journeys.spec.ts` › O2 and O6: every listing state on the owner home has a next step, from no hostels to a rejection | verified |
+| OWNER-HOME-PARTIAL | A hostel whose detail or insights fail to load comes back without that part and is marked on its own card in the app, and the other hostels still show | `apps/api/src/services/owner-home.ts` `ownerHome` (`Promise.allSettled`, logs `[owner-home] <id> failed to load`); `apps/mobile/app/owner/index.tsx` `OwnerHome` | `owner-home.test.ts` › a hostel whose detail or insights fail comes back without that part, and the other hostels still load; the app spec above | verified |
+| OWNER-HOME-PARTIAL-WEB | The website's owner home marks a hostel whose part failed on its own card and shows a notice with Try again | `apps/web/app/owner/page.tsx` | none | unverified: the page renders on the server, so a browser test cannot fail one hostel's part; `owner-home.test.ts` proves such a part arrives as null |
+| APP-SESSION-WAIT | A signed-in person opening a flat or the subscribe screen reads it once, after the session check | `apps/mobile/lib/useLoad.ts` `useLoad` (`wait`); `apps/mobile/app/flats/[id].tsx`; `apps/mobile/app/subscribe/[slug].tsx` | app `flats.spec.ts` › a seeker finds an approved room, asks to see it, and gets the number once the lister accepts; app `subscribe.spec.ts` › logging in on the subscribe screen never shows the purchase form to a person holding a bed; Pay sends one code; release asks first; both failed with two reads before the change | verified |
+| APP-E2E-HELPERS | App specs close every browser context they open for a second person, and request counts include only requests to the API | `apps/mobile/e2e/helpers.ts` `newPage`, `closeContexts`, `requestsTo` | app `deposits.spec.ts` and `rent-reminders.spec.ts`; the app browser run | verified |
+| WEB-REFUSED-SESSION | A session cookie the API refuses is deleted after one page view, and a live session is kept | `apps/web/lib/api.ts` `sessionCheck`; `apps/web/app/layout.tsx`; `apps/web/components/ForgetSession.tsx`; `apps/web/app/login/actions.ts` `forgetRefusedSessionAction` | `auth.spec.ts` › a session cookie the API refuses is deleted after one page, while a live session is kept (an ended session and an unknown token) | verified |
+
+| Check | Setup | Result |
+|---|---|---|
+| Owner home requests | the app's owner home with two hostels, `owner-listing.spec.ts` | one `GET /owner/home` and no per-hostel reads on load, and one more home read after Try again; the screen made one request for the list and two for each hostel before |
+| Signed-in reads | the app's flat and subscribe screens, reloaded while signed in | two reads of the flat and of the hostel before the change, one after |
+| Refused session cookie | two website page views carrying an unknown session token, before the change | two `/me` calls answered 401 and no cookie was set; after the change one page view deletes the cookie |

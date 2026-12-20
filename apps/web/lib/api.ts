@@ -103,16 +103,19 @@ export function publicApi(revalidate = 60) {
   return createApiClient(API_URL, () => null, (input, init) => fetch(input, { ...init, next: { revalidate, tags: [PUBLIC_DATA_TAG] } }));
 }
 
-export const currentUser = cache(async (): Promise<User | null> => {
+/** The signed-in user, and whether the API refused the session cookie because the session expired or was ended elsewhere. */
+export const sessionCheck = cache(async (): Promise<{ user: User | null; refused: boolean }> => {
   const jar = await cookies();
-  if (!jar.get(SESSION_COOKIE)) return null;
+  if (!jar.get(SESSION_COOKIE)) return { user: null, refused: false };
   try {
-    return await (await api()).me.get();
+    return { user: await (await api()).me.get(), refused: false };
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) return null;
+    if (e instanceof ApiError && e.status === 401) return { user: null, refused: true };
     throw e;
   }
 });
+
+export const currentUser = cache(async (): Promise<User | null> => (await sessionCheck()).user);
 
 /** Redirects to login unless signed in with one of the roles (admins pass every check). */
 export async function requireUser(path: string, ...roles: User['role'][]): Promise<User> {
