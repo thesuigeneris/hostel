@@ -1112,3 +1112,41 @@ recount. Gates: typecheck 4/4; lint 694 files; shared 98/98; website unit 27/27;
 | Search, 50,000 hostels (284 MB) | median of 11 runs | whole city 383 ms (961 before), big area 105 (288), small area 15 (24), text 189 (437), near me 185, sharing and food 322, rated 4 and up 34 |
 | A misestimated candidate set | `EXPLAIN ANALYZE`, big area at 50,000 hostels, totals joined through the candidate set | the planner expected 250 candidates, found 6,455 and rescanned them per row: 7,691 ms; joined by hostel key: 171 ms |
 | HTTP load, 5,000 hostels | `bun run load`, 10, 50, 100, 200, 400 clients, 15 s each, one API instance | 107, 119, 125, 127, 137 requests a second (47, 51, 62, 65, 88 before); p95 215, 631, 1,286, 2,864, 4,920 ms; no errors |
+
+## Signed-in load, the request log, the resident menu and input handling on every route (2026-12-20)
+
+`bun run load:journeys` in `apps/api` signs seekers, residents and owners in through the stubbed OTP and makes the
+requests their screens make, writes included, timing each step. It refuses an API whose OTP is not stubbed, and given
+the API's log file it also fails on any 5xx answer, unexpected log line or leaked session token. Request log lines mask
+invite tokens and upload signatures. A resident's menu reads in four rounds of queries for any length from 1 to 14 days.
+`api-surface.test.ts` sends every route an empty body, malformed bodies, hostile ids and null characters as an
+anonymous caller and as each role, and holds the shared client and the router to each other. Gates: typecheck 4/4; lint 700 files; shared 98/98; website unit 27/27; app unit 75/75; API 445/445; website browser 110/111, the one failure a page load cut off by system sleep (`net::ERR_NETWORK_IO_SUSPENDED`), and 23/23 when the design and search specs reran; app browser 67/67.
+
+| Req | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| LOG-REDACT | Request log lines never carry an invite token or the signature of a signed upload link | `apps/api/src/lib/log-redact.ts` `redactRequestLine`; `apps/api/src/app.ts` request logger | `request-log.test.ts` (4 tests: invite view and claim, signed link with its expiry kept, look-alike parameters unchanged, the app's own log); fails without the masking | verified |
+| LOAD-JOURNEYS | A repeatable signed-in load test of the seeker, resident and owner journeys, writes included, that fails when p95 latency or the error rate passes its limit | `apps/api/src/scripts/load-journeys.ts`; `apps/api/package.json` `load:journeys` | the run below | verified |
+| LOAD-LOG-SCAN | A load run reads the API's log and fails on any 5xx answer, stack trace, unexpected line or session token | `apps/api/src/scripts/load-log.ts` `scanApiLog`, `logProblems` | `load-log.test.ts` (4 tests); the run below | verified |
+| MENU-ROUND-TRIPS | A resident's menu reads in four rounds of queries, one read of the scheduled move serving every day | `apps/api/src/services/food.ts` `myMenu`, `hostelOn` | `food-moves.test.ts` › the menu follows a scheduled move from its date, across a week boundary; fails when the move is applied to every day | verified |
+| API-SURFACE-SWEEP | Every route answers an anonymous caller and each role, with empty and malformed bodies, hostile ids and null characters, without a server error, and every refusal carries a listed error code | `apps/api/test/api-surface.test.ts` | `api-surface.test.ts` › every route (8 tests) | verified |
+| API-NULL-CHARACTER | A null character in the address, the query or any JSON field is refused with 400 `validation` before any lookup | `apps/api/src/app.ts` address guard; `apps/api/src/lib/validate.ts` `nullCharacterPaths`, `parseBody` | `api-surface.test.ts` › a null character in an address, a query or a JSON field is refused as invalid input; answered 500 before | verified |
+| API-EMPTY-PATCH | An empty edit of a hostel or a food partner answers with the record unchanged | `apps/api/src/services/listings.ts` `updateHostel`; `apps/api/src/services/food.ts` `updateFoodPartner` | `api-surface.test.ts` › an empty update changes nothing and answers with the record as it is; answered 500 before | verified |
+| API-CONTENT-TYPE | Moderating an unknown kind of content is refused with 400 `validation` | `apps/api/src/routes/admin.ts` `POST /admin/content/:type/:id/:action` (`parse`) | `api-surface.test.ts` › moderating an unknown kind of content is refused as invalid input; answered 500 before | verified |
+| CLIENT-ROUTE-PARITY | Every shared client method reaches a route, and every route has a client method apart from four server-only ones | `packages/shared/src/client.ts` `createApiClient` | `api-surface.test.ts` › the shared client (2 tests); both fail when one client path is misspelt | verified |
+| E2E-CONTEXT-CLOSE | The design spec closes every browser context it opens, so no homepage keeps drawing the 3D scene into later tests | `apps/web/e2e/design.spec.ts` `newPage`, `afterEach` | the website browser run below | verified |
+| APP-DEVICE-REQUESTS | The app's requests on an Android device, checked for repeated or unneeded calls | none | none | open: needs a development build with Metro and the API reachable from the emulator |
+| LOAD-CAPACITY-HOST | Capacity figures from a host of the size production will run on | none | none | open: every figure here comes from one laptop running the API, Postgres in Docker and the Android emulator together |
+
+| Check | Setup | Result |
+|---|---|---|
+| Journey load, one instance | `bun run load:journeys` on a seeded disposable database: 12 hostels, 7 residents, 3 owners; 25 steps; levels 10, 50, 100, 200, 400 for 20 s each | 276, 289, 227, 252, 260 requests a second; p95 88, 432, 1,085, 1,879, 3,448 ms; no errors; the default 1,500 ms limit is passed at 200 clients |
+| Slowest steps | the same run, by p95 | at 50 clients the community feed 744 ms, reporting an issue 706, a community post 586; at 400 clients 5,812, 5,374 and 5,146 ms |
+| API log during that run | `LOAD_API_LOG` scan | 26,143 requests: 26,138 answered 2xx and 5 answered 4xx (setup probes); no 5xx, no unexpected line, no session token, 544 development code lines |
+| Where the load goes | two `docker stats` samples during the run | Postgres 123 and 211% of 8 CPUs |
+| Resident menu before and after | the "my menu" step, same levels | p95 176, 745, 1,692, 3,319, 5,652 ms before; 67, 378, 810, 1,218, 2,408 ms after; a week without a move made 15 queries one after another and now makes 9 in four rounds |
+| Database pool of 30 | `DB_POOL_SIZE` 30 instead of 10, the same run | 303, 328, 305, 320, 299 requests a second; p95 72, 325, 707, 1,365, 2,519 ms; gains of at most 16% over the run before it, within the 20% spread between two runs with 10 connections; not adopted |
+| Route sweep | every route as anonymous, seeker, resident, owner and admin, in process, about 7,000 requests | before: 178 server errors, 157 of them from a null character (147 in an id, 9 in a body, 1 in a query) and the rest from the two empty edits and the unknown content kind; after: none |
+| Anonymous access | each route without a session | 23 public routes answer; the other 202 answer 401 |
+| Client and router | each of the 218 client methods called with recorded requests | every request reaches a route; 4 routes have no client method (`GET /ready`, `POST /webhooks/razorpay`, `GET /uploads/:key`, `POST /uploads`) |
+| The 3D homepage in a headless browser | one and two homepages left open, Chromium, 8 logical CPUs | 3.25 and 4.52 CPUs drawing; 0.00 once the page moves away or with reduced motion |
+| Website tests after the design spec | tests 10 to 24 of the website browser run, against the run before the change | tests 11 to 24 took 75 s instead of 164 s, and tests 10 to 24 105 s instead of 168 s; the flats journey passed in 13 s where it had failed after 46 s; test 10 itself took 30.5 s instead of 4.6 s, and 10.1 s on the rerun, 4 s of it in the hook that closes its contexts |
