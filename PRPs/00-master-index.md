@@ -31,6 +31,7 @@ Execute in this order. A PRP starts only after the ones it depends on are `done`
 | 22 | [Rent reminders](22-rent-reminders.md): sent by the owner from the rent tracker, seen by the resident in the app and acknowledged (no paid SMS, no push) | same request | 21 | done |
 | 23 | [Hostel team](23-hostel-team.md): a manager or warden with their own login, deny by default by role, audited | same request; the staff/org question in 02 | 22 | done |
 | 24 | [Invite links](24-invite-links.md): claim an owner's invite (stay or team place) without SMS | the invite-link part of 02, deferred by 01 | 23 | done |
+| 25 | [Household money](25-household-money.md): where it was bought, budgets, spending nudges, a price board, group orders split into one expense, offers matched to spending (records only) | owner request 2026-12-21 | 15, 18 | done |
 
 ## Decisions waiting on the owner
 
