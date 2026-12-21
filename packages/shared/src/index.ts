@@ -4,6 +4,7 @@ export * from './deposits';
 export * from './hostel-expenses';
 export * from './flats';
 export * from './household';
+export * from './household-money';
 export * from './hostel-team';
 export * from './offers';
 export * from './ids';

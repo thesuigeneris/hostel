@@ -5,6 +5,10 @@ export type IdPrefix =
   | 'mem'
   | 'exp'
   | 'hpay'
+  // Household money (PRP-25): noted price, group order, order item.
+  | 'hpr'
+  | 'gor'
+  | 'goi'
   // Partner offers (PRP-18): brand, offer.
   | 'brd'
   | 'ofr'

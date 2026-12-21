@@ -6,6 +6,7 @@ import { AppError } from '../lib/errors';
 import { storage } from '../lib/storage';
 import { photoUrl, uploadKeyOf } from '../lib/uploads';
 import { clearLoginAttempts, locked, requireFreshCode, takeLoginAttempt } from './auth';
+import { releaseOpenOrders } from './household-group-orders';
 import { toUser } from './mappers';
 
 /**
@@ -63,14 +64,16 @@ export async function exportMyData(user: User) {
   const memberships = await db.select().from(s.householdMembers).where(eq(s.householdMembers.userId, user.id));
   const memberIds = memberships.map((x) => x.id);
   const hp = s.householdPayments;
-  const [homes, homePaid, homeShares, homePayments] = memberIds.length
+  const [homes, homePaid, homeShares, homePayments, homePrices, homeOrderItems] = memberIds.length
     ? await Promise.all([
         db.select().from(s.households).where(inArray(s.households.id, [...new Set(memberships.map((x) => x.householdId))])),
         db.select().from(s.householdExpenses).where(inArray(s.householdExpenses.paidBy, memberIds)),
         db.select().from(s.householdExpenseShares).where(inArray(s.householdExpenseShares.memberId, memberIds)),
         db.select().from(hp).where(or(inArray(hp.fromMember, memberIds), inArray(hp.toMember, memberIds))),
+        db.select().from(s.householdPrices).where(inArray(s.householdPrices.notedBy, memberIds)),
+        db.select().from(s.householdGroupOrderItems).where(inArray(s.householdGroupOrderItems.memberId, memberIds)),
       ])
-    : [[], [], [], []];
+    : [[], [], [], [], [], []];
   const offerClaims = await db.select().from(s.offerClaims).where(eq(s.offerClaims.userId, user.id));
   const rr = s.roommateRequests;
   const [[roommateProfile], roommateRequests, roommateBlocks] = await Promise.all([
@@ -122,6 +125,8 @@ export async function exportMyData(user: User) {
     householdExpensesPaid: homePaid,
     householdShares: homeShares,
     householdPayments: homePayments,
+    householdPricesNoted: homePrices,
+    householdOrderItems: homeOrderItems,
     offerClaims,
     roommateProfile: roommateProfile ?? null,
     roommateRequests,
@@ -226,6 +231,8 @@ export async function deleteMyAccount(user: User, input: { confirm: string; pass
     await tx.update(hm).set({ status: 'declined' }).where(and(eq(hm.phone, row.phone), eq(hm.status, 'invited'), isNull(hm.userId)));
     await tx.update(hm).set({ status: 'left', leftAt: clock.now() }).where(and(eq(hm.userId, user.id), eq(hm.status, 'active')));
     await tx.update(hm).set({ name: '', phone: '', upiId: null }).where(eq(hm.userId, user.id));
+    const myMembers = await tx.select({ id: hm.id }).from(hm).where(eq(hm.userId, user.id));
+    await releaseOpenOrders(tx, myMembers.map((x) => x.id));
     // Which offers they claimed goes; each offer's count of claims stays, for the brand's report.
     await tx.delete(s.offerClaims).where(eq(s.offerClaims.userId, user.id));
     // Roommate profile (its reports go with it), requests and blocks, both ways.

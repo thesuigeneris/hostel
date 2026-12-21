@@ -1,10 +1,26 @@
-import { expenseInputSchema, householdCreateSchema, householdInviteSchema, householdPaymentSchema, monthSchema, upiIdSchema } from '@hostels/shared';
+import {
+  budgetInputSchema,
+  expenseInputSchema,
+  groupOrderCreateSchema,
+  groupOrderItemSchema,
+  groupOrderPlaceSchema,
+  householdCreateSchema,
+  householdInviteSchema,
+  householdPaymentSchema,
+  monthSchema,
+  priceInputSchema,
+  priceSearchSchema,
+  upiIdSchema,
+} from '@hostels/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { clock } from '../lib/clock';
 import { parseBody, parseQuery } from '../lib/validate';
 import { type AppEnv, requireAuth } from '../middleware/auth';
+import { addOrderItem, cancelGroupOrder, groupOrders, openGroupOrder, placeGroupOrder, removeOrderItem } from '../services/household-group-orders';
+import { householdInsights, setBudget } from '../services/household-insights';
 import { addExpense, householdMonth, recordPayment, removeExpense } from '../services/household-ledger';
+import { notePrice, priceBoard, removePrice } from '../services/household-prices';
 import { answerInvite, createHousehold, householdDetail, inviteMember, leaveHousehold, myHouseholds, setUpiId } from '../services/households';
 
 // PRP-15: shared homes. Only members see a household; everyone else gets 404.
@@ -34,4 +50,29 @@ export const householdRoutes = new Hono<AppEnv>()
   .get('/households/:id/month', async (c) => {
     const { month } = parseQuery(c, z.object({ month: monthSchema.optional() }));
     return c.json(await householdMonth(c.get('user'), c.req.param('id'), month ?? clock.today().slice(0, 7)));
-  });
+  })
+  .put('/households/:id/budgets', async (c) => c.json(await setBudget(c.get('user'), c.req.param('id'), await parseBody(c, budgetInputSchema))))
+  .get('/households/:id/insights', async (c) => {
+    const { month } = parseQuery(c, z.object({ month: monthSchema.optional() }));
+    return c.json(await householdInsights(c.get('user'), c.req.param('id'), month ?? clock.today().slice(0, 7)));
+  })
+  .get('/households/:id/prices', async (c) => c.json(await priceBoard(c.get('user'), c.req.param('id'), parseQuery(c, priceSearchSchema).q)))
+  .post('/households/:id/prices', async (c) => c.json(await notePrice(c.get('user'), c.req.param('id'), await parseBody(c, priceInputSchema)), 201))
+  .delete('/households/:id/prices/:priceId', async (c) => c.json(await removePrice(c.get('user'), c.req.param('id'), c.req.param('priceId'))))
+  .get('/households/:id/group-orders', async (c) => c.json(await groupOrders(c.get('user'), c.req.param('id'))))
+  .post('/households/:id/group-orders', async (c) =>
+    c.json(await openGroupOrder(c.get('user'), c.req.param('id'), await parseBody(c, groupOrderCreateSchema)), 201),
+  )
+  .post('/households/:id/group-orders/:orderId/items', async (c) =>
+    c.json(await addOrderItem(c.get('user'), c.req.param('id'), c.req.param('orderId'), await parseBody(c, groupOrderItemSchema)), 201),
+  )
+  .delete('/households/:id/group-orders/:orderId/items/:itemId', async (c) =>
+    c.json(await removeOrderItem(c.get('user'), c.req.param('id'), c.req.param('orderId'), c.req.param('itemId'))),
+  )
+  .post('/households/:id/group-orders/:orderId/place', async (c) => {
+    const { deliveryFee } = await parseBody(c, groupOrderPlaceSchema);
+    return c.json(await placeGroupOrder(c.get('user'), c.req.param('id'), c.req.param('orderId'), deliveryFee));
+  })
+  .post('/households/:id/group-orders/:orderId/cancel', async (c) =>
+    c.json(await cancelGroupOrder(c.get('user'), c.req.param('id'), c.req.param('orderId'))),
+  );

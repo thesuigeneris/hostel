@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { EXPENSE_CATEGORIES, type ExpenseCategory } from './household';
 import { photoInputSchema } from './schemas';
 import { isValidDate } from './time';
 
@@ -44,6 +45,8 @@ export const offerInputSchema = z
     endsOn: dayField,
     audience: z.enum(OFFER_AUDIENCES),
     totalLimit: z.number().int().min(1).max(1_000_000).nullable().optional(),
+    /** The household spending category the offer is shown beside. */
+    spendCategory: z.enum(EXPENSE_CATEGORIES).nullable().optional(),
     active: z.boolean().default(true),
   })
   .refine((o) => !!o.code || !!o.link, { message: 'Add a coupon code or a link', path: ['code'] })
@@ -66,6 +69,7 @@ export type AdminOffer = {
   endsOn: string;
   audience: OfferAudience;
   totalLimit: number | null;
+  spendCategory: ExpenseCategory | null;
   /** People who took the code: the brand's monthly report. */
   claims: number;
   active: boolean;

@@ -118,6 +118,18 @@ import type {
   HouseholdPaymentInput,
   MyHouseholds,
 } from './household';
+import type {
+  BudgetInput,
+  GroupOrder,
+  GroupOrderCreateInput,
+  GroupOrderItemInput,
+  GroupOrderPlaced,
+  HouseholdBudget,
+  HouseholdInsights,
+  PriceBoardItem,
+  PriceInput,
+  PriceQuote,
+} from './household-money';
 import type { Deposit, DepositInput, DepositRefundInput, OwnerDeposits } from './deposits';
 import type { HostelExpense, HostelExpenseInput, MonthProfit } from './hostel-expenses';
 import type { RemindAllResult, RentReminder, RentReminderInput } from './rent-reminders';
@@ -406,6 +418,20 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       removeExpense: (id: string, expenseId: string) => request<{ ok: true }>(`/households/${seg(id)}/expenses/${seg(expenseId)}`, { method: 'DELETE' }),
       recordPayment: (id: string, input: HouseholdPaymentInput) => request<HouseholdPayment>(`/households/${seg(id)}/payments`, { body: input }),
       month: (id: string, month?: string) => request<HouseholdMonth>(`/households/${seg(id)}/month`, { query: { month } }),
+      setBudget: (id: string, input: BudgetInput) => request<HouseholdBudget[]>(`/households/${seg(id)}/budgets`, { method: 'PUT', body: input }),
+      insights: (id: string, month?: string) => request<HouseholdInsights>(`/households/${seg(id)}/insights`, { query: { month } }),
+      prices: (id: string, q?: string) => request<PriceBoardItem[]>(`/households/${seg(id)}/prices`, { query: { q } }),
+      notePrice: (id: string, input: PriceInput) => request<PriceQuote>(`/households/${seg(id)}/prices`, { body: input }),
+      removePrice: (id: string, priceId: string) => request<{ ok: true }>(`/households/${seg(id)}/prices/${seg(priceId)}`, { method: 'DELETE' }),
+      groupOrders: (id: string) => request<GroupOrder[]>(`/households/${seg(id)}/group-orders`),
+      openGroupOrder: (id: string, input: GroupOrderCreateInput) => request<GroupOrder>(`/households/${seg(id)}/group-orders`, { body: input }),
+      addOrderItem: (id: string, orderId: string, input: GroupOrderItemInput) =>
+        request<GroupOrder>(`/households/${seg(id)}/group-orders/${seg(orderId)}/items`, { body: input }),
+      removeOrderItem: (id: string, orderId: string, itemId: string) =>
+        request<GroupOrder>(`/households/${seg(id)}/group-orders/${seg(orderId)}/items/${seg(itemId)}`, { method: 'DELETE' }),
+      placeGroupOrder: (id: string, orderId: string, deliveryFee: number) =>
+        request<GroupOrderPlaced>(`/households/${seg(id)}/group-orders/${seg(orderId)}/place`, { body: { deliveryFee } }),
+      cancelGroupOrder: (id: string, orderId: string) => request<GroupOrder>(`/households/${seg(id)}/group-orders/${seg(orderId)}/cancel`, { method: 'POST' }),
     },
     admin: {
       /** Staff get the work-queue counts only; `'revenue' in stats` tells the two apart. */

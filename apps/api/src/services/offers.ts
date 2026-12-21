@@ -1,4 +1,16 @@
-import { type AdminOffer, type Brand, type BrandInput, newId, type OfferAudience, type OfferClaim, type OfferInput, type OfferView, type User } from '@hostels/shared';
+import {
+  type AdminOffer,
+  type Brand,
+  type BrandInput,
+  type ExpenseCategory,
+  type MatchedOffer,
+  newId,
+  type OfferAudience,
+  type OfferClaim,
+  type OfferInput,
+  type OfferView,
+  type User,
+} from '@hostels/shared';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
@@ -52,6 +64,7 @@ const toAdminOffer = (r: typeof o.$inferSelect, brand: { id: string; name: strin
   endsOn: r.endsOn,
   audience: r.audience,
   totalLimit: r.totalLimit,
+  spendCategory: r.spendCategory,
   claims: r.claimsCount,
   active: r.active,
 });
@@ -79,6 +92,7 @@ export async function createOffer(input: OfferInput): Promise<AdminOffer> {
       endsOn: input.endsOn,
       audience: input.audience,
       totalLimit: input.totalLimit ?? null,
+      spendCategory: input.spendCategory ?? null,
       active: input.active ?? true,
     })
     .returning();
@@ -110,7 +124,7 @@ async function audiencesFor(user: User): Promise<OfferAudience[]> {
  * Offers the person may see: live, in date, meant for them, from an active brand, and not used up (unless theirs).
  * Claiming skips the "used up" filter, so the counter decides and the person hears the offer ran out.
  */
-async function visibleOffers(user: User, offerId?: string, hideUsedUp = true) {
+async function visibleOffers(user: User, offerId?: string, hideUsedUp = true, spendCategories?: ExpenseCategory[]) {
   const today = clock.today();
   const audiences = await audiencesFor(user);
   return getDb()
@@ -121,6 +135,7 @@ async function visibleOffers(user: User, offerId?: string, hideUsedUp = true) {
     .where(
       and(
         offerId ? eq(o.id, offerId) : undefined,
+        spendCategories ? inArray(o.spendCategory, spendCategories) : undefined,
         eq(o.active, true),
         eq(b.active, true),
         lte(o.startsOn, today),
@@ -132,20 +147,32 @@ async function visibleOffers(user: User, offerId?: string, hideUsedUp = true) {
     .orderBy(asc(o.endsOn), asc(o.id));
 }
 
+const toView = ({ offer, brand, claimedAt }: Awaited<ReturnType<typeof visibleOffers>>[number]): OfferView => ({
+  id: offer.id,
+  title: offer.title,
+  details: offer.details,
+  terms: offer.terms,
+  endsOn: offer.endsOn,
+  link: offer.link,
+  brand: { name: brand.name, link: brand.link, logoUrl: photoUrl(brand.logoKey) },
+  claimed: claimedAt !== null,
+  // The code is shown only to people who claimed it, so claims count what was really given out.
+  code: claimedAt !== null ? offer.code : null,
+});
+
 export async function myOffers(user: User): Promise<OfferView[]> {
-  const rows = await visibleOffers(user);
-  return rows.map(({ offer, brand, claimedAt }) => ({
-    id: offer.id,
-    title: offer.title,
-    details: offer.details,
-    terms: offer.terms,
-    endsOn: offer.endsOn,
-    link: offer.link,
-    brand: { name: brand.name, link: brand.link, logoUrl: photoUrl(brand.logoKey) },
-    claimed: claimedAt !== null,
-    // The code is shown only to people who claimed it, so claims count what was really given out.
-    code: claimedAt !== null ? offer.code : null,
-  }));
+  return (await visibleOffers(user)).map(toView);
+}
+
+/** Up to three offers the person may see whose category is among those given, in the order the categories are given. */
+export async function offersForSpending(user: User, categories: ExpenseCategory[]): Promise<MatchedOffer[]> {
+  if (categories.length === 0) return [];
+  const rank = new Map(categories.map((category, i) => [category, i]));
+  const matched = await visibleOffers(user, undefined, true, categories);
+  return matched
+    .sort((x, y) => rank.get(x.offer.spendCategory!)! - rank.get(y.offer.spendCategory!)!)
+    .slice(0, 3)
+    .map((r) => ({ ...toView(r), category: r.offer.spendCategory! }));
 }
 
 /**

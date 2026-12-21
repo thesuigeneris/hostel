@@ -24,6 +24,22 @@ export const EXPENSE_CATEGORY_LABEL: Record<ExpenseCategory, string> = {
   other: 'Other',
 };
 
+/** Where an expense was bought; the names describe a purchase and imply no partnership. */
+export const EXPENSE_MERCHANTS = ['zepto', 'blinkit', 'instamart', 'bigbasket', 'amazon', 'flipkart', 'swiggy', 'zomato', 'local_shop', 'other'] as const;
+export type ExpenseMerchant = (typeof EXPENSE_MERCHANTS)[number];
+export const MERCHANT_LABEL: Record<ExpenseMerchant, string> = {
+  zepto: 'Zepto',
+  blinkit: 'Blinkit',
+  instamart: 'Instamart',
+  bigbasket: 'BigBasket',
+  amazon: 'Amazon',
+  flipkart: 'Flipkart',
+  swiggy: 'Swiggy',
+  zomato: 'Zomato',
+  local_shop: 'Local shop',
+  other: 'Other shop',
+};
+
 /** Rent is settled on its own, so a person can pay rent only, or everything else only. */
 export const LEDGER_BUCKETS = ['rent', 'expenses'] as const;
 export type LedgerBucket = (typeof LEDGER_BUCKETS)[number];
@@ -122,6 +138,7 @@ export const expenseInputSchema = z.object({
   description: z.string().trim().min(1).max(120),
   amount: rupeesField,
   category: z.enum(EXPENSE_CATEGORIES),
+  merchant: z.enum(EXPENSE_MERCHANTS).nullable().optional(),
   spentOn: dayField,
   paidBy: memberIdField,
   split: z.discriminatedUnion('type', [
@@ -153,6 +170,7 @@ export type HouseholdExpense = {
   description: string;
   amount: number;
   category: ExpenseCategory;
+  merchant: ExpenseMerchant | null;
   spentOn: string;
   paidBy: string;
   addedBy: string;

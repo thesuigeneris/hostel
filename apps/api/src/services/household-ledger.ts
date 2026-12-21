@@ -14,7 +14,7 @@ import {
   type User,
 } from '@hostels/shared';
 import { and, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
-import { getDb, schema } from '../db';
+import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { AppError, forbidden, notFound } from '../lib/errors';
 import { activeMember } from './household-access';
@@ -32,8 +32,7 @@ const invalid = (message: string) => new AppError('validation', message, 400);
  * What each member is owed (positive) or owes (negative), per bucket. Three grouped queries, so the cost doesn't grow
  * with the household's history. A payment from A to B raises A and lowers B.
  */
-export async function householdBalances(householdId: string): Promise<Record<LedgerBucket, Map<string, number>>> {
-  const db = getDb();
+export async function householdBalances(householdId: string, db: Tx = getDb()): Promise<Record<LedgerBucket, Map<string, number>>> {
   const live = and(eq(e.householdId, householdId), isNull(e.removedAt));
   const total = (col: typeof e.amount | typeof s.amount | typeof p.amount) => sql<number>`sum(${col})::int`;
   const [paid, owed, payments] = await Promise.all([
@@ -62,6 +61,7 @@ export async function recentExpenses(householdId: string): Promise<HouseholdExpe
     description: r.description,
     amount: r.amount,
     category: r.category,
+    merchant: r.merchant,
     spentOn: r.spentOn,
     paidBy: r.paidBy,
     addedBy: r.addedBy,
@@ -118,13 +118,15 @@ export async function addExpense(user: User, householdId: string, input: Expense
       description: input.description,
       amount: input.amount,
       category: input.category,
+      merchant: input.merchant ?? null,
       spentOn: input.spentOn,
       paidBy: input.paidBy,
       addedBy: me.id,
     });
     await tx.insert(s).values(shares.map((x) => ({ expenseId: id, memberId: x.memberId, amount: x.amount })));
   });
-  return { id, description: input.description, amount: input.amount, category: input.category, spentOn: input.spentOn, paidBy: input.paidBy, addedBy: me.id, removed: false, shares };
+  const merchant = input.merchant ?? null;
+  return { id, description: input.description, amount: input.amount, category: input.category, merchant, spentOn: input.spentOn, paidBy: input.paidBy, addedBy: me.id, removed: false, shares };
 }
 
 /** Only whoever added an expense removes it; it stays listed as removed, and balances drop it. */

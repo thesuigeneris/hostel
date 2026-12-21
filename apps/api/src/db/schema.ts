@@ -16,9 +16,12 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import {
+  DELIVERY_SPEEDS,
   DIETS,
   EXPENSE_CATEGORIES,
+  EXPENSE_MERCHANTS,
   GENDER_TYPES,
+  GROUP_ORDER_STATUSES,
   HOUSEHOLD_KINDS,
   LEDGER_BUCKETS,
   MEMBER_STATUSES,
@@ -1046,6 +1049,9 @@ export const householdKindEnum = pgEnum('household_kind', HOUSEHOLD_KINDS);
 export const householdMemberStatusEnum = pgEnum('household_member_status', MEMBER_STATUSES);
 export const expenseCategoryEnum = pgEnum('expense_category', EXPENSE_CATEGORIES);
 export const ledgerBucketEnum = pgEnum('ledger_bucket', LEDGER_BUCKETS);
+export const expenseMerchantEnum = pgEnum('expense_merchant', EXPENSE_MERCHANTS);
+export const deliverySpeedEnum = pgEnum('delivery_speed', DELIVERY_SPEEDS);
+export const groupOrderStatusEnum = pgEnum('group_order_status', GROUP_ORDER_STATUSES);
 
 export const households = pgTable('households', {
   id: text('id').primaryKey(),
@@ -1095,6 +1101,8 @@ export const householdExpenses = pgTable(
     description: text('description').notNull(),
     amount: integer('amount').notNull(),
     category: expenseCategoryEnum('category').notNull(),
+    /** Where it was bought, when the person said. */
+    merchant: expenseMerchantEnum('merchant'),
     spentOn: day('spent_on').notNull(),
     paidBy: text('paid_by')
       .notNull()
@@ -1148,6 +1156,87 @@ export const householdPayments = pgTable(
   (t) => [index('household_payments_household_idx').on(t.householdId), check('household_payments_amount_positive', sql`${t.amount} > 0`)],
 );
 
+// PRP-25: budgets, a price board and group orders for a household; records only, money never moves here.
+
+/** One monthly budget per category per household, set by any active member. */
+export const householdBudgets = pgTable(
+  'household_budgets',
+  {
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    category: expenseCategoryEnum('category').notNull(),
+    amount: integer('amount').notNull(),
+    updatedBy: text('updated_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.householdId, t.category] }), check('household_budgets_amount_positive', sql`${t.amount} > 0`)],
+);
+
+/** A price a member saw at a shop; typed by people, never fetched from the shop. */
+export const householdPrices = pgTable(
+  'household_prices',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    item: text('item').notNull(),
+    /** The item folded for matching: lower case, single spaces. */
+    itemKey: text('item_key').notNull(),
+    merchant: expenseMerchantEnum('merchant').notNull(),
+    price: integer('price').notNull(),
+    delivery: deliverySpeedEnum('delivery').notNull(),
+    notedBy: text('noted_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    notedOn: day('noted_on').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('household_prices_item_idx').on(t.householdId, t.itemKey, t.createdAt), check('household_prices_price_positive', sql`${t.price} > 0`)],
+);
+
+export const householdGroupOrders = pgTable(
+  'household_group_orders',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    merchant: expenseMerchantEnum('merchant').notNull(),
+    status: groupOrderStatusEnum('status').notNull().default('open'),
+    deliveryFee: integer('delivery_fee').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    /** The household expense the order became when it was placed. */
+    expenseId: text('expense_id').references(() => householdExpenses.id),
+    createdAt: createdAt(),
+    placedAt: timestamp('placed_at', { withTimezone: true }),
+  },
+  (t) => [index('household_group_orders_household_idx').on(t.householdId, t.createdAt), check('household_group_orders_fee_nonneg', sql`${t.deliveryFee} >= 0`)],
+);
+
+export const householdGroupOrderItems = pgTable(
+  'household_group_order_items',
+  {
+    id: text('id').primaryKey(),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => householdGroupOrders.id, { onDelete: 'cascade' }),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => householdMembers.id),
+    item: text('item').notNull(),
+    amount: integer('amount').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('household_group_order_items_order_idx').on(t.orderId), check('household_group_order_items_amount_positive', sql`${t.amount} > 0`)],
+);
+
 // --- PRP-18: partner offers. Brands are added by an admin once a deal is signed; no money or points are held. ---
 
 export const offerAudienceEnum = pgEnum('offer_audience', OFFER_AUDIENCES);
@@ -1180,6 +1269,8 @@ export const offers = pgTable(
     audience: offerAudienceEnum('audience').notNull(),
     /** Empty for no limit. Claims count up with one conditional update, so the limit holds under a race. */
     totalLimit: integer('total_limit'),
+    /** The household spending category the offer is shown beside. */
+    spendCategory: expenseCategoryEnum('spend_category'),
     claimsCount: integer('claims_count').notNull().default(0),
     active: boolean('active').notNull().default(true),
     createdAt: createdAt(),

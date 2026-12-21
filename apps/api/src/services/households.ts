@@ -15,6 +15,7 @@ import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { activeMember, type MemberRow, shownName } from './household-access';
+import { releaseOpenOrders } from './household-group-orders';
 import { householdBalances, recentExpenses, recentPayments } from './household-ledger';
 
 // PRP-15: households and who is in them. The money records are in household-ledger.ts.
@@ -109,11 +110,17 @@ export async function answerInvite(user: User, memberId: string, accept: boolean
 /** Leaving is for someone who owes and is owed nothing; otherwise the others' records would stop adding up. */
 export async function leaveHousehold(user: User, householdId: string) {
   const me = await activeMember(user, householdId);
-  const net = await householdBalances(householdId);
-  if (LEDGER_BUCKETS.some((b) => (net[b].get(me.id) ?? 0) !== 0)) {
-    throw new AppError('invalid_state', 'Settle up first: you owe or are owed money here', 409);
-  }
-  await getDb().update(m).set({ status: 'left', leftAt: clock.now() }).where(and(eq(m.id, me.id), eq(m.status, 'active')));
+  await getDb().transaction(async (tx) => {
+    // Holding the member row first stops a group order placing a new share while the balance is checked.
+    const [row] = await tx.select({ id: m.id }).from(m).where(and(eq(m.id, me.id), eq(m.status, 'active'))).for('no key update');
+    if (!row) return;
+    const net = await householdBalances(householdId, tx);
+    if (LEDGER_BUCKETS.some((b) => (net[b].get(me.id) ?? 0) !== 0)) {
+      throw new AppError('invalid_state', 'Settle up first: you owe or are owed money here', 409);
+    }
+    await tx.update(m).set({ status: 'left', leftAt: clock.now() }).where(eq(m.id, me.id));
+    await releaseOpenOrders(tx, [me.id]);
+  });
   return { ok: true as const };
 }
 
