@@ -2,17 +2,20 @@ import {
   dateLabel,
   EXPENSE_CATEGORIES,
   EXPENSE_CATEGORY_LABEL,
+  EXPENSE_MERCHANTS,
   type ExpenseCategory,
+  type ExpenseMerchant,
   HOUSEHOLD_KIND_LABEL,
   istDate,
   LEDGER_BUCKETS,
+  MERCHANT_LABEL,
   rupees,
   upiPayLink,
 } from '@hostels/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { router } from '@/lib/router';
 import { useState } from 'react';
-import { Choice, Toggle, whileLoading } from '@/components/owner/parts';
+import { Choice, NavRow, Toggle, whileLoading } from '@/components/owner/parts';
 import { Button, Card, ErrorText, Field, H2, Notice, P, Row, Screen } from '@/components/ui';
 import { api } from '@/lib/api';
 import { openLink } from '@/lib/links';
@@ -32,6 +35,7 @@ export default function HouseholdScreen() {
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<ExpenseCategory>('groceries');
+  const [merchant, setMerchant] = useState<ExpenseMerchant | 'none'>('none');
   const [paidBy, setPaidBy] = useState<string | null>(null);
   const [left, setLeft] = useState<string[]>([]);
   const [inviteName, setInviteName] = useState('');
@@ -56,6 +60,9 @@ export default function HouseholdScreen() {
       <P muted>{HOUSEHOLD_KIND_LABEL[h.kind]} · Hostels keeps the record; you pay each other in your own UPI apps.</P>
       <ErrorText>{a.error ?? s.error}</ErrorText>
       <Notice>{a.ok}</Notice>
+      <NavRow title="Spending" hint="Budgets, what stands out, and offers" onPress={() => router.push(`/households/insights/${h.id}`)} />
+      <NavRow title="Prices" hint="One item on each app, side by side" onPress={() => router.push(`/households/prices/${h.id}`)} />
+      <NavRow title="Group orders" hint="One delivery for everyone, split fairly" onPress={() => router.push(`/households/orders/${h.id}`)} />
 
       <H2>Who owes whom</H2>
       {LEDGER_BUCKETS.map((bucket) => (
@@ -101,6 +108,12 @@ export default function HouseholdScreen() {
         <Field label="What was it" value={description} onChangeText={setDescription} maxLength={120} placeholder="Groceries, power bill, rent…" />
         <Field label="Amount (₹)" value={amount} onChangeText={setAmount} keyboardType="number-pad" maxLength={8} />
         <Choice label="Kind" value={category} options={EXPENSE_CATEGORIES.map((c) => ({ value: c, label: EXPENSE_CATEGORY_LABEL[c] }))} onChange={setCategory} />
+        <Choice
+          label="Where"
+          value={merchant}
+          options={[{ value: 'none', label: 'Not saying' }, ...EXPENSE_MERCHANTS.map((m) => ({ value: m, label: MERCHANT_LABEL[m] }))]}
+          onChange={setMerchant}
+        />
         <Choice label="Paid by" value={paidBy ?? h.me} options={active.map((m) => ({ value: m.id, label: m.isMe ? `${m.name} (you)` : m.name }))} onChange={setPaidBy} />
         <P>Who used it (split equally)</P>
         {active.map((m) => (
@@ -114,7 +127,15 @@ export default function HouseholdScreen() {
             a.run(
               'add',
               async () => {
-                await api.households.addExpense(h.id, { description: description.trim(), amount: rupeesIn, category, spentOn: today, paidBy: paidBy ?? h.me, split: { type: 'equal', members: sharers } });
+                await api.households.addExpense(h.id, {
+                  description: description.trim(),
+                  amount: rupeesIn,
+                  category,
+                  merchant: merchant === 'none' ? null : merchant,
+                  spentOn: today,
+                  paidBy: paidBy ?? h.me,
+                  split: { type: 'equal', members: sharers },
+                });
                 setDescription('');
                 setAmount('');
                 await done();
