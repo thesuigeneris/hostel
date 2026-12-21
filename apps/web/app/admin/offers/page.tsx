@@ -1,4 +1,4 @@
-import { istDate, OFFER_AUDIENCE_LABEL, OFFER_AUDIENCES } from '@hostels/shared';
+import { EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL, istDate, OFFER_AUDIENCE_LABEL, OFFER_AUDIENCES } from '@hostels/shared';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Badge, Card, Empty, Field, Flash, Input, PageHeader, Select, Table, Td, Textarea } from '@/components/ui';
 import { api, requireAdmin } from '@/lib/api';
@@ -76,7 +76,10 @@ export default async function AdminOffers({ searchParams }: Props) {
                 <div className="text-xs text-ink-muted">{o.brand.name}{o.code ? ` · ${o.code}` : ''}</div>
               </Td>
               <Td>{dateLabel(o.startsOn)} – {dateLabel(o.endsOn)}</Td>
-              <Td>{OFFER_AUDIENCE_LABEL[o.audience]}</Td>
+              <Td>
+                {OFFER_AUDIENCE_LABEL[o.audience]}
+                {o.spendCategory && <div className="text-xs text-ink-muted">Matches {EXPENSE_CATEGORY_LABEL[o.spendCategory].toLowerCase()} spending</div>}
+              </Td>
               <Td>{o.totalLimit ? `${o.claims} of ${o.totalLimit}` : o.claims}</Td>
               <Td>{o.active ? <Badge tone="green">On</Badge> : <Badge>Off</Badge>}</Td>
               <Td>
@@ -124,6 +127,12 @@ export default async function AdminOffers({ searchParams }: Props) {
             </Field>
             <Field label="Total coupons" optional hint="Leave empty for no limit.">
               <Input name="totalLimit" type="number" min={1} step={1} />
+            </Field>
+            <Field label="Matches spending on" optional hint="Shown to shared homes that spend on this.">
+              <Select name="spendCategory" defaultValue="">
+                <option value="">No spending match</option>
+                {EXPENSE_CATEGORIES.map((c) => <option key={c} value={c}>{EXPENSE_CATEGORY_LABEL[c]}</option>)}
+              </Select>
             </Field>
             <Field label="Details" optional>
               <Textarea name="details" rows={2} maxLength={300} />

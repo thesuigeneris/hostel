@@ -1,6 +1,6 @@
 'use server';
 
-import type { ExpenseCategory, HouseholdKind, LedgerBucket } from '@hostels/shared';
+import type { ExpenseCategory, ExpenseMerchant, HouseholdKind, LedgerBucket } from '@hostels/shared';
 import { num, run, str } from '@/lib/actions';
 import { api } from '@/lib/api';
 
@@ -39,6 +39,7 @@ export async function addExpenseAction(form: FormData) {
         category: str(form, 'category') as ExpenseCategory,
         spentOn: str(form, 'spentOn'),
         paidBy: str(form, 'paidBy'),
+        merchant: (str(form, 'merchant') || null) as ExpenseMerchant | null,
         split: { type: 'equal', members },
       }),
     { ok: 'Expense added' },

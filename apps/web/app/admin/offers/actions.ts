@@ -1,6 +1,6 @@
 'use server';
 
-import type { OfferAudience } from '@hostels/shared';
+import type { ExpenseCategory, OfferAudience } from '@hostels/shared';
 import { run, str } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { uploadPhoto } from '@/lib/upload';
@@ -42,6 +42,7 @@ export async function addOfferAction(form: FormData) {
         endsOn: str(form, 'endsOn'),
         audience: str(form, 'audience') as OfferAudience,
         totalLimit: limit ? Number(limit) : null,
+        spendCategory: (str(form, 'spendCategory') || null) as ExpenseCategory | null,
       }),
     { ok: 'Offer added' },
   );

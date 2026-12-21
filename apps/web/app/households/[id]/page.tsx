@@ -1,4 +1,4 @@
-import { ApiError, EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL, HOUSEHOLD_KIND_LABEL, istDate, LEDGER_BUCKETS, upiPayLink } from '@hostels/shared';
+import { ApiError, EXPENSE_CATEGORIES, EXPENSE_CATEGORY_LABEL, EXPENSE_MERCHANTS, HOUSEHOLD_KIND_LABEL, istDate, LEDGER_BUCKETS, MERCHANT_LABEL, upiPayLink } from '@hostels/shared';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { SubmitButton } from '@/components/SubmitButton';
@@ -6,6 +6,7 @@ import { Badge, Card, Checkbox, Field, Flash, Input, PageHeader, Select, Table, 
 import { api, requireUser } from '@/lib/api';
 import { dateLabel, rupees } from '@/lib/format';
 import { addExpenseAction, inviteAction, leaveAction, recordPaymentAction, removeExpenseAction, setUpiAction } from '../actions';
+import { HouseholdTabs } from './money-parts';
 
 export const metadata: Metadata = { title: 'Shared home', robots: { index: false } };
 
@@ -31,6 +32,7 @@ export default async function HouseholdPage({ params, searchParams }: Props) {
   return (
     <div className="mx-auto max-w-4xl px-4 py-8">
       <PageHeader title={h.name} subtitle={`${HOUSEHOLD_KIND_LABEL[h.kind]} · Hostels keeps the record; you pay each other in your own UPI apps.`} />
+      <HouseholdTabs id={h.id} active="" />
       <Flash error={q.error} ok={q.ok} />
 
       <section aria-labelledby="owes" className="mb-8">
@@ -103,6 +105,12 @@ export default async function HouseholdPage({ params, searchParams }: Props) {
             </Field>
             <Field label="Date">
               <Input name="spentOn" type="date" required defaultValue={today} max={today} />
+            </Field>
+            <Field label="Where" optional>
+              <Select name="merchant" defaultValue="">
+                <option value="">Not saying</option>
+                {EXPENSE_MERCHANTS.map((m) => <option key={m} value={m}>{MERCHANT_LABEL[m]}</option>)}
+              </Select>
             </Field>
           </div>
           <fieldset>
