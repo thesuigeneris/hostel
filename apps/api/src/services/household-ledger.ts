@@ -87,15 +87,18 @@ export async function recentPayments(householdId: string): Promise<HouseholdPaym
   return rows.map(toPayment);
 }
 
-/** Ids of the household's current members; new records may only name them. */
-async function activeIds(householdId: string) {
-  const rows = await getDb().select({ id: m.id }).from(m).where(and(eq(m.householdId, householdId), eq(m.status, 'active')));
+/** The named ids that are current members, locked until the transaction ends so none of them can leave meanwhile. */
+async function lockedActiveIds(tx: Tx, householdId: string, ids: string[]) {
+  const rows = await tx
+    .select({ id: m.id })
+    .from(m)
+    .where(and(eq(m.householdId, householdId), eq(m.status, 'active'), inArray(m.id, ids)))
+    .for('share');
   return new Set(rows.map((r) => r.id));
 }
 
 export async function addExpense(user: User, householdId: string, input: ExpenseInput): Promise<HouseholdExpense> {
   const me = await activeMember(user, householdId);
-  const active = await activeIds(householdId);
   let shares: Share[];
   if (input.split.type === 'equal') {
     try {
@@ -109,9 +112,11 @@ export async function addExpense(user: User, householdId: string, input: Expense
     // A zero share means "didn't use it".
     shares = input.split.shares.filter((x) => x.amount > 0);
   }
-  if (!active.has(input.paidBy) || shares.some((x) => !active.has(x.memberId))) throw invalid('Choose people who are in this household.');
   const id = newId('exp');
   await getDb().transaction(async (tx) => {
+    const named = [input.paidBy, ...shares.map((x) => x.memberId)];
+    const active = await lockedActiveIds(tx, householdId, named);
+    if (named.some((x) => !active.has(x))) throw invalid('Choose people who are in this household.');
     await tx.insert(e).values({
       id,
       householdId,
@@ -148,15 +153,17 @@ export async function removeExpense(user: User, householdId: string, expenseId: 
 /** A payment between two members, recorded by one of them. The money itself moved outside Hostels. */
 export async function recordPayment(user: User, householdId: string, input: HouseholdPaymentInput): Promise<HouseholdPayment> {
   const me = await activeMember(user, householdId);
-  const active = await activeIds(householdId);
   if (input.from === input.to) throw invalid('Choose two different people.');
-  if (!active.has(input.from) || !active.has(input.to)) throw invalid('Choose people who are in this household.');
-  if (me.id !== input.from && me.id !== input.to) throw forbidden('Only the two people in a payment can record it');
-  const [row] = await getDb()
-    .insert(p)
-    .values({ id: newId('hpay'), householdId, fromMember: input.from, toMember: input.to, amount: input.amount, bucket: input.bucket, paidOn: input.paidOn, note: input.note ?? '', addedBy: me.id })
-    .returning();
-  return toPayment(row!);
+  return getDb().transaction(async (tx) => {
+    const active = await lockedActiveIds(tx, householdId, [input.from, input.to]);
+    if (!active.has(input.from) || !active.has(input.to)) throw invalid('Choose people who are in this household.');
+    if (me.id !== input.from && me.id !== input.to) throw forbidden('Only the two people in a payment can record it');
+    const [row] = await tx
+      .insert(p)
+      .values({ id: newId('hpay'), householdId, fromMember: input.from, toMember: input.to, amount: input.amount, bucket: input.bucket, paidOn: input.paidOn, note: input.note ?? '', addedBy: me.id })
+      .returning();
+    return toPayment(row!);
+  });
 }
 
 /** A month's spending (IST calendar dates): by category, largest first, and each person's share. */

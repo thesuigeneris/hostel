@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { setClock } from '../src/lib/clock';
+import { eq, or } from 'drizzle-orm';
+import { getDb, schema } from '../src/db';
+import { clock, setClock } from '../src/lib/clock';
 import { newTenant, nextPhone } from './fixtures';
 import { call, login, resetDb } from './helpers';
+import { holdRow } from './latch';
 
 // PRP-15: a household's shared rent and expenses: who paid, who owes whom. A record only; money never moves here.
 
@@ -191,6 +194,24 @@ describe('expenses and balances', () => {
     await call(`/households/${f.id}/payments`, { token: f.kiran.token, body: { from: f.m.kiran, to: f.m.ravi, amount: 45, bucket: 'expenses', paidOn: '2026-11-20' } });
     expect((await call(`/households/${f.id}/leave`, { token: f.ravi.token, method: 'POST' })).status).toBe(200);
     expect((await call(`/households/${f.id}`, { token: f.ravi.token })).status).toBe(404);
+  });
+
+  test('an expense or a payment naming someone part way through leaving waits for the leave, then is refused', async () => {
+    const f = await flat();
+    const hm = schema.householdMembers;
+    const leaving = await holdRow('household_members', f.m.kiran, (tx) => tx.update(hm).set({ status: 'left', leftAt: clock.now() }).where(eq(hm.id, f.m.kiran)));
+    const added = expense(f.asha.token, f.id, { description: 'Milk', amount: 90, paidBy: f.m.asha, split: { type: 'equal', members: [f.m.asha, f.m.kiran] } });
+    await leaving.queued(1);
+    const paid = call(`/households/${f.id}/payments`, { token: f.asha.token, body: { from: f.m.asha, to: f.m.kiran, amount: 50, bucket: 'expenses', paidOn: '2026-11-20' } });
+    await leaving.queued(2);
+    await leaving.release();
+    expect([(await added).status, (await paid).status]).toEqual([400, 400]);
+    const db = getDb();
+    const hp = schema.householdPayments;
+    expect(await db.select().from(schema.householdExpenseShares).where(eq(schema.householdExpenseShares.memberId, f.m.kiran))).toEqual([]);
+    expect(await db.select().from(hp).where(or(eq(hp.fromMember, f.m.kiran), eq(hp.toMember, f.m.kiran)))).toEqual([]);
+    // A record naming only those still here is unaffected.
+    expect((await expense(f.asha.token, f.id, { description: 'Bread', amount: 40, paidBy: f.m.asha, split: { type: 'equal', members: [f.m.asha, f.m.ravi] } })).status).toBe(201);
   });
 
   test('only who added an expense removes it; balances drop it; the month sums by category and person', async () => {
