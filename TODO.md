@@ -123,7 +123,9 @@ The full launch list, in the order it is done, is `docs/GO-LIVE.md`; the items b
 - [x] Free maps everywhere (owner, 2026-11-13): Leaflet + OpenStreetMap on the website and in the app (WebView); no
       Google key. Scaling is a setting (`docs/RUN.md`, "Maps"): a provider's free tier, then paid or self-hosted.
 - [ ] Before heavy traffic: pick a tile provider and set its URL and credit line (OpenStreetMap's tile policy).
-- [ ] Try the app's maps on a phone (Leaflet loads from unpkg.com, so the phone needs internet; not run here).
+- [x] The app's map in a release build on the emulator (2026-12-22): Leaflet from unpkg.com, OpenStreetMap tiles,
+      12 pins, a pin's popup opening the hostel page (ledger "Android release map on the emulator"). The physical phone
+      run is part of `docs/GO-LIVE.md`, section 4.
 
 ## 8. Phase 2 and later
 
