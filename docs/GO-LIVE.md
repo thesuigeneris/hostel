@@ -75,8 +75,9 @@ secrets, never in the repository.
 
 ## 5. Limits that hold at launch
 
-- **One API instance.** The job scheduler runs inside it, and photos sit on its disk unless `STORAGE=s3` is set. A
-  second instance needs object storage and a single job runner first (`docs/security-review.md`, "Photo storage").
+- **One API instance unless photos are in a bucket.** Photos sit on the API's disk unless `STORAGE=s3` is set; with it,
+  several instances share the photos, and the shared limits, view counts and jobs lock already live in the database
+  (`docs/RUN.md`, `STORAGE=s3`). Search, suggestion, page view and photo read limits still count per instance.
 - **Refunds are manual.** A payment that cannot be applied is shown to admins and refunded from the Razorpay dashboard.
 - **Owner added residents** can review once their rent records allow it; an admin spot check before such reviews count
   is an open product choice (`docs/security-review.md`, "Owner-added residents").

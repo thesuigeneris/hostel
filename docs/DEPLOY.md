@@ -24,8 +24,8 @@ accounts are marked.
 ```
 
 - `deploy/compose.prod.yml`: the stack. `deploy/api.Dockerfile` and `deploy/web.Dockerfile`: the images.
-- Run **one** API container: the job scheduler and the photo store are inside it. Before running more, move photos to
-  object storage and the jobs to a single runner (see `docs/security-review.md`).
+- Run **one** API container while photos sit on its disk. To run more, set `STORAGE=s3` and the `S3_*` settings
+  (`docs/RUN.md`); limits, view counts and the jobs lock are already shared through the database.
 - The website calls the API over the compose network (`http://api:4000`); browsers load photos from `API_PUBLIC_URL`.
 
 ## First deploy

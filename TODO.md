@@ -95,8 +95,11 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
 
 ## 5. Before running more than one API instance
 
-- [ ] Uploads to object storage (R2/S3); CSP `img-src` then needs the storage origin.
-- [ ] Rate limits and the job scheduler out of process (both are in memory per instance today).
+- [x] Uploads to object storage: `STORAGE=s3` keeps photos in an S3 compatible bucket (ledger S3-PHOTOS). Photos are
+      still served through the API's `/uploads` route, so CSP `img-src` is unchanged.
+- [x] Rate limits and the job scheduler across instances: sign-up, login, OTP, write and upload limits live in
+      `rate_limit_windows`, and one instance at a time runs the jobs (ledger SHARED-LIMITS, SHARED-VIEWS, JOBS-LOCK).
+      Search, suggestion, page view and photo read limits still count per process (`docs/security-review.md`, "Rate limits").
 
 ## 6. Needs the owner's accounts or approval (cannot be done in this sandbox)
 
