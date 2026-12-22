@@ -24,7 +24,8 @@ app, from a `upi://pay` link to the UPI ID that person chose to share. No float,
   fewer than the people involved (the true minimum is a hard problem; this bound is what is promised). Recording
   a payment ("Ravi paid Asha ₹2,000, rent") is a record; the UPI link is a convenience.
 - **Spending summary**: per month, totals by category and by person, for families tracking where money goes.
-- **Corrections**: whoever added an expense can delete it; it stays visible as removed, and balances drop it.
+- **Corrections**: whoever added an expense can delete it; it stays visible as removed, and balances drop it. An
+  expense that names someone who has left stays as recorded (409), since they left at a zero balance.
 - **Privacy**: only members see a household. My data export includes my households. Deleting my account keeps the
   household's history for the others, with my name removed ("Former member").
 
@@ -48,3 +49,5 @@ app, from a `upi://pay` link to the UPI ID that person chose to share. No float,
 1. Should a UPI ID be required, or optional per member? Default: optional; the pay link shows only when one is set.
 2. Who may delete an expense: only who added it (default), or any member?
 3. Should a household admin exist (remove members, rename)? Default: no roles in v1; any member can invite and rename.
+4. May an expense naming someone who has left be removed? Default: no, so a balance settled at leaving stays
+   settled; a correction is a new expense or payment among the members still here.

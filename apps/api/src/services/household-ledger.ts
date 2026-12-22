@@ -134,20 +134,25 @@ export async function addExpense(user: User, householdId: string, input: Expense
   return { id, description: input.description, amount: input.amount, category: input.category, merchant, spentOn: input.spentOn, paidBy: input.paidBy, addedBy: me.id, removed: false, shares };
 }
 
-/** Only whoever added an expense removes it; it stays listed as removed, and balances drop it. */
+/** Only whoever added an expense removes it, while everyone it names is still here; it stays listed as removed. */
 export async function removeExpense(user: User, householdId: string, expenseId: string) {
   const me = await activeMember(user, householdId);
-  const db = getDb();
-  const [done] = await db
-    .update(e)
-    .set({ removedAt: clock.now() })
-    .where(and(eq(e.id, expenseId), eq(e.householdId, householdId), eq(e.addedBy, me.id), isNull(e.removedAt)))
-    .returning({ id: e.id });
-  if (done) return { ok: true as const };
-  const [row] = await db.select({ addedBy: e.addedBy }).from(e).where(and(eq(e.id, expenseId), eq(e.householdId, householdId)));
-  if (!row) throw notFound('Expense');
-  if (row.addedBy !== me.id) throw forbidden('Only who added an expense can remove it');
-  return { ok: true as const };
+  return getDb().transaction(async (tx) => {
+    const [row] = await tx
+      .select({ addedBy: e.addedBy, paidBy: e.paidBy, removedAt: e.removedAt })
+      .from(e)
+      .where(and(eq(e.id, expenseId), eq(e.householdId, householdId)));
+    if (!row) throw notFound('Expense');
+    if (row.addedBy !== me.id) throw forbidden('Only who added an expense can remove it');
+    if (row.removedAt) return { ok: true as const };
+    const shares = await tx.select({ id: s.memberId }).from(s).where(eq(s.expenseId, expenseId));
+    const named = [row.paidBy, ...shares.map((x) => x.id)];
+    const active = await lockedActiveIds(tx, householdId, named);
+    // A member left at a zero balance; removing an expense that names them would change it after the fact.
+    if (named.some((x) => !active.has(x))) throw new AppError('invalid_state', 'Someone in this expense has left the household, so it stays as recorded', 409);
+    await tx.update(e).set({ removedAt: clock.now() }).where(and(eq(e.id, expenseId), isNull(e.removedAt)));
+    return { ok: true as const };
+  });
 }
 
 /** A payment between two members, recorded by one of them. The money itself moved outside Hostels. */

@@ -234,6 +234,28 @@ describe('expenses and balances', () => {
     expect(d.balances.expenses.reduce((n, b) => n + b.amount, 0)).toBe(0);
     expect((await call(`/households/${f.id}/month?month=2026-11`, { token: f.kiran.token })).body.total).toBe(1500);
   });
+
+  test('an expense naming someone who has left, or is part way through leaving, stays as recorded', async () => {
+    const f = await flat();
+    const remove = (id: string) => call(`/households/${f.id}/expenses/${id}`, { token: f.asha.token, method: 'DELETE' });
+    const milk = (await expense(f.asha.token, f.id, { description: 'Milk', amount: 90, paidBy: f.m.asha, split: { type: 'equal', members: [f.m.asha, f.m.kiran] } })).body.id;
+    const bread = (await expense(f.asha.token, f.id, { description: 'Bread', amount: 40, paidBy: f.m.asha, split: { type: 'equal', members: [f.m.asha, f.m.ravi] } })).body.id;
+    await call(`/households/${f.id}/payments`, { token: f.kiran.token, body: { from: f.m.kiran, to: f.m.asha, amount: 45, bucket: 'expenses', paidOn: '2026-11-20' } });
+    expect((await call(`/households/${f.id}/leave`, { token: f.kiran.token, method: 'POST' })).status).toBe(200);
+    expect((await remove(milk)).body).toEqual({ error: 'invalid_state', message: 'Someone in this expense has left the household, so it stays as recorded' });
+    const d = await get(f.asha.token, f.id);
+    expect(balanceOf(d, 'expenses', f.m.kiran)).toBe(0);
+
+    // Ravi's leave in flight: the removal waits for it, then refuses.
+    const hm = schema.householdMembers;
+    const leaving = await holdRow('household_members', f.m.ravi, (tx) => tx.update(hm).set({ status: 'left', leftAt: clock.now() }).where(eq(hm.id, f.m.ravi)));
+    const removing = remove(bread);
+    await leaving.queued(1);
+    await leaving.release();
+    expect((await removing).status).toBe(409);
+    const [row] = await getDb().select({ removedAt: schema.householdExpenses.removedAt }).from(schema.householdExpenses).where(eq(schema.householdExpenses.id, bread));
+    expect(row!.removedAt).toBeNull();
+  });
 });
 
 describe('privacy', () => {

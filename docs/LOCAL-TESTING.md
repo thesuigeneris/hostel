@@ -170,7 +170,7 @@ docker compose exec postgres createdb -U postgres hostels_e2e     # once (or: cr
 (cd apps/web && bun run e2e:fresh)
 ```
 
-Expected on `dev` today: API 493 pass, shared 113, web unit 29, mobile 80, website browser 114 pass, app browser 69 pass, typecheck and lint clean.
+Expected on `dev` today: API 494 pass, shared 113, web unit 29, mobile 80, website browser 114 pass, app browser 69 pass, typecheck and lint clean.
 The API and browser tests **wipe** the database they point at: never point them at one with data you want.
 
 ## 7. Optional: the production setup on your laptop

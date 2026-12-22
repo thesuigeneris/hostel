@@ -1247,8 +1247,8 @@ An expense or a payment now reads the members it names inside its own transactio
 flight finishes first and the write then sees the member as gone. A budget is its own resource per kind, an empty
 order is a state conflict, the money creates count against the per-person write limit, and releasing a leaver's open
 orders reads through the household index.
-Gates: typecheck 4/4; lint 727 files; shared 113/113; website unit 29/29; app unit 80/80; API 493/493; website browser
-114/114; app browser 69/69.
+Gates: typecheck 4/4; lint 727 files; shared 113/113; website unit 29/29; app unit 80/80; API 494/494; website browser
+114/114; app browser 69/69; with the removal rule, the website and app household specs 3/3 each.
 
 | Req | Requirement | Implementation | Test | Status |
 |---|---|---|---|---|
@@ -1257,9 +1257,11 @@ Gates: typecheck 4/4; lint 727 files; shared 113/113; website unit 29/29; app un
 | HH-ORDER-EMPTY | Placing an order with no items answers 409 `invalid_state` | `placeGroupOrder` | `household-money.test.ts` › only the creator places or cancels… (the body of the empty place) | verified |
 | HH-MONEY-LIMIT | Noting a price, opening a group order and adding an item count against the per-person write limit | `apps/api/src/middleware/rate-limit.ts` `LIMITED` | `rate-limits.test.ts` › a shared home's price notes, group orders and order items count as writes | verified |
 | HH-ORDER-RELEASE-SCOPE | Releasing a leaver's open orders and the export's price and order item reads are limited to the person's households | `releaseOpenOrders` (members with their household); `leaveHousehold`; `privacy.ts` `deleteMyAccount`, `exportMyData` | `household-money.test.ts` › leaving takes my items out of open orders…; › my export has the prices I noted and my order items… | verified |
+| HH-LEDGER-REMOVE | An expense that names a member who has left, or one part way through leaving, cannot be removed (409), so a balance settled at leaving stays settled | `household-ledger.ts` `removeExpense` (the named member rows `FOR SHARE` before the conditional update) | `households.test.ts` › an expense naming someone who has left, or is part way through leaving, stays as recorded | verified |
 
 | Check | Setup | Result |
 |---|---|---|
 | The ledger race before the change | the new `households.test.ts` case against the unchanged ledger | both the expense and the payment answered 201, leaving a share and a payment for the member who had left |
 | Write limit without the new rows | the three `LIMITED` rows removed | › a shared home's price notes… failed: 404 where 429 was expected |
 | Release query plans | 5,000 households, 100,000 orders and 500,000 items in one rolled back transaction on `hostels_test`; `EXPLAIN` | items: sequential scan, cost 11,193, became the household index then the order index, cost 197; orders: sequential scan, cost 2,529, became the household index, cost 76 |
+| Removal before the change | the new removal test against the unchanged ledger | the expense naming the member who had left was removed (`{ ok: true }`), leaving that member owed 45 rupees |
