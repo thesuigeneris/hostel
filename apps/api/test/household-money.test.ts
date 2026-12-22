@@ -36,7 +36,8 @@ type Flat = Awaited<ReturnType<typeof flat>>;
 const everyone = (f: Flat) => [f.m.asha, f.m.ravi, f.m.kiran];
 const expense = (f: Flat, body: Record<string, unknown>) =>
   call(`/households/${f.id}/expenses`, { token: f.asha.token, body: { category: 'groceries', spentOn: '2026-12-10', paidBy: f.m.asha, split: { type: 'equal', members: everyone(f) }, ...body } });
-const budget = (token: string | undefined, id: string, body: unknown) => call(`/households/${id}/budgets`, { token, method: 'PUT', body });
+const budget = (token: string | undefined, id: string, category: string, body: unknown) => call(`/households/${id}/budgets/${category}`, { token, method: 'PUT', body });
+const clearBudget = (token: string, id: string, category: string) => call(`/households/${id}/budgets/${category}`, { token, method: 'DELETE' });
 const insights = async (token: string, id: string, month?: string) => (await call(`/households/${id}/insights${month ? `?month=${month}` : ''}`, { token })).body;
 const note = (token: string | undefined, id: string, body: Record<string, unknown>) =>
   call(`/households/${id}/prices`, { token, body: { item: 'Dove soap 100g', merchant: 'zepto', price: 62, delivery: 'instant', ...body } });
@@ -62,21 +63,25 @@ describe('where it was bought and budgets', () => {
     ]);
   });
 
-  test('any member sets, replaces and clears a budget; bad amounts are refused; two sets at once leave one row', async () => {
+  test('any member sets, replaces and clears a budget; bad amounts and kinds are refused; two sets at once leave one row', async () => {
     const f = await flat();
-    expect((await budget(f.ravi.token, f.id, { category: 'groceries', amount: 5000 })).body).toEqual([{ category: 'groceries', amount: 5000 }]);
-    expect((await budget(f.kiran.token, f.id, { category: 'groceries', amount: 6000 })).body).toEqual([{ category: 'groceries', amount: 6000 }]);
-    expect((await budget(f.asha.token, f.id, { category: 'food', amount: 1000 })).body).toEqual([
+    expect((await budget(f.ravi.token, f.id, 'groceries', { amount: 5000 })).body).toEqual([{ category: 'groceries', amount: 5000 }]);
+    expect((await budget(f.kiran.token, f.id, 'groceries', { amount: 6000 })).body).toEqual([{ category: 'groceries', amount: 6000 }]);
+    expect((await budget(f.asha.token, f.id, 'food', { amount: 1000 })).body).toEqual([
       { category: 'groceries', amount: 6000 },
       { category: 'food', amount: 1000 },
     ]);
-    expect((await budget(f.asha.token, f.id, { category: 'groceries', amount: null })).body).toEqual([{ category: 'food', amount: 1000 }]);
-    expect((await budget(f.asha.token, f.id, { category: 'groceries', amount: null })).body).toEqual([{ category: 'food', amount: 1000 }]);
-    expect((await budget(f.asha.token, f.id, { category: 'other', amount: 10_000_000 })).status).toBe(200);
-    for (const body of [{ category: 'food', amount: 0 }, { category: 'food', amount: -1 }, { category: 'food', amount: 1.5 }, { category: 'food', amount: 10_000_001 }, { category: 'food', amount: '100' }, { category: 'travel', amount: 100 }, { category: 'food' }, {}]) {
-      expect({ body, status: (await budget(f.asha.token, f.id, body)).status }).toEqual({ body, status: 400 });
+    expect((await clearBudget(f.asha.token, f.id, 'groceries')).body).toEqual([{ category: 'food', amount: 1000 }]);
+    // Clearing again changes nothing and answers the same.
+    expect((await clearBudget(f.asha.token, f.id, 'groceries')).body).toEqual([{ category: 'food', amount: 1000 }]);
+    expect((await budget(f.asha.token, f.id, 'other', { amount: 10_000_000 })).status).toBe(200);
+    for (const body of [{ amount: 0 }, { amount: -1 }, { amount: 1.5 }, { amount: 10_000_001 }, { amount: '100' }, { amount: null }, {}]) {
+      expect({ body, status: (await budget(f.asha.token, f.id, 'food', body)).status }).toEqual({ body, status: 400 });
     }
-    const both = await Promise.all([budget(f.asha.token, f.id, { category: 'rent', amount: 100 }), budget(f.ravi.token, f.id, { category: 'rent', amount: 200 })]);
+    for (const kind of ['travel', 'FOOD', '%20']) {
+      expect({ kind, put: (await budget(f.asha.token, f.id, kind, { amount: 100 })).status, del: (await clearBudget(f.asha.token, f.id, kind)).status }).toEqual({ kind, put: 400, del: 400 });
+    }
+    const both = await Promise.all([budget(f.asha.token, f.id, 'rent', { amount: 100 }), budget(f.ravi.token, f.id, 'rent', { amount: 200 })]);
     expect(both.map((r) => r.status)).toEqual([200, 200]);
     const rows = await getDb().select().from(schema.householdBudgets).where(eq(schema.householdBudgets.category, 'rent'));
     expect(rows).toHaveLength(1);
@@ -103,8 +108,8 @@ describe('insights', () => {
     await expense(f, { description: 'Power bill', amount: 1500, category: 'utilities' });
     const mistake = await expense(f, { description: 'Typed wrong', amount: 10_000, merchant: 'blinkit' });
     await call(`/households/${f.id}/expenses/${mistake.body.id}`, { token: f.asha.token, method: 'DELETE' });
-    await budget(f.asha.token, f.id, { category: 'groceries', amount: 3000 });
-    await budget(f.asha.token, f.id, { category: 'food', amount: 1000 });
+    await budget(f.asha.token, f.id, 'groceries', { amount: 3000 });
+    await budget(f.asha.token, f.id, 'food', { amount: 1000 });
 
     const now = await insights(f.kiran.token, f.id);
     expect(now).toMatchObject({ month: '2026-12', total: 5400, lastMonthTotal: 2000 });
@@ -281,7 +286,7 @@ describe('group orders', () => {
     expect((await removeItem(f.ravi.token, ravis)).body.items.map((i: { item: string }) => i.item)).toEqual(['Eggs']);
     expect((await removeItem(f.asha.token, kirans)).body.items).toEqual([]);
     expect((await removeItem(f.asha.token, kirans)).status).toBe(404);
-    expect((await place(f.asha.token, f.id, order, 0)).status).toBe(400);
+    expect((await place(f.asha.token, f.id, order, 0)).body).toEqual({ error: 'invalid_state', message: 'Add at least one item first' });
 
     await addItem(f.ravi.token, f.id, order, 'Milk', 120);
     const placed = await place(f.asha.token, f.id, order, 0);
@@ -348,7 +353,8 @@ describe('group orders', () => {
     const foreignOrder = await openOrder(other.token, otherHome);
     expect((await call(`/households/${f.id}/leave`, { token: f.kiran.token, method: 'POST' })).status).toBe(200);
     const routes: [string, string, unknown][] = [
-      ['PUT', `/households/${f.id}/budgets`, { category: 'food', amount: 100 }],
+      ['PUT', `/households/${f.id}/budgets/food`, { amount: 100 }],
+      ['DELETE', `/households/${f.id}/budgets/food`, undefined],
       ['GET', `/households/${f.id}/insights`, undefined],
       ['GET', `/households/${f.id}/prices`, undefined],
       ['POST', `/households/${f.id}/prices`, { item: 'Soap', merchant: 'zepto', price: 10, delivery: 'instant' }],

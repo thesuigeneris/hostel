@@ -63,15 +63,24 @@ export async function exportMyData(user: User) {
   // Shared homes (PRP-15): my memberships, what I paid, my shares, and payments I'm part of.
   const memberships = await db.select().from(s.householdMembers).where(eq(s.householdMembers.userId, user.id));
   const memberIds = memberships.map((x) => x.id);
+  const homeIds = [...new Set(memberships.map((x) => x.householdId))];
   const hp = s.householdPayments;
   const [homes, homePaid, homeShares, homePayments, homePrices, homeOrderItems] = memberIds.length
     ? await Promise.all([
-        db.select().from(s.households).where(inArray(s.households.id, [...new Set(memberships.map((x) => x.householdId))])),
+        db.select().from(s.households).where(inArray(s.households.id, homeIds)),
         db.select().from(s.householdExpenses).where(inArray(s.householdExpenses.paidBy, memberIds)),
         db.select().from(s.householdExpenseShares).where(inArray(s.householdExpenseShares.memberId, memberIds)),
         db.select().from(hp).where(or(inArray(hp.fromMember, memberIds), inArray(hp.toMember, memberIds))),
-        db.select().from(s.householdPrices).where(inArray(s.householdPrices.notedBy, memberIds)),
-        db.select().from(s.householdGroupOrderItems).where(inArray(s.householdGroupOrderItems.memberId, memberIds)),
+        db.select().from(s.householdPrices).where(and(inArray(s.householdPrices.householdId, homeIds), inArray(s.householdPrices.notedBy, memberIds))),
+        db
+          .select()
+          .from(s.householdGroupOrderItems)
+          .where(
+            and(
+              inArray(s.householdGroupOrderItems.memberId, memberIds),
+              inArray(s.householdGroupOrderItems.orderId, db.select({ id: s.householdGroupOrders.id }).from(s.householdGroupOrders).where(inArray(s.householdGroupOrders.householdId, homeIds))),
+            ),
+          ),
       ])
     : [[], [], [], [], [], []];
   const offerClaims = await db.select().from(s.offerClaims).where(eq(s.offerClaims.userId, user.id));
@@ -231,8 +240,8 @@ export async function deleteMyAccount(user: User, input: { confirm: string; pass
     await tx.update(hm).set({ status: 'declined' }).where(and(eq(hm.phone, row.phone), eq(hm.status, 'invited'), isNull(hm.userId)));
     await tx.update(hm).set({ status: 'left', leftAt: clock.now() }).where(and(eq(hm.userId, user.id), eq(hm.status, 'active')));
     await tx.update(hm).set({ name: '', phone: '', upiId: null }).where(eq(hm.userId, user.id));
-    const myMembers = await tx.select({ id: hm.id }).from(hm).where(eq(hm.userId, user.id));
-    await releaseOpenOrders(tx, myMembers.map((x) => x.id));
+    const myMembers = await tx.select({ id: hm.id, householdId: hm.householdId }).from(hm).where(eq(hm.userId, user.id));
+    await releaseOpenOrders(tx, myMembers);
     // Which offers they claimed goes; each offer's count of claims stays, for the brand's report.
     await tx.delete(s.offerClaims).where(eq(s.offerClaims.userId, user.id));
     // Roommate profile (its reports go with it), requests and blocks, both ways.

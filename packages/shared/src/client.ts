@@ -107,6 +107,7 @@ import type {
   TeamHostel,
 } from './owner-admin';
 import type {
+  ExpenseCategory,
   ExpenseInput,
   HouseholdCreateInput,
   HouseholdDetail,
@@ -418,7 +419,9 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       removeExpense: (id: string, expenseId: string) => request<{ ok: true }>(`/households/${seg(id)}/expenses/${seg(expenseId)}`, { method: 'DELETE' }),
       recordPayment: (id: string, input: HouseholdPaymentInput) => request<HouseholdPayment>(`/households/${seg(id)}/payments`, { body: input }),
       month: (id: string, month?: string) => request<HouseholdMonth>(`/households/${seg(id)}/month`, { query: { month } }),
-      setBudget: (id: string, input: BudgetInput) => request<HouseholdBudget[]>(`/households/${seg(id)}/budgets`, { method: 'PUT', body: input }),
+      setBudget: (id: string, category: ExpenseCategory, input: BudgetInput) =>
+        request<HouseholdBudget[]>(`/households/${seg(id)}/budgets/${seg(category)}`, { method: 'PUT', body: input }),
+      removeBudget: (id: string, category: ExpenseCategory) => request<HouseholdBudget[]>(`/households/${seg(id)}/budgets/${seg(category)}`, { method: 'DELETE' }),
       insights: (id: string, month?: string) => request<HouseholdInsights>(`/households/${seg(id)}/insights`, { query: { month } }),
       prices: (id: string, q?: string) => request<PriceBoardItem[]>(`/households/${seg(id)}/prices`, { query: { q } }),
       notePrice: (id: string, input: PriceInput) => request<PriceQuote>(`/households/${seg(id)}/prices`, { body: input }),

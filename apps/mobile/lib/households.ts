@@ -2,7 +2,6 @@ import {
   type BudgetInput,
   budgetInputSchema,
   type DeliverySpeed,
-  type ExpenseCategory,
   type ExpenseMerchant,
   type GroupOrderCreateInput,
   type GroupOrderItemInput,
@@ -34,10 +33,10 @@ export function parseRupees(v: string): number | null {
   return /^\d+$/.test(t) ? Number(t) : null;
 }
 
-export function checkBudget(category: ExpenseCategory, amount: string): Checked<BudgetInput> {
+export function checkBudget(amount: string): Checked<BudgetInput> {
   const n = parseRupees(amount);
   if (n === null) return notWhole('Amount');
-  const r = budgetInputSchema.safeParse({ category, amount: n });
+  const r = budgetInputSchema.safeParse({ amount: n });
   return r.success ? { ok: true, value: r.data } : { ok: false, error: firstIssue(r.error.issues) };
 }
 

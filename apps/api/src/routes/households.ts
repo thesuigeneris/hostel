@@ -1,5 +1,6 @@
 import {
   budgetInputSchema,
+  EXPENSE_CATEGORIES,
   expenseInputSchema,
   groupOrderCreateSchema,
   groupOrderItemSchema,
@@ -12,13 +13,13 @@ import {
   priceSearchSchema,
   upiIdSchema,
 } from '@hostels/shared';
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
 import { z } from 'zod';
 import { clock } from '../lib/clock';
-import { parseBody, parseQuery } from '../lib/validate';
+import { parse, parseBody, parseQuery } from '../lib/validate';
 import { type AppEnv, requireAuth } from '../middleware/auth';
 import { addOrderItem, cancelGroupOrder, groupOrders, openGroupOrder, placeGroupOrder, removeOrderItem } from '../services/household-group-orders';
-import { householdInsights, setBudget } from '../services/household-insights';
+import { householdInsights, removeBudget, setBudget } from '../services/household-insights';
 import { addExpense, householdMonth, recordPayment, removeExpense } from '../services/household-ledger';
 import { notePrice, priceBoard, removePrice } from '../services/household-prices';
 import { answerInvite, createHousehold, householdDetail, inviteMember, leaveHousehold, myHouseholds, setUpiId } from '../services/households';
@@ -26,6 +27,7 @@ import { answerInvite, createHousehold, householdDetail, inviteMember, leaveHous
 // PRP-15: shared homes. Only members see a household; everyone else gets 404.
 
 const signedIn = requireAuth();
+const categoryParam = (c: Context<AppEnv>) => parse(z.enum(EXPENSE_CATEGORIES), c.req.param('category'));
 
 export const householdRoutes = new Hono<AppEnv>()
   // '/households/*' also matches '/households' itself, so one guard covers both.
@@ -51,7 +53,10 @@ export const householdRoutes = new Hono<AppEnv>()
     const { month } = parseQuery(c, z.object({ month: monthSchema.optional() }));
     return c.json(await householdMonth(c.get('user'), c.req.param('id'), month ?? clock.today().slice(0, 7)));
   })
-  .put('/households/:id/budgets', async (c) => c.json(await setBudget(c.get('user'), c.req.param('id'), await parseBody(c, budgetInputSchema))))
+  .put('/households/:id/budgets/:category', async (c) =>
+    c.json(await setBudget(c.get('user'), c.req.param('id'), categoryParam(c), await parseBody(c, budgetInputSchema))),
+  )
+  .delete('/households/:id/budgets/:category', async (c) => c.json(await removeBudget(c.get('user'), c.req.param('id'), categoryParam(c))))
   .get('/households/:id/insights', async (c) => {
     const { month } = parseQuery(c, z.object({ month: monthSchema.optional() }));
     return c.json(await householdInsights(c.get('user'), c.req.param('id'), month ?? clock.today().slice(0, 7)));

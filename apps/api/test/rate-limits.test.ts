@@ -89,6 +89,16 @@ describe('limits per person', () => {
     expect((await flag(b.token)).status).toBe(404);
   });
 
+  test('a shared home’s price notes, group orders and order items count as writes', async () => {
+    const a = await newTenant('Busy');
+    // A household that doesn't exist: each request is refused (404) after it is counted.
+    const note = () => call('/households/hh_missing/prices', { token: a.token, body: { item: 'Milk', merchant: 'zepto', price: 30, delivery: 'instant' } });
+    await exhaust(60, note);
+    expect((await note()).status).toBe(429);
+    expect((await call('/households/hh_missing/group-orders', { token: a.token, body: { title: 'Sunday', merchant: 'zepto' } })).status).toBe(429);
+    expect((await call('/households/hh_missing/group-orders/gor_missing/items', { token: a.token, body: { item: 'Eggs', amount: 90 } })).status).toBe(429);
+  });
+
   test('search and suggestions: per person when signed in, per address otherwise; limits can be set in one place', async () => {
     process.env.RATE_LIMITS = 'search=3/60,suggest=2/60';
     await exhaust(3, () => call('/hostels?q=pg', { ip: '198.51.100.30' }));

@@ -12,13 +12,14 @@ export async function setBudgetAction(form: FormData) {
   // Clearing is its own button: a typed value that is not a number must be refused, never read as "clear".
   const clear = str(form, 'clear') === '1';
   const typed = Number(str(form, 'amount'));
+  const id = str(form, 'householdId');
+  const category = str(form, 'category') as ExpenseCategory;
   await run(
     page(form, 'insights'),
-    async () =>
-      (await api()).households.setBudget(str(form, 'householdId'), {
-        category: str(form, 'category') as ExpenseCategory,
-        amount: clear ? null : Number.isFinite(typed) ? typed : 0,
-      }),
+    async () => {
+      const households = (await api()).households;
+      return clear ? households.removeBudget(id, category) : households.setBudget(id, category, { amount: Number.isFinite(typed) ? typed : 0 });
+    },
     { ok: clear ? 'Budget cleared' : 'Budget saved' },
   );
 }

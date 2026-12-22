@@ -46,7 +46,7 @@ test('a housemate budgets, compares one item across apps, and records a group or
   await page.getByRole('link', { name: 'Spending', exact: true }).click();
   await page.waitForURL(/\/households\/insights\//);
   await expect(page.getByText('Nothing stands out this month.')).toBeVisible();
-  const budgets = requestsTo(page, 'PUT', /^\/households\/[^/]+\/budgets$/);
+  const budgets = requestsTo(page, 'PUT', /^\/households\/[^/]+\/budgets\/groceries$/);
   await page.getByLabel('Budget for a month (₹)').fill('abc');
   await page.getByRole('button', { name: 'Save budget' }).click();
   await expect(page.getByText('Amount: enter a whole number of rupees')).toBeVisible();

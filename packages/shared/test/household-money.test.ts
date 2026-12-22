@@ -197,10 +197,10 @@ describe('the contract', () => {
     expect(groupOrderPlaceSchema.safeParse({ deliveryFee: 0 }).success).toBe(true);
     expect(groupOrderPlaceSchema.safeParse({ deliveryFee: 10_001 }).success).toBe(false);
     expect(groupOrderPlaceSchema.safeParse({ deliveryFee: -1 }).success).toBe(false);
-    expect(budgetInputSchema.safeParse({ category: 'groceries', amount: null }).success).toBe(true);
-    expect(budgetInputSchema.safeParse({ category: 'groceries', amount: 0 }).success).toBe(false);
-    expect(budgetInputSchema.safeParse({ category: 'groceries' }).success).toBe(false);
-    expect(budgetInputSchema.safeParse({ category: 'travel', amount: 100 }).success).toBe(false);
+    expect(budgetInputSchema.safeParse({ amount: 1 }).success).toBe(true);
+    expect(budgetInputSchema.safeParse({ amount: null }).success).toBe(false);
+    expect(budgetInputSchema.safeParse({ amount: 0 }).success).toBe(false);
+    expect(budgetInputSchema.safeParse({}).success).toBe(false);
     expect(priceSearchSchema.safeParse({ q: 'soap\u0000' }).success).toBe(false);
     expect(priceSearchSchema.safeParse({}).success).toBe(true);
   });

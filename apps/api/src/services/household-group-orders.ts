@@ -109,7 +109,7 @@ export async function placeGroupOrder(user: User, householdId: string, orderId: 
     if (order.createdBy !== me.id) throw forbidden('Only the member who opened the order can place it');
     if (order.status !== 'open') throw notOpen();
     const items = await itemsOf(tx, [orderId]);
-    if (items.length === 0) throw new AppError('validation', 'Add at least one item first.', 400);
+    if (items.length === 0) throw new AppError('invalid_state', 'Add at least one item first', 409);
     if (items.some((i) => !active.has(i.memberId))) throw new AppError('invalid_state', 'Someone in this order has left the household; remove their items first', 409);
     const shares = groupOrderSplit(items, deliveryFee);
     const expenseId = newId('exp');
@@ -146,9 +146,11 @@ export async function cancelGroupOrder(user: User, householdId: string, orderId:
 }
 
 /** For members leaving: their items leave open orders, and the open orders they opened are cancelled. */
-export async function releaseOpenOrders(tx: Tx, memberIds: string[]) {
-  if (memberIds.length === 0) return;
-  const open = tx.select({ id: go.id }).from(go).where(eq(go.status, 'open'));
-  await tx.delete(gi).where(and(inArray(gi.memberId, memberIds), inArray(gi.orderId, open)));
-  await tx.update(go).set({ status: 'cancelled' }).where(and(inArray(go.createdBy, memberIds), eq(go.status, 'open')));
+export async function releaseOpenOrders(tx: Tx, members: { id: string; householdId: string }[]) {
+  if (members.length === 0) return;
+  const memberIds = members.map((x) => x.id);
+  // Scoped to the members' households, so both statements read through the household index.
+  const open = and(inArray(go.householdId, [...new Set(members.map((x) => x.householdId))]), eq(go.status, 'open'));
+  await tx.delete(gi).where(and(inArray(gi.memberId, memberIds), inArray(gi.orderId, tx.select({ id: go.id }).from(go).where(open))));
+  await tx.update(go).set({ status: 'cancelled' }).where(and(open, inArray(go.createdBy, memberIds)));
 }

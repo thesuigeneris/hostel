@@ -119,7 +119,7 @@ export async function leaveHousehold(user: User, householdId: string) {
       throw new AppError('invalid_state', 'Settle up first: you owe or are owed money here', 409);
     }
     await tx.update(m).set({ status: 'left', leftAt: clock.now() }).where(eq(m.id, me.id));
-    await releaseOpenOrders(tx, [me.id]);
+    await releaseOpenOrders(tx, [{ id: me.id, householdId }]);
   });
   return { ok: true as const };
 }

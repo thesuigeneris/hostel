@@ -99,12 +99,12 @@ export default function HouseholdInsightsScreen() {
           title="Save budget"
           busy={a.busy === 'budget'}
           onPress={() => {
-            const checked = checkBudget(category, amount);
+            const checked = checkBudget(amount);
             if (!checked.ok) return a.setError(checked.error);
             return a.run(
               'budget',
               async () => {
-                await api.households.setBudget(id, checked.value);
+                await api.households.setBudget(id, category, checked.value);
                 setAmount('');
                 await s.reload();
               },
@@ -127,7 +127,7 @@ export default function HouseholdInsightsScreen() {
                 a.run(
                   `clear-${c.category}`,
                   async () => {
-                    await api.households.setBudget(id, { category: c.category, amount: null });
+                    await api.households.removeBudget(id, c.category);
                     await s.reload();
                   },
                   'Budget cleared',

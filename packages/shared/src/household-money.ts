@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { rupees } from './format';
 import {
-  EXPENSE_CATEGORIES,
   EXPENSE_CATEGORY_LABEL,
   EXPENSE_MERCHANTS,
   type ExpenseCategory,
@@ -178,7 +177,7 @@ export function nudgeText(n: Nudge): string {
 
 const itemText = z.string().trim().min(1).max(80);
 
-export const budgetInputSchema = z.object({ category: z.enum(EXPENSE_CATEGORIES), amount: z.number().int().min(1).max(10_000_000).nullable() });
+export const budgetInputSchema = z.object({ amount: z.number().int().min(1).max(10_000_000) });
 export const priceInputSchema = z.object({
   item: itemText,
   merchant: z.enum(EXPENSE_MERCHANTS),

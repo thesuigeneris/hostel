@@ -14,12 +14,12 @@ describe('typed rupees', () => {
 
 describe('household money forms', () => {
   test('a budget is 1 to 10,000,000 rupees', () => {
-    expect(checkBudget('groceries', '5000')).toEqual({ ok: true, value: { category: 'groceries', amount: 5000 } });
-    expect(checkBudget('groceries', '1').ok).toBe(true);
-    expect(checkBudget('groceries', '10000000').ok).toBe(true);
-    expect(checkBudget('groceries', '0')).toMatchObject({ ok: false, error: expect.stringContaining('Amount') });
-    expect(checkBudget('groceries', '10000001').ok).toBe(false);
-    expect(checkBudget('groceries', 'abc')).toEqual({ ok: false, error: 'Amount: enter a whole number of rupees' });
+    expect(checkBudget('5000')).toEqual({ ok: true, value: { amount: 5000 } });
+    expect(checkBudget('1').ok).toBe(true);
+    expect(checkBudget('10000000').ok).toBe(true);
+    expect(checkBudget('0')).toMatchObject({ ok: false, error: expect.stringContaining('Amount') });
+    expect(checkBudget('10000001').ok).toBe(false);
+    expect(checkBudget('abc')).toEqual({ ok: false, error: 'Amount: enter a whole number of rupees' });
   });
 
   test('a price needs an item of 1 to 80 characters and 1 to 1,000,000 rupees; the item is trimmed', () => {

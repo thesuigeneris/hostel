@@ -27,19 +27,21 @@ async function budgetsOf(householdId: string): Promise<HouseholdBudget[]> {
   return getDb().select({ category: b.category, amount: b.amount }).from(b).where(eq(b.householdId, householdId)).orderBy(asc(b.category));
 }
 
-/** Sets a category's monthly budget, or clears it with null; any active member may. */
-export async function setBudget(user: User, householdId: string, input: BudgetInput): Promise<HouseholdBudget[]> {
+/** Sets a category's monthly budget, creating or replacing it; any active member may. */
+export async function setBudget(user: User, householdId: string, category: ExpenseCategory, input: BudgetInput): Promise<HouseholdBudget[]> {
   const me = await activeMember(user, householdId);
-  const db = getDb();
-  if (input.amount === null) {
-    await db.delete(b).where(and(eq(b.householdId, householdId), eq(b.category, input.category)));
-  } else {
-    const set = { amount: input.amount, updatedBy: me.id, updatedAt: clock.now() };
-    await db
-      .insert(b)
-      .values({ householdId, category: input.category, ...set })
-      .onConflictDoUpdate({ target: [b.householdId, b.category], set });
-  }
+  const set = { amount: input.amount, updatedBy: me.id, updatedAt: clock.now() };
+  await getDb()
+    .insert(b)
+    .values({ householdId, category, ...set })
+    .onConflictDoUpdate({ target: [b.householdId, b.category], set });
+  return budgetsOf(householdId);
+}
+
+/** Clears a category's monthly budget; clearing one that is not set changes nothing. */
+export async function removeBudget(user: User, householdId: string, category: ExpenseCategory): Promise<HouseholdBudget[]> {
+  await activeMember(user, householdId);
+  await getDb().delete(b).where(and(eq(b.householdId, householdId), eq(b.category, category)));
   return budgetsOf(householdId);
 }
 
