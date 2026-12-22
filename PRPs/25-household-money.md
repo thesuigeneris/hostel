@@ -64,7 +64,8 @@ how to put one order together for everyone and split it fairly. Partner offers a
 ## API
 | Method | Path | Purpose |
 |---|---|---|
-| PUT | `/households/:id/budgets` | Set `{ category, amount }` or clear with `amount: null` |
+| PUT | `/households/:id/budgets/:category` | Set or replace the kind's budget with `{ amount }` |
+| DELETE | `/households/:id/budgets/:category` | Clear the kind's budget; clearing one that is not set changes nothing |
 | GET | `/households/:id/insights?month=` | Categories, merchants, nudges and matching offers |
 | POST | `/households/:id/prices` | Note a price |
 | GET | `/households/:id/prices?q=` | The board, newest items first, at most 50 |
@@ -76,7 +77,9 @@ how to put one order together for everyone and split it fairly. Partner offers a
 | POST | `/households/:id/group-orders/:orderId/place` | Place with `{ deliveryFee }`: creates the expense |
 | POST | `/households/:id/group-orders/:orderId/cancel` | Cancel an open order |
 
-Everything answers 404 to anyone who is not an active member. A changed order state answers 409 `invalid_state`.
+Everything answers 404 to anyone who is not an active member. A changed order state, a full order and placing an
+empty order answer 409 `invalid_state`; an unknown kind in the path answers 400. Noting a price, opening an order and
+adding an item count against the per-person write limit.
 
 ## Screens
 - **Website:** the household page links to three pages: `/households/[id]/insights` (budgets, nudges, categories,
