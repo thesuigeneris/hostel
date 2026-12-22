@@ -272,4 +272,31 @@ describe('privacy', () => {
     expect(balanceOf(d, 'rent', f.m.kiran)).toBe(-10000);
     expect(JSON.stringify(d)).not.toContain('Kiran');
   });
+
+  test('my export has the expenses I paid, my shares and the payments I am part of, from each of my homes and no one else’s', async () => {
+    const f = await flat();
+    const room = (await call('/households', { token: f.kiran.token, body: { name: 'Room 4', kind: 'room' } })).body.id as string;
+    await call(`/households/${room}/members`, { token: f.kiran.token, body: { phone: f.ravi.phone, name: 'Ravi Kumar' } });
+    const { invites } = (await call('/households', { token: f.ravi.token })).body;
+    await call(`/households/invites/${invites[0].memberId}/accept`, { token: f.ravi.token, method: 'POST' });
+    const r = await get(f.kiran.token, room);
+    const kiran2 = r.me;
+    const ravi2 = r.members.find((x) => x.name === 'Ravi Kumar')!.id;
+
+    await expense(f.kiran.token, f.id, { description: 'Milk', amount: 90, paidBy: f.m.kiran, split: { type: 'equal', members: [f.m.asha, f.m.ravi, f.m.kiran] } });
+    await expense(f.asha.token, f.id, { description: 'Rent', amount: 30000, category: 'rent', paidBy: f.m.asha, split: { type: 'equal', members: [f.m.asha, f.m.ravi, f.m.kiran] } });
+    await expense(f.ravi.token, f.id, { description: 'Soap', amount: 60, paidBy: f.m.ravi, split: { type: 'equal', members: [f.m.asha, f.m.ravi] } });
+    await expense(f.kiran.token, room, { description: 'Water', amount: 40, paidBy: kiran2, split: { type: 'equal', members: [kiran2, ravi2] } });
+    const pay = (token: string, id: string, from: string, to: string, amount: number) =>
+      call(`/households/${id}/payments`, { token, body: { from, to, amount, bucket: 'expenses', paidOn: '2026-11-20' } });
+    expect((await pay(f.kiran.token, f.id, f.m.kiran, f.m.asha, 45)).status).toBe(201);
+    expect((await pay(f.asha.token, f.id, f.m.asha, f.m.ravi, 10)).status).toBe(201);
+    expect((await pay(f.ravi.token, room, ravi2, kiran2, 20)).status).toBe(201);
+
+    const exported = (await call('/me/export', { token: f.kiran.token })).body;
+    const sorted = <T>(xs: T[]) => [...xs].sort();
+    expect(sorted(exported.householdExpensesPaid.map((x: { description: string }) => x.description))).toEqual(['Milk', 'Water']);
+    expect(sorted(exported.householdShares.map((x: { memberId: string }) => x.memberId))).toEqual(sorted([f.m.kiran, f.m.kiran, kiran2]));
+    expect(sorted(exported.householdPayments.map((x: { amount: number }) => x.amount))).toEqual([20, 45]);
+  });
 });

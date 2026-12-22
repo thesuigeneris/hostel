@@ -68,9 +68,9 @@ export async function exportMyData(user: User) {
   const [homes, homePaid, homeShares, homePayments, homePrices, homeOrderItems] = memberIds.length
     ? await Promise.all([
         db.select().from(s.households).where(inArray(s.households.id, homeIds)),
-        db.select().from(s.householdExpenses).where(inArray(s.householdExpenses.paidBy, memberIds)),
+        db.select().from(s.householdExpenses).where(and(inArray(s.householdExpenses.householdId, homeIds), inArray(s.householdExpenses.paidBy, memberIds))),
         db.select().from(s.householdExpenseShares).where(inArray(s.householdExpenseShares.memberId, memberIds)),
-        db.select().from(hp).where(or(inArray(hp.fromMember, memberIds), inArray(hp.toMember, memberIds))),
+        db.select().from(hp).where(and(inArray(hp.householdId, homeIds), or(inArray(hp.fromMember, memberIds), inArray(hp.toMember, memberIds)))),
         db.select().from(s.householdPrices).where(and(inArray(s.householdPrices.householdId, homeIds), inArray(s.householdPrices.notedBy, memberIds))),
         db
           .select()

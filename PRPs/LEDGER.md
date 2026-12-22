@@ -1247,7 +1247,7 @@ An expense or a payment now reads the members it names inside its own transactio
 flight finishes first and the write then sees the member as gone. A budget is its own resource per kind, an empty
 order is a state conflict, the money creates count against the per-person write limit, and releasing a leaver's open
 orders reads through the household index.
-Gates: typecheck 4/4; lint 727 files; shared 113/113; website unit 29/29; app unit 80/80; API 494/494; website browser
+Gates: typecheck 4/4; lint 727 files; shared 113/113; website unit 29/29; app unit 80/80; API 495/495; website browser
 114/114; app browser 69/69; with the removal rule, the website and app household specs 3/3 each.
 
 | Req | Requirement | Implementation | Test | Status |
@@ -1258,6 +1258,7 @@ Gates: typecheck 4/4; lint 727 files; shared 113/113; website unit 29/29; app un
 | HH-MONEY-LIMIT | Noting a price, opening a group order and adding an item count against the per-person write limit | `apps/api/src/middleware/rate-limit.ts` `LIMITED` | `rate-limits.test.ts` › a shared home's price notes, group orders and order items count as writes | verified |
 | HH-ORDER-RELEASE-SCOPE | Releasing a leaver's open orders and the export's price and order item reads are limited to the person's households | `releaseOpenOrders` (members with their household); `leaveHousehold`; `privacy.ts` `deleteMyAccount`, `exportMyData` | `household-money.test.ts` › leaving takes my items out of open orders…; › my export has the prices I noted and my order items… | verified |
 | HH-LEDGER-REMOVE | An expense that names a member who has left, or one part way through leaving, cannot be removed (409), so a balance settled at leaving stays settled | `household-ledger.ts` `removeExpense` (the named member rows `FOR SHARE` before the conditional update) | `households.test.ts` › an expense naming someone who has left, or is part way through leaving, stays as recorded | verified |
+| HH-EXPORT-LEDGER-SCOPE | The export reads the expenses a person paid and the payments they are part of only within their households, through the household indexes | `privacy.ts` `exportMyData` (`household_id IN` the person's homes on both reads) | `households.test.ts` › my export has the expenses I paid, my shares and the payments I am part of, from each of my homes and no one else's | verified |
 
 | Check | Setup | Result |
 |---|---|---|
@@ -1265,4 +1266,5 @@ Gates: typecheck 4/4; lint 727 files; shared 113/113; website unit 29/29; app un
 | Write limit without the new rows | the three `LIMITED` rows removed | › a shared home's price notes… failed: 404 where 429 was expected |
 | Release query plans | 5,000 households, 100,000 orders and 500,000 items in one rolled back transaction on `hostels_test`; `EXPLAIN` | items: sequential scan, cost 11,193, became the household index then the order index, cost 197; orders: sequential scan, cost 2,529, became the household index, cost 76 |
 | Removal before the change | the new removal test against the unchanged ledger | the expense naming the member who had left was removed (`{ ok: true }`), leaving that member owed 45 rupees |
+| Export ledger query plans | 5,000 households, 10,000 members, 500,000 expenses and 200,000 payments in one rolled back transaction on `hostels_test`; `EXPLAIN` | expenses: parallel sequential scan, cost 19,078, became the household index, cost 383; payments: parallel sequential scan, cost 4,835, became the household index, cost 149; the new export test passed before and after the change |
 | Android release on the emulator | release APK for `x86_64` built from `E:\hb`; emulator `Medium_Phone_API_37.0`; API on `hostels_device` through `adb reverse`; a new test number signed in with the stub code | Spending: a groceries budget saved (`PUT …/budgets/groceries` 200) and cleared (`DELETE` 200); Prices: two prices noted (201 each), the lower one marked Cheapest; Group orders: started (201), an item added (201), recorded with a delivery fee (`place` 200, 65 rupees in Spending and the expense list), an empty order's Record button disabled, a cancel (200); 52 API responses, none 4xx or 5xx; no JavaScript error in logcat |
