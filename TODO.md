@@ -100,7 +100,13 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
 
 ## 6. Needs the owner's accounts or approval (cannot be done in this sandbox)
 
-- [ ] Android build on a device or emulator (SDK/Maven blocked here; EAS or local build per `docs/RUN.md`).
+The full launch list, in the order it is done, is `docs/GO-LIVE.md`; the items below are its open parts recorded here.
+
+- [x] Android release build on the emulator (2026-12-22): `x86_64` built from `E:\hb` per `docs/RUN.md`, ledger row
+      "Android release on the emulator".
+- [ ] Android release build on a physical phone, and every Android architecture through EAS (`docs/GO-LIVE.md`, sections 3 and 4).
+- [ ] Owner facts and approved text for the privacy notice, terms and refunds pages, which render `LegalPending` today.
+- [ ] Google Play Console account and an upload key in EAS credentials; the real hosts in `apps/mobile/eas.json`.
 - [ ] Razorpay test, then live, with **separate webhook secrets** per mode (approved). MSG91 SMS.
 - [ ] A real domain for Caddy HTTPS; copying `deploy/backups/` off the machine.
 - [ ] Print shops rendering Devanagari in the brand kit.
