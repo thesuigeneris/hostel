@@ -749,7 +749,7 @@ Gates: typecheck 4/4; lint 505 files; shared **90/90**; app unit **60/60**; API 
 
 | Open | Next | Status |
 |---|---|---|
-| HYD-418 | React hydration error #418, intermittent, late in full runs, on different pages (`/stay/[id]`, `/hostels-in/[area]`, `/admin/billing` again on 2026-11-24); the minified arguments name an HTML (element) mismatch, not text | open: reproduce in development mode with a real Chrome profile to get React's mismatch message |
+| HYD-418 | React hydration error #418, intermittent, late in full runs, on different pages (`/stay/[id]`, `/hostels-in/[area]`, `/admin/billing` again on 2026-11-24); the minified arguments name an HTML (element) mismatch, not text | closed, not reproduced: "Browser watch items" (2026-12-23) |
 
 The first full app run failed 2 tests (seeker, team) only because the laptop slept mid-run (one "took" 4.9 hours); the
 keep-awake script was broken (PowerShell 5.1 read `0x80000001` as a negative number). Fixed, and the re-run passed 11/11.
@@ -1269,3 +1269,27 @@ Gates: typecheck 4/4; lint 727 files; shared 113/113; website unit 29/29; app un
 | Export ledger query plans | 5,000 households, 10,000 members, 500,000 expenses and 200,000 payments in one rolled back transaction on `hostels_test`; `EXPLAIN` | expenses: parallel sequential scan, cost 19,078, became the household index, cost 383; payments: parallel sequential scan, cost 4,835, became the household index, cost 149; the new export test passed before and after the change |
 | Android release map on the emulator | the same APK after a cold boot; Explore switched to Map | OpenStreetMap tiles with the attribution line and 12 hostel pins; a pin opened its popup ("From ₹12,000/month") and the popup's link opened the hostel page; 17 API responses, none 4xx or 5xx; no JavaScript error in logcat |
 | Android release on the emulator | release APK for `x86_64` built from `E:\hb`; emulator `Medium_Phone_API_37.0`; API on `hostels_device` through `adb reverse`; a new test number signed in with the stub code | Spending: a groceries budget saved (`PUT …/budgets/groceries` 200) and cleared (`DELETE` 200); Prices: two prices noted (201 each), the lower one marked Cheapest; Group orders: started (201), an item added (201), recorded with a delivery fee (`place` 200, 65 rupees in Spending and the expense list), an empty order's Record button disabled, a cancel (200); 52 API responses, none 4xx or 5xx; no JavaScript error in logcat |
+
+## Browser watch items: the hydration error and the accessibility finding after a Like (2026-12-23)
+
+Both intermittent browser findings are closed as not reproduced. React's hydration error `#418` (an element mismatch,
+HYD-418) was last recorded on 2026-11-25, and the serious accessibility finding on `/stay` after a Like on 2026-11-13.
+No client component reads the clock, random values, storage, media queries or `window` while it renders; no markup in
+the website is one the HTML parser restructures; and an axe scan changes no element or attribute of the page in
+Chromium. The one known cause is environmental: Next started from a lower case or Git Bash path bundles its router
+twice, which breaks hydration on its own; `docs/LOCAL-TESTING.md` section 8 gives the symptom and the remedy. Every
+full browser run keeps the guards: the area page test (`e2e/search.spec.ts`) and the workspace sweeps
+(`e2e/workspaces.spec.ts`) fail on any page error, and `pageProblems` (`e2e/a11y.ts`) fails the resident journey on
+any serious or critical accessibility finding.
+Gates: website browser 114/114 (`e2e:fresh` from `E:\hostels\apps\web`, no casing warning, no page error);
+documentation only otherwise.
+
+| Check | Setup | Result |
+|---|---|---|
+| Markup the parser restructures | every `.tsx` file under `apps/web/app`, `components` and `lib` (112 files, 171 components) parsed with the TypeScript compiler: a link inside a link, a block element inside `<p>`, a form inside a form, a button inside a button, nested list items and headings, and anything the parser moves out of a table, followed through component boundaries; the same check on a fixture of 11 known cases | none in the website; 11 of 11 in the fixture |
+| Browser state read while rendering | every client component: the clock, random values, `window`, `document`, `navigator`, storage, `matchMedia` and locale formatting outside effects and event handlers | none; `usePrefersReducedMotion` renders with a server snapshot of `false` |
+| Page writes by axe-core | `axe-core` 4.13.0: every write to the document | scroll positions only; its `<style>` and `<iframe>` writes are fallbacks for browsers without `elementsFromPoint` or `Object.create`, and it parses stylesheets in a detached document |
+| Development hunt | `apps/web/scripts/hunt-hydration.mjs` as the demo tenant against `next dev` on `hostels_e2e`: 40 laps freshly seeded, 20 after a full browser run | no hydration message |
+| Click navigation | the least visited link on each page, at 390 and 1440 px, with a step back after some clicks. `next dev` freshly seeded: the visitor 196 clicks over 26 distinct links, the tenant 157 over 41, the owner 155 over 50, the admin 155 over 44. `next dev` after a full browser run: the tenant 97 over 30, the owner 98 over 50, the admin 97 over 44. The production build after a full browser run, waiting for each navigation's requests to finish: 200 clicks each, the tenant over 138 distinct links, the owner over 143, the admin over 88 | no hydration message; no page or console error in the production build; in development only, two errors on `/` while `next dev` compiled pages on demand, one server error (`__webpack_modules__[moduleId] is not a function`, a 500 once, then 200) and one script parse error (`Invalid or unexpected token`), neither in 10 direct loads of `/` at 390 px; the other entries are clicks that could not complete (a link inside the closed phone menu, or a page still navigating), none with a page or console error |
+| Every page, each role | every public page as a visitor (home, search, sign in, the owners' page, each area page and each hostel page) and every workspace page as the tenant, owner and admin, at 1280 px: `next dev` freshly seeded (127 pages); the production build and `next dev` after a full browser run (131 pages each) | no hydration message, nesting warning or page error; the only console warnings are the GPU driver's `GPU stall due to ReadPixels` notices on `/`, where the hero draws with WebGL; the website calls no `readPixels` |
+| Hover states and the Like | the production build after a full browser run, the resident community tab: axe colour contrast with each of its 28 interactive elements hovered; 20 Like and Unlike toggles, each followed by a scan for serious and critical findings | no serious finding; all 20 labels flipped; no page error |

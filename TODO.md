@@ -64,18 +64,17 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
       `POST /payments/:id/verify` answered `signature_invalid`. Fixed with `||`. Ledger PAY-STUB-SECRET.
 - [ ] **Signed private-photo links** can be shared for up to 90 minutes, including by someone who has just left.
 - [ ] **Older private photos keep public `pho_` keys** (no real users; resetting dev databases is enough).
-- [ ] **One-off axe failure** on `/stay` after a Like (`resident-journey` e2e): watch for flakiness.
-- [ ] **Intermittent hydration attribute mismatch** (QA 2026-11-17, `.gstack/qa-reports/qa-report-localhost-2026-11-17.md`).
-      React in full: "some attributes of the server rendered HTML didn't match the client properties. This won't be
-      patched up... a SSR-ed Client Component used a server/client branch `if (typeof window !== 'undefined')`".
-      It fires on **click navigation, not on a direct `goto`**, which is why a 16/16 page sweep is clean and the e2e
-      suite only catches it about once in four runs. Attributes are not patched, so the wrong value stays in the DOM.
-      Ruled out: `timeAgo` (those pages are Server Components), `components/motion.tsx` (`useSyncExternalStore` with a
-      correct `() => false` server snapshot), `components/FilterDrawer.tsx` (`matchMedia` only inside `useEffect`).
-      To finish it, run `bun apps/web/scripts/hunt-hydration.mjs [laps]` against the dev servers: it click-navigates
-      and prints the **whole** React message, whose tail names the offending attribute and component stack. The e2e
-      suite cannot tell you this: it runs a production build, where React minifies the error to a bare `#418`.
-      Not wired into CI, so it never makes a run flaky.
+- [x] **One-off axe failure** on `/stay` after a Like (`resident-journey` e2e, 2026-11-13): not reproduced. With each control
+      on the community tab hovered, and after 20 Like and Unlike toggles, axe reports no serious finding, and no recurrence
+      is recorded since. `pageProblems` still fails the journey on any serious finding. Ledger "Browser watch items".
+- [x] **Intermittent hydration attribute mismatch** (QA 2026-11-17, `.gstack/qa-reports/qa-report-localhost-2026-11-17.md`)
+      and the production error `#418` (ledger HYD-418, last recorded 2026-11-25): not reproduced. No client component
+      reads browser state while it renders, no markup is one the HTML parser restructures, and every role's pages,
+      loaded and click-navigated in development and in a production build, before and after a full browser run, raise
+      no hydration message. The one known cause is environmental: Next started from a lower case or Git Bash path
+      bundles its router twice (`docs/LOCAL-TESTING.md`, section 8). The area page test and the workspace sweeps fail
+      on any recurrence; `bun apps/web/scripts/hunt-hydration.mjs [laps]` against the dev servers prints React's full
+      message. Ledger "Browser watch items".
 
 ## 3. Admin per-screen audit (the gap in `audit-admin.md`)
 

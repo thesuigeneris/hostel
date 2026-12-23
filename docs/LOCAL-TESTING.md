@@ -209,4 +209,5 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod down -v   
 | Maps show no tiles | They load from OpenStreetMap (free, no key; the app also loads Leaflet from unpkg.com); check your internet connection |
 | The app can't reach the API on a phone | Use the LAN address (§3), same Wi-Fi; allow ports 4000/3000 through the laptop's firewall |
 | Ports 3000/4000 in use | Stop the other process, or set `PORT` in `apps/api/.env` and `API_URL` in `apps/web/.env.local` to match |
+| On Windows, pages fail to hydrate or browser tests time out | Next was started from a lower case or Git Bash path (`e:\…`, `/e/…`), so it bundles its router twice and warns of modules that only differ in casing. Install and run from a path with an upper case drive letter, such as PowerShell in `E:\hostels`; after an install from a lower case path, run `bun install --frozen-lockfile --force` there |
 | Want a clean slate | `bun run db:reset` (all demo data back); `docker compose down -v` removes the database entirely |
