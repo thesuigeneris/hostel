@@ -37,3 +37,18 @@ test('a move whose bill is paid can still be cancelled when only the present roo
   expect(kept).toMatchObject({ status: 'paid', rentAmount: 8_000, hostelId: home.hostel.id });
   expect(await getDb().select().from(schema.paymentExceptions)).toMatchObject([{ amount: 1_000 }]);
 });
+
+test('a plan ended for unpaid bills is told of a rise it would meet if they pay and stay', async () => {
+  const { token } = await newTenant();
+  const { subscription } = await activeSubscriber(token, home.hostel.id, home.rooms[0]!.id, 'none');
+  for (const day of ['2026-12-04', '2027-01-04', '2027-01-17']) {
+    setClock(`${day}T06:00:00Z`);
+    await runJobs();
+  }
+  expect((await call(`/owner/hostels/${home.hostel.id}/subscribers/${subscription.id}/end-unpaid`, { token: owner, method: 'POST' })).status).toBe(200);
+  await call(`/owner/rooms/${home.rooms[0]!.id}`, { token: owner, method: 'PATCH', body: { monthlyRent: 10_000 } });
+  const told = [{ was: 8_000, rent: 10_000, from: '2027-03-09', room: 'this' }];
+  expect((await call('/me/subscription', { token })).body).toMatchObject({ subscription: { cancelAt: '2027-02-08' }, rentChanges: told });
+  for (const b of (await call('/me/invoices', { token })).body) if (b.status === 'due') await call(`/payments/${b.id}/simulate`, { token, method: 'POST' });
+  expect((await call('/me/subscription', { token })).body).toMatchObject({ subscription: { cancelAt: null }, rentChanges: told });
+});

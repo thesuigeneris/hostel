@@ -75,11 +75,13 @@ export async function rentOutlook(tx: Tx, sub: SubRow): Promise<{ rent: number; 
   const rent = billed(now.start) ?? (await rentOn(tx, sub, here, now.start));
   const changes: RentChangeNotice[] = [];
   // A rise announced today is on a bill within the notice and one month.
+  // A plan the hostel ended for unpaid bills goes on once they are paid, so what comes after its last day is told too.
+  const last = sub.endReason === 'unpaid' ? null : sub.cancelAt;
   const walk = async (place: Place, first: number, agreed: number, room: (start: string) => RentChangeNotice['room'], from: string) => {
     let was = agreed;
     for (let n = first; ; n++) {
       const { start } = billingPeriod(sub.startDate, n);
-      if (start > addDays(from, RENT_NOTICE_DAYS + 31) || (sub.cancelAt && start > sub.cancelAt)) return;
+      if (start > addDays(from, RENT_NOTICE_DAYS + 31) || (last && start > last)) return;
       const due = (room(start) === 'if_staying' ? undefined : billed(start)) ?? (await rentOn(tx, sub, place, start, was));
       if (due !== was) changes.push({ was, rent: due, from: start, room: room(start) });
       was = due;
