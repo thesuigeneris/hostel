@@ -2,9 +2,9 @@
 
 **Project:** Hostels app (working name TBD)
 **Date:** 2026-04-26
-**Stage:** Pre-product. Idea stage. Founder has lived the user pain for 2 years.
+**Stage:** Pre-product. Idea stage. Based on first-hand experience of the problem.
 **Output of:** `/office-hours` session
-**Founder:** mudgala.chinni@gmail.com (Hyderabad, India)
+**Contact:** contact@hostels.example
 
 ---
 
@@ -16,18 +16,18 @@ Asset-light, food-led subscription brand for hostel/PG living in Indian metros. 
 
 ---
 
-## The problem (from founder's lived experience)
+## The problem (from first-hand experience)
 
-Founder lived this in Hyderabad for the last 2 years:
+Seen first-hand in Hyderabad:
 
-- Took **5 months walking streets near his office** to find one good hostel.
+- Took **5 months walking streets near the office** to find one good hostel.
 - Existing platforms (NoBroker, MagicBricks, Facebook groups, social media) full of fake photos.
 - **Brokerage required** just to view a room.
 - **Advance lock-in** (~₹40k typical) prevents leaving bad hostels even when conditions decline.
 - Friends in same situation, can't move when their current hostel goes downhill.
 - **No subscription option** that bundles "food + bed" as one SKU with portability across properties.
 
-Founder's own words (verbatim):
+In a resident's own words:
 > "Can't I pay once and make sure to live in different places like a subscription fee every month — a fixed one — where that money will take care of my food and place to live? Some 20000 INR every month with customized food."
 
 That sentence is the entire product thesis.
@@ -155,7 +155,7 @@ The real competitors are Stanza Living, Zolo, Colive — not the food apps.
 
 App store launch happens at ~day 90. Pre-launch acquisition:
 
-- **Instagram reels.** Founder said it himself: "I'd download the app when I'm motivated by a reel." Build content that triggers that. Day-in-the-life content from the pilot hostel.
+- **Instagram reels.** "I'd download the app when I'm motivated by a reel." Build content that triggers that. Day-in-the-life content from the pilot hostel.
 - **WhatsApp organic.** First 30 customers come via founder's network. Each one refers 2.
 - **Hostel-front signage.** At partner properties: "Subscribe to [brand] — food + bed + no advance."
 - **College campus tabling.** Target: B-schools, engineering colleges in Hyderabad with on-campus housing waitlists.
@@ -175,7 +175,7 @@ Visual energy: clean, residential, food-forward. Reference: Hello World + EatSur
 ## Open questions (must resolve)
 
 1. **First 10 customers** — founder needs to name 3 actual humans this week. Without this, everything is theoretical.
-2. **First hostel partner** — does founder know an owner, or does he need to cold-walk into one?
+2. **First hostel partner** — is an owner already known, or does it take a cold walk into one?
 3. **Pricing** — is ₹20k/month right for Hyderabad? Triangulate against current rents (₹8-12k base + ₹6-8k food = ₹14-20k existing spend).
 4. **Food partner choice** — local tiffin aggregator (cheaper, easier to sign) or branded chain like CalBurrito (more marketing pop, harder)?
 5. **Legal** — subscription living without lease agreements has compliance complexity. Lawyer at day 60.
@@ -196,7 +196,7 @@ Visual energy: clean, residential, food-forward. Reference: Hello World + EatSur
 
 ## Decision log (this session)
 
-- **Reframed product** from "OYO for hostels marketplace" to "subscription living brand, food-led, asset-light." Founder agreed via lived-experience evidence.
+- **Reframed product** from "OYO for hostels marketplace" to "subscription living brand, food-led, asset-light." The first-hand evidence supports it.
 - **Identified the wedge** as food subscription bundled with one hostel partnership, not full marketplace.
 - **Identified real competitors** as Stanza/Zolo/Colive, not Zomato.
 - **Flagged "marketplace first, subscription later"** as cope. Hybrid version is acceptable only if marketplace is the funnel, not the business.
