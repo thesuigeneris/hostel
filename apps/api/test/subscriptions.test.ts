@@ -72,7 +72,7 @@ describe('subscribe', () => {
     await activeSubscriber(otherOwner, hostel.id, room.id);
     const mine = await liveHostel(otherOwner, adminToken, { partner: true, area: 'Madhapur' });
     setClock('2026-11-12T06:00:00Z');
-    const move = await call('/me/moves', { token: otherOwner, body: { toRoomTypeId: mine.rooms[0].id, moveDate: '2026-11-20' } });
+    const move = await call('/me/moves', { token: otherOwner, body: { toRoomTypeId: mine.rooms[0].id, moveDate: '2026-12-10' } });
     expect(move.status).toBe(409);
     expect(move.body.error).toBe('cannot_subscribe_own_hostel');
   });

@@ -90,6 +90,26 @@ export function periodContaining(subscriptionStart: ISODate, date: ISODate): Bil
   return billingPeriod(subscriptionStart, index);
 }
 
+/**
+ * The days a move can start on: the first day of each coming period, so every whole-month bill is for the room the
+ * person lives in. Left out: periods already paid for the present room, and what comes after the plan ends.
+ */
+export function moveDates(
+  plan: { startDate: ISODate; cancelAt: ISODate | null },
+  invoices: { status: string; periodStart: ISODate }[],
+  today: ISODate,
+  count = 3,
+): ISODate[] {
+  const paid = invoices.filter((i) => i.status === 'paid').map((i) => i.periodStart);
+  const dates: ISODate[] = [];
+  for (let n = periodContaining(plan.startDate, today).index + 1; dates.length < count; n++) {
+    const { start } = billingPeriod(plan.startDate, n);
+    if (plan.cancelAt && start > plan.cancelAt) break;
+    if (!paid.some((p) => p >= start)) dates.push(start);
+  }
+  return dates;
+}
+
 /** The bill for a period is generated this many days before it starts. Period 0 is billed at subscribe time. */
 export function invoiceGenerationDate(periodStart: ISODate): ISODate {
   return addDays(periodStart, -INVOICE_LEAD_DAYS);

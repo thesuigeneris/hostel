@@ -25,7 +25,7 @@ describe('admin tables page through every row', () => {
     for (let i = 0; i < 7; i++) {
       const t = await newTenant(`Tenant ${i}`);
       ids.push((await activeSubscriber(t.token, h.hostel.id, h.rooms[0]!.id)).subscription.id);
-      expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: other.rooms[0]!.id, moveDate: '2026-11-20' } })).status).toBe(201);
+      expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: other.rooms[0]!.id, moveDate: '2026-12-09' } })).status).toBe(201);
     }
     const page = async (path: string, limit: number, offset: number) => (await call(`${path}?limit=${limit}&offset=${offset}`, { token: adminToken })).body;
     for (const path of ['/admin/subscriptions', '/admin/moves']) {

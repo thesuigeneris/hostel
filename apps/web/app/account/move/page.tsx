@@ -1,9 +1,9 @@
-import { addDays, istDate } from '@hostels/shared';
+import { dateLabel, istDate, moveDates } from '@hostels/shared';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { scheduleMoveAction } from '@/app/account/actions';
 import { SubmitButton } from '@/components/SubmitButton';
-import { Card, Empty, Field, Flash, Input, LinkButton, PageHeader, Select } from '@/components/ui';
+import { Card, Empty, Field, Flash, LinkButton, PageHeader, Select } from '@/components/ui';
 import { api, publicApi, requireUser, visitorApi } from '@/lib/api';
 import { rupees, SHARING_LABEL } from '@/lib/format';
 
@@ -20,13 +20,13 @@ export default async function MovePage({ searchParams }: Props) {
   const slug = q.to ?? mine.hostel.slug;
   const dest = await publicApi(0).hostels.get(slug).catch(() => null);
   const rooms = (dest?.roomTypes ?? []).filter((r) => r.id !== mine.roomType.id && r.bedsAvailable > 0);
-  const earliest = addDays(istDate(), 1);
+  const dates = moveDates(mine.subscription, mine.invoices, istDate());
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-10">
       <PageHeader
         title="Move hostel or room"
-        subtitle="Your bed at the new place is held as soon as you schedule. Bills for periods starting on or after the move date use the new rent. No fee."
+        subtitle="Your bed at the new place is held as soon as you schedule. You move on the first day of a billing month, and that month’s bill uses the new rent. No fee."
       />
       <Flash error={q.error} />
       <Card>
@@ -43,7 +43,9 @@ export default async function MovePage({ searchParams }: Props) {
       </Card>
 
       <div className="mt-6">
-        {rooms.length === 0 ? (
+        {dates.length === 0 ? (
+          <Empty title="Your plan ends before a move could start">Subscribe at the new hostel when it ends.</Empty>
+        ) : rooms.length === 0 ? (
           <Empty title="No free beds here">Try another hostel.</Empty>
         ) : (
           <form action={scheduleMoveAction} className="space-y-4">
@@ -58,8 +60,10 @@ export default async function MovePage({ searchParams }: Props) {
                 </label>
               ))}
             </div>
-            <Field label="Move date" hint="Tomorrow or later.">
-              <Input type="date" name="moveDate" min={earliest} defaultValue={earliest} required />
+            <Field label="Move date" hint="The first day of a month you haven’t paid for yet.">
+              <Select name="moveDate" defaultValue={dates[0]}>
+                {dates.map((d) => <option key={d} value={d}>{dateLabel(d)}</option>)}
+              </Select>
             </Field>
             <p className="text-xs text-ink-muted">
               If that hostel stops taking residents before your move date, we cancel the move, release the bed and you stay where you are.

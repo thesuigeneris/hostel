@@ -1,6 +1,6 @@
 import type { User } from '@hostels/shared';
-import { addDays, dateLabel, newId } from '@hostels/shared';
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { addDays, dateLabel, moveDates, newId, periodContaining, rupees } from '@hostels/shared';
+import { and, asc, desc, eq, gte, inArray, lt, lte } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
@@ -59,7 +59,26 @@ function toMove(m: typeof schema.moveRequests.$inferSelect) {
   return { ...m, createdAt: m.createdAt.toISOString() };
 }
 
-/** Reserves a bed at the destination now; the move itself happens on the move date. */
+/**
+ * Holds the plan's bills, then the plan, until the transaction ends: a payment, a new bill and a move can't each decide
+ * on what the other is about to change. Same order as a payment and a cancelled plan (the bill, then the plan).
+ */
+async function lockPlan(tx: Tx, subscriptionId: string) {
+  const i = schema.invoices;
+  await tx
+    .select({ id: i.id })
+    .from(i)
+    .where(and(eq(i.subscriptionId, subscriptionId), inArray(i.status, ['due', 'paid'])))
+    .orderBy(asc(i.id))
+    .for('update');
+  await tx.select({ id: schema.subscriptions.id }).from(schema.subscriptions).where(eq(schema.subscriptions.id, subscriptionId)).for('no key update');
+}
+
+/**
+ * Reserves a bed at the destination now; the move itself happens on the move date, which is the first day of a billing
+ * month. Bills are for whole months, so any other day would leave part of a month charged at a room nobody lives in,
+ * and moving away for just the day a bill starts would avoid a dearer room's rent for good.
+ */
 export async function scheduleMove(user: User, input: { toRoomTypeId: string; moveDate: string }) {
   const db = getDb();
   const tomorrow = addDays(clock.today(), 1);
@@ -70,6 +89,7 @@ export async function scheduleMove(user: User, input: { toRoomTypeId: string; mo
       if (!sub || sub.status !== 'active') throw new AppError('move_not_allowed', 'You need an active plan to move');
       if (sub.cancelAt && input.moveDate > sub.cancelAt) throw new AppError('move_not_allowed', 'Your plan ends before that date');
       if (input.toRoomTypeId === sub.roomTypeId) throw new AppError('move_not_allowed', 'You are already in this room type');
+      await lockPlan(tx, sub.id);
       // A month already paid for this room, starting on or after the move date, would stay with this hostel at this
       // rent while they live elsewhere. Until moving a paid month is supported, the move waits for it to end.
       const [paidAhead] = await tx
@@ -82,6 +102,16 @@ export async function scheduleMove(user: User, input: { toRoomTypeId: string; mo
         throw new AppError(
           'move_not_allowed',
           `You've already paid for ${dateLabel(paidAhead.periodStart)} to ${dateLabel(paidAhead.periodEnd)} here. Pick a move date after ${dateLabel(paidAhead.periodEnd)}.`,
+        );
+      }
+      if (periodContaining(sub.startDate, input.moveDate).start !== input.moveDate) {
+        const bills = await tx.select().from(schema.invoices).where(eq(schema.invoices.subscriptionId, sub.id));
+        const dates = moveDates(sub, bills, clock.today(), 2).map(dateLabel);
+        throw new AppError(
+          'move_not_allowed',
+          dates.length
+            ? `A move starts on the first day of a billing month, so each month is paid at the room you live in. Pick ${dates.join(' or ')}.`
+            : 'Your plan ends before a move could start. Subscribe at the new hostel when it ends.',
         );
       }
       const [room] = await tx.select().from(schema.roomTypes).where(eq(schema.roomTypes.id, input.toRoomTypeId));
@@ -132,6 +162,27 @@ export async function cancelMove(user: User, moveId: string) {
     if (!sub || !move || move.subscriptionId !== sub.id) throw notFound('Move');
     if (move.status !== 'scheduled') throw new AppError('move_not_allowed', 'This move is no longer scheduled');
     if (move.moveDate <= clock.today()) throw new AppError('move_not_allowed', 'Moves can be cancelled until the day before');
+    await lockPlan(tx, sub.id);
+    // Paying the cheaper room's bill and then staying would be the dearer room at the cheaper rent, month after month.
+    const [cheaper] = await tx
+      .select({ rent: schema.invoices.rentAmount })
+      .from(schema.invoices)
+      .innerJoin(schema.roomTypes, eq(schema.roomTypes.id, move.fromRoomTypeId))
+      .where(
+        and(
+          eq(schema.invoices.subscriptionId, sub.id),
+          eq(schema.invoices.status, 'paid'),
+          gte(schema.invoices.periodStart, move.moveDate),
+          lt(schema.invoices.rentAmount, schema.roomTypes.monthlyRent),
+        ),
+      )
+      .limit(1);
+    if (cheaper) {
+      throw new AppError(
+        'move_not_allowed',
+        `You've already paid the new room's rent (${rupees(cheaper.rent)}), which is less than your present room's, so this move can't be cancelled. You can plan another move from the month after.`,
+      );
+    }
     const [cancelled] = await tx
       .update(schema.moveRequests)
       .set({ status: 'cancelled' })
@@ -175,6 +226,7 @@ export async function completeDueMoves(today = clock.today()) {
   let cancelled = 0;
   for (const m of due) {
     await db.transaction(async (tx) => {
+      await lockPlan(tx, m.subscriptionId);
       const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, m.toHostelId));
       const reason = closedReason(hostel, await planFor(m.toHostelId, tx));
       if (reason) {
