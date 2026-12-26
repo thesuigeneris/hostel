@@ -543,8 +543,8 @@ export type MySubscription = {
   roomType: RoomType;
   /** What this plan pays in rent this month. The room's own price can be higher already: a rise waits its notice. */
   rent: number;
-  /** The first coming bill with another rent, so a rise is known before it is charged. */
-  rentChange: RentChangeNotice | null;
+  /** Coming bills with another rent, in this room and in the one they move to, so a rise is known before it is charged. */
+  rentChanges: RentChangeNotice[];
   currentPeriod: { index: number; start: ISODate; end: ISODate };
   invoices: Invoice[];
   scheduledMove: MoveView | null;
@@ -554,7 +554,7 @@ export type MySubscription = {
   scheduledFoodChange: FoodPlanChange | null;
 };
 
-export type RentChangeNotice = { rent: number; from: ISODate };
+export type RentChangeNotice = { was: number; rent: number; from: ISODate; /** In the room of a planned move; `was` is the rent it was agreed at. */ newRoom: boolean };
 
 export type FoodPlanChange = {
   id: string;

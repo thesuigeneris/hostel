@@ -51,13 +51,13 @@ describe('a higher rent', () => {
     const token = await joined();
     setClock('2026-12-03T06:00:00Z'); // the day before December's bill is made
     expect((await setRent(12_000)).body.monthlyRent).toBe(12_000);
-    expect(await plan(token)).toMatchObject({ rent: 10_000, rentChange: { rent: 12_000, from: '2027-01-09' }, roomType: { monthlyRent: 12_000 } });
+    expect(await plan(token)).toMatchObject({ rent: 10_000, rentChanges: [{ was: 10_000, rent: 12_000, from: '2027-01-09', newRoom: false }], roomType: { monthlyRent: 12_000 } });
     await on('2026-12-04');
-    expect(await plan(token)).toMatchObject({ rent: 10_000, rentChange: { rent: 12_000, from: '2027-01-09' } });
+    expect(await plan(token)).toMatchObject({ rent: 10_000, rentChanges: [{ was: 10_000, rent: 12_000, from: '2027-01-09', newRoom: false }] });
     await on('2027-01-04');
     expect(await rents(token)).toEqual([10_000, 10_000, 12_000]);
     setClock('2027-01-09T06:00:00Z');
-    expect(await plan(token)).toMatchObject({ rent: 12_000, rentChange: null });
+    expect(await plan(token)).toMatchObject({ rent: 12_000, rentChanges: [] });
   });
 
   test('30 days to the bill is enough, 29 is not', async () => {
@@ -80,7 +80,7 @@ describe('a higher rent', () => {
     const token = await joined();
     await on('2026-12-04');
     expect(await rents(token)).toEqual([12_000, 12_000]);
-    expect((await plan(token)).rentChange).toBeNull();
+    expect((await plan(token)).rentChanges).toEqual([]);
   });
 
   test('two rises in a month each wait their own 30 days', async () => {
@@ -98,7 +98,7 @@ describe('a lower rent', () => {
   test('is on the next bill, and the resident sees it', async () => {
     const token = await joined();
     await setRent(9_000);
-    expect(await plan(token)).toMatchObject({ rent: 10_000, rentChange: { rent: 9_000, from: '2026-12-09' } });
+    expect(await plan(token)).toMatchObject({ rent: 10_000, rentChanges: [{ was: 10_000, rent: 9_000, from: '2026-12-09', newRoom: false }] });
     await on('2026-12-04');
     expect(await rents(token)).toEqual([10_000, 9_000]);
   });
@@ -107,7 +107,7 @@ describe('a lower rent', () => {
     const token = await joined();
     await setRent(1_000);
     await setRent(10_000);
-    expect((await plan(token)).rentChange).toBeNull();
+    expect((await plan(token)).rentChanges).toEqual([]);
     await on('2026-12-04');
     expect(await rents(token)).toEqual([10_000, 10_000]);
   });
@@ -121,11 +121,31 @@ describe('with a move', () => {
     const move = await call('/me/moves', { token, body: { toRoomTypeId: other.rooms[0]!.id, moveDate: '2026-12-09' } });
     expect(move.status).toBe(201);
     await setRent(9_500, other.rooms[0]!.id);
-    expect((await plan(token)).rentChange).toBeNull(); // a move is no rent change of this room
+    expect((await plan(token)).rentChanges).toEqual([{ was: 8_000, rent: 9_500, from: '2027-01-09', newRoom: true }]);
     await on('2026-12-04');
     await on('2026-12-09');
-    expect(await plan(token)).toMatchObject({ rent: 8_000, rentChange: { rent: 9_500, from: '2027-01-09' } });
+    expect(await plan(token)).toMatchObject({ rent: 8_000, rentChanges: [{ was: 8_000, rent: 9_500, from: '2027-01-09', newRoom: false }] });
     await on('2027-01-04');
     expect(await rents(token)).toEqual([10_000, 8_000, 9_500]);
+  });
+
+  test('a move months ahead: a rise there is told at once, and so is one here before it', async () => {
+    const token = await joined();
+    const move = await call('/me/moves', { token, body: { toRoomTypeId: other.rooms[0]!.id, moveDate: '2027-02-09' } });
+    expect(move.status).toBe(201);
+    expect((await plan(token)).rentChanges).toEqual([]); // the move itself is no change of a rent
+    setClock('2026-11-20T06:00:00Z');
+    await setRent(13_000, other.rooms[0]!.id);
+    await setRent(12_000);
+    const told = [
+      { was: 10_000, rent: 12_000, from: '2027-01-09', newRoom: false },
+      { was: 10_000, rent: 13_000, from: '2027-02-09', newRoom: true },
+    ];
+    expect((await plan(token)).rentChanges).toEqual(told);
+    await on('2026-12-04');
+    await on('2027-01-04');
+    expect((await plan(token)).rentChanges).toEqual(told);
+    await on('2027-02-04');
+    expect(await rents(token)).toEqual([10_000, 10_000, 12_000, 13_000]);
   });
 });

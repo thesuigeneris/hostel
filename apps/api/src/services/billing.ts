@@ -369,7 +369,7 @@ export async function mySubscription(user: User) {
     hostel: hostel!,
     roomType: toRoomType(room!),
     rent: rent.rent,
-    rentChange: rent.change,
+    rentChanges: rent.changes,
     currentPeriod: periodContaining(sub.startDate, today),
     invoices: invoices.map(toInvoice),
     scheduledMove: moves.find((m) => m.status === 'scheduled') ?? null,

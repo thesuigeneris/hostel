@@ -1,5 +1,5 @@
 {
-  "id": "705709ea-1b6f-42a5-88ad-b114c2292877",
+  "id": "0aabb725-8971-4b27-a94a-443a2a6028b1",
   "prevId": "c797b4cc-e993-4abd-8f2d-5990827cb48e",
   "version": "7",
   "dialect": "postgresql",
@@ -5690,6 +5690,92 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.rent_changes": {
+      "name": "rent_changes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "room_type_id": {
+          "name": "room_type_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rent_before": {
+          "name": "rent_before",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rent_after": {
+          "name": "rent_after",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "changed_on": {
+          "name": "changed_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "rent_changes_room_idx": {
+          "name": "rent_changes_room_idx",
+          "columns": [
+            {
+              "expression": "room_type_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "rent_changes_room_type_id_room_types_id_fk": {
+          "name": "rent_changes_room_type_id_room_types_id_fk",
+          "tableFrom": "rent_changes",
+          "tableTo": "room_types",
+          "columnsFrom": [
+            "room_type_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.rent_records": {
       "name": "rent_records",
       "schema": "",
@@ -7206,12 +7292,6 @@
         "cancel_at": {
           "name": "cancel_at",
           "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "end_reason": {
-          "name": "end_reason",
-          "type": "text",
           "primaryKey": false,
           "notNull": false
         },

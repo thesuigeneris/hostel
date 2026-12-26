@@ -168,19 +168,15 @@ export async function cancelMove(user: User, moveId: string) {
     if (move.moveDate <= clock.today()) throw new AppError('move_not_allowed', 'Moves can be cancelled until the day before');
     await lockPlan(tx, sub.id);
     // Paying the cheaper room's bill and then staying would be the dearer room at the cheaper rent, month after month.
-    const [cheaper] = await tx
-      .select({ rent: schema.invoices.rentAmount })
+    // "Dearer" is what they would pay here on that bill, which during the notice of a rise is less than the room's price.
+    const ahead = await tx
+      .select({ rent: schema.invoices.rentAmount, start: schema.invoices.periodStart })
       .from(schema.invoices)
-      .innerJoin(schema.roomTypes, eq(schema.roomTypes.id, move.fromRoomTypeId))
-      .where(
-        and(
-          eq(schema.invoices.subscriptionId, sub.id),
-          eq(schema.invoices.status, 'paid'),
-          gte(schema.invoices.periodStart, move.moveDate),
-          lt(schema.invoices.rentAmount, schema.roomTypes.monthlyRent),
-        ),
-      )
-      .limit(1);
+      .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'paid'), gte(schema.invoices.periodStart, move.moveDate)))
+      .orderBy(asc(schema.invoices.periodStart));
+    const here = await placeOn(tx, sub, addDays(move.moveDate, -1));
+    let cheaper: { rent: number } | undefined;
+    for (const bill of ahead) if (!cheaper && bill.rent < (await rentOn(tx, sub, here, bill.start))) cheaper = bill;
     if (cheaper) {
       throw new AppError(
         'move_not_allowed',
