@@ -27,7 +27,7 @@ bun install
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env.local
 bun run db:up        # Postgres 16 in Docker, with the hostels and hostels_test databases
-bun run db:reset     # creates all tables (17 migrations) and loads the Hyderabad demo data
+bun run db:reset     # creates all tables and loads the Hyderabad demo data
 ```
 
 The example settings are ready for local use: OTP texts and payments are simulated (no SMS, no money), and the demo
@@ -170,7 +170,7 @@ docker compose exec postgres createdb -U postgres hostels_e2e     # once (or: cr
 (cd apps/web && bun run e2e:fresh)
 ```
 
-Expected on `dev` today: API 495 pass, shared 113, web unit 29, mobile 80, website browser 114 pass, app browser 69 pass, typecheck and lint clean.
+Expected on `dev`: every suite ends with `0 fail`, and typecheck and lint are clean. The number of tests grows with each change (2026-12-25: API 495, shared 113, web unit 29, mobile 80).
 The API and browser tests **wipe** the database they point at: never point them at one with data you want.
 
 ## 7. Optional: the production setup on your laptop
