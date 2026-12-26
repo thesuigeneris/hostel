@@ -517,6 +517,12 @@ export async function generateUpcomingInvoices(today = clock.today()) {
       const period = billingPeriod(sub.startDate, n);
       if (invoiceGenerationDate(period.start) > today) break;
       if (sub.cancelAt && period.start > sub.cancelAt) break;
+      // A month that has its bill needs no lock: a payment holding that bill may be waiting for this plan.
+      const [billed] = await db
+        .select({ id: schema.invoices.id })
+        .from(schema.invoices)
+        .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.periodStart, period.start), inArray(schema.invoices.status, ['due', 'paid'])));
+      if (billed) continue;
       // Waits for a move being scheduled or cancelled right now, then bills the room it leaves the person in.
       const row = await db.transaction(async (tx) => {
         const [now] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, sub.id)).for('no key update');
