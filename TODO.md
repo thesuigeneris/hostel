@@ -5,7 +5,7 @@ Tick an item only when its test passed and `PRPs/LEDGER.md` has the row (CLAUDE.
 
 ## Checked: the handover is right about these
 
-- [x] All 15 PRs (#1–#15) merged, none open; every branch on GitHub is contained in `dev`. `mudgala5540/Hostel` is empty.
+- [x] All 15 PRs (#1–#15) merged, none open; every branch on GitHub is contained in `dev`.
 - [x] `main` = `b58a0e9` (production). `dev` = `main` + 2 docs/test commits (`b1fbeb5`, `0cba06b`).
 - [x] API tests on `dev`: **272/272** (270 + `trust-boundaries.test.ts` 2). Typecheck 4/4, lint clean.
 - [x] Browser suite 83/83, shared 62, web unit 20, mobile 51, Android export: run on `1acd083`, which has the same app code

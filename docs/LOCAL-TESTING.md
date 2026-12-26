@@ -20,7 +20,7 @@ Free ports: **5432** (Postgres), **4000** (API), **3000** (website), 8081 (Expo)
 ## 2. First time
 
 ```bash
-git clone https://github.com/thesuigeneris/hostel.git
+git clone <this repository's address> hostel
 cd hostel
 git checkout dev
 bun install
