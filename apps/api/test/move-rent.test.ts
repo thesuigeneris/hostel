@@ -107,7 +107,7 @@ describe('at the same moment', () => {
     const t = await newTenant();
     const { subscription } = await activeSubscriber(t.token, cheap.hostel.id, cheap.rooms[0]!.id, 'none');
     setClock('2026-12-05T06:00:00Z');
-    return { t, userId: subscription.userId as string };
+    return { t, subId: subscription.id as string, userId: subscription.userId as string };
   }
 
   for (const first of ['payment', 'move'] as const) {
@@ -137,6 +137,25 @@ describe('at the same moment', () => {
         expect(order.orderId).toBeTruthy();
         expect((await call('/admin/payment-exceptions', { token: adminToken })).body).toMatchObject([{ billId: bill!.id, status: 'refund_due' }]);
       }
+    });
+  }
+
+  for (const first of ['cancel', 'move'] as const) {
+    test(`cancelling the plan and planning a move at the same moment, the ${first} first: every bed comes back once`, async () => {
+      const beds = async () => (await getDb().select().from(schema.roomTypes)).map((r) => [r.id, r.bedsAvailable] as const).sort();
+      const before = await beds();
+      const { t, subId } = await billed();
+      const latch = await holdRow('subscriptions', subId);
+      const asks = { cancel: () => call('/me/subscription/cancel', { token: t.token, method: 'POST' }), move: () => move(t.token, dear, '2026-12-09') };
+      const a = asks[first]();
+      await latch.queued(1);
+      const b = asks[first === 'cancel' ? 'move' : 'cancel']();
+      await latch.queued(2);
+      await latch.release();
+      expect((await Promise.all([a, b])).map((r) => r.status)).toEqual(first === 'cancel' ? [200, 409] : [201, 200]);
+      setClock('2026-12-20T06:00:00Z');
+      await runJobs();
+      expect(await beds()).toEqual(before);
     });
   }
 
