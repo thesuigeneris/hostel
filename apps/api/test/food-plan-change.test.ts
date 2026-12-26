@@ -160,7 +160,7 @@ describe('changing the food plan from the next bill', () => {
     const u = await newTenant();
     await activeSubscriber(u.token, hostel.id, room.id, 'none');
     expect((await change(u.token, 'full')).status).toBe(201);
-    const move = await call('/me/moves', { token: u.token, body: { toRoomTypeId: noFood.rooms[0]!.id, moveDate: '2026-11-20' } });
+    const move = await call('/me/moves', { token: u.token, body: { toRoomTypeId: noFood.rooms[0]!.id, moveDate: '2026-12-09' } });
     expect(move.body.error).toBe('move_not_allowed');
   });
 

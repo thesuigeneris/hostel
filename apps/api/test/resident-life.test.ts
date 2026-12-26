@@ -250,7 +250,7 @@ describe('M13: a move into a hostel that stopped taking residents', () => {
       const t = await subscriber();
       setClock('2026-12-05T06:00:00Z');
       await runJobs();
-      expect((await call('/me/moves', { token: t, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-08' } })).status).toBe(201);
+      expect((await call('/me/moves', { token: t, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } })).status).toBe(201);
       expect(await roomBeds(ownerToken, dest.hostel.id, dest.rooms[0].id)).toBe(1);
       expect((await call('/me/invoices', { token: t })).body[0]).toMatchObject({ periodStart: '2026-12-09', rentAmount: 15000, hostelId: dest.hostel.id });
       const before = (await call('/me/subscription', { token: t })).body;
@@ -261,7 +261,7 @@ describe('M13: a move into a hostel that stopped taking residents', () => {
       else await db.update(schema.hostels).set(change).where(eq(schema.hostels.id, dest.hostel.id));
       expect((await call('/me/subscription', { token: t })).body.scheduledMove.toHostelOpen).toBe(false);
 
-      setClock('2026-12-08T06:00:00Z');
+      setClock('2026-12-09T06:00:00Z');
       const jobs = await runJobs();
       expect(jobs).toMatchObject({ completedMoves: 0, cancelledMoves: 1 });
       expect((await runJobs()).cancelledMoves).toBe(0);
@@ -282,8 +282,8 @@ describe('M13: a move into a hostel that stopped taking residents', () => {
     const dest = await liveHostel(ownerToken, adminToken, { partner: true, rooms: [{ sharing: 'private', monthlyRent: 15000, totalBeds: 3, bedsAvailable: 2 }] });
     const t = await subscriber();
     setClock('2026-12-05T06:00:00Z');
-    await call('/me/moves', { token: t, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-08' } });
-    setClock('2026-12-08T06:00:00Z');
+    await call('/me/moves', { token: t, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } });
+    setClock('2026-12-09T06:00:00Z');
     expect(await runJobs()).toMatchObject({ completedMoves: 1, cancelledMoves: 0 });
     expect((await call('/me/subscription', { token: t })).body).toMatchObject({ subscription: { hostelId: dest.hostel.id }, cancelledMove: null });
   });

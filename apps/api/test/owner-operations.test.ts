@@ -194,7 +194,7 @@ describe('kitchen headcount (O5)', () => {
     await activeSubscriber(stayer.token, a.hostel.id, a.rooms[0].id, 'two-meals', 'non-veg');
     const other = await newTenant('Other');
     await activeSubscriber(other.token, elsewhere.hostel.id, elsewhere.rooms[0].id, 'full', 'veg');
-    const move = await call('/me/moves', { token: mover.token, body: { toRoomTypeId: b.rooms[0].id, moveDate: '2026-11-12' } });
+    const move = await call('/me/moves', { token: mover.token, body: { toRoomTypeId: b.rooms[0].id, moveDate: '2026-12-09' } });
     expect(move.status).toBe(201);
 
     const count = async (hostelId: string, date: string) =>
@@ -204,13 +204,13 @@ describe('kitchen headcount (O5)', () => {
         ),
       );
     // Before the move both eat at A; from the move date the mover eats at B. The other hostel's subscriber never counts.
-    expect(await count(a.hostel.id, '2026-11-11')).toEqual({ breakfast: '2:1/1', lunch: '1:1/0', dinner: '2:1/1' });
-    expect(await count(b.hostel.id, '2026-11-11')).toEqual({ breakfast: '0:0/0', lunch: '0:0/0', dinner: '0:0/0' });
-    expect(await count(a.hostel.id, '2026-11-12')).toEqual({ breakfast: '1:0/1', lunch: '0:0/0', dinner: '1:0/1' });
-    expect(await count(b.hostel.id, '2026-11-12')).toEqual({ breakfast: '1:1/0', lunch: '1:1/0', dinner: '1:1/0' });
+    expect(await count(a.hostel.id, '2026-12-08')).toEqual({ breakfast: '2:1/1', lunch: '1:1/0', dinner: '2:1/1' });
+    expect(await count(b.hostel.id, '2026-12-08')).toEqual({ breakfast: '0:0/0', lunch: '0:0/0', dinner: '0:0/0' });
+    expect(await count(a.hostel.id, '2026-12-09')).toEqual({ breakfast: '1:0/1', lunch: '0:0/0', dinner: '1:0/1' });
+    expect(await count(b.hostel.id, '2026-12-09')).toEqual({ breakfast: '1:1/0', lunch: '1:1/0', dinner: '1:1/0' });
 
     // Only this hostel's subscriptions are read: the subscription query is bound to the hostel, not every active plan.
-    const seen = await queriesDuring(() => call(`/owner/hostels/${a.hostel.id}/headcount?date=2026-11-12`, { token: ownerToken }));
+    const seen = await queriesDuring(() => call(`/owner/hostels/${a.hostel.id}/headcount?date=2026-12-09`, { token: ownerToken }));
     const subscriptionReads = seen.filter((q) => /from "subscriptions"/.test(q.sql));
     expect(subscriptionReads.length).toBeGreaterThan(0);
     for (const q of subscriptionReads) expect(q.params).toContain(a.hostel.id);

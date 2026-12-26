@@ -83,8 +83,8 @@ Tick these off as you go. Each line says where, what to do, and what you should 
 - [ ] **New: change food plan.** `/account` → "Change food plan" → pick Breakfast + dinner and Non-veg → Save.
       You should see "It starts with your bill from …" and a notice with "Keep my current plan". Saving the plan you
       already have says so. "Keep my current plan" cancels it.
-- [ ] Move: "Move hostel or room" → schedule → cancel. If next month is already paid, a move date inside it is refused
-      with the first date that works.
+- [ ] Move: "Move hostel or room" → pick one of the dates offered (the first day of a billing month not paid yet) →
+      schedule → cancel.
 - [ ] `/stay` → open the hostel: post on the board, like, join the neighbour list, report an issue (with a photo).
 - [ ] **New: unread updates.** Log in as the owner in another browser (or a private window), answer that issue. Back as
       the resident: the menu shows "My hostel" with a count, `/stay` shows "N new", the issue list shows "1 new update",

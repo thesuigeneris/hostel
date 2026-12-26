@@ -6,6 +6,7 @@ import {
   computePayout,
   invoiceGenerationDate,
   isOverdue,
+  moveDates,
   periodContaining,
   planIncludesMeal,
   skipCutoff,
@@ -88,5 +89,20 @@ describe('payouts', () => {
   test('fee is a rounded percentage of gross', () => {
     expect(computePayout(100_000, 10)).toEqual({ grossAmount: 100_000, platformFee: 10_000, netAmount: 90_000 });
     expect(computePayout(14_795, 12.5)).toEqual({ grossAmount: 14_795, platformFee: 1849, netAmount: 12_946 });
+  });
+});
+
+describe('moveDates', () => {
+  const plan = { startDate: '2026-11-09', cancelAt: null };
+  test('the first days of the coming periods', () => {
+    expect(moveDates(plan, [], '2026-11-09')).toEqual(['2026-12-09', '2027-01-09', '2027-02-09']);
+    // On the first day of a period it is too late for that period.
+    expect(moveDates(plan, [], '2026-12-09', 1)).toEqual(['2027-01-09']);
+  });
+  test('without periods already paid, and none after the plan ends', () => {
+    const paid = [{ status: 'paid', periodStart: '2026-12-09' }, { status: 'due', periodStart: '2027-01-09' }];
+    expect(moveDates(plan, paid, '2026-12-05', 2)).toEqual(['2027-01-09', '2027-02-09']);
+    expect(moveDates({ ...plan, cancelAt: '2027-01-08' }, [], '2026-11-20')).toEqual(['2026-12-09']);
+    expect(moveDates({ ...plan, cancelAt: '2026-12-08' }, [], '2026-11-20')).toEqual([]);
   });
 });
