@@ -147,7 +147,7 @@ export async function regenerateUnpaidFrom(tx: Tx, sub: SubRow, fromDate: string
 
 // --- unpaid bills ----------------------------------------------------------
 
-async function overdueBillsOf(tx: Tx, where: SQL) {
+async function overdueBillsOf(tx: Tx, where: SQL | undefined) {
   const i = schema.invoices;
   const rows = await tx.select().from(i).where(and(where, eq(i.status, 'due'))).orderBy(asc(i.dueDate));
   return rows.filter((r) => isOverdue(r, clock.now()));
@@ -160,11 +160,12 @@ export async function refuseWhileOverdue(tx: Tx, userId: string, then: string) {
   throw new AppError('invalid_state', `Your bill of ${rupees(bill.totalAmount)}, due ${dateLabel(bill.dueDate)}, is overdue. Pay it first, then ${then}.`, 409);
 }
 
-/** What each plan has overdue, for the hostel's list of subscribers. */
-export async function overdueByPlan(tx: Tx, subscriptionIds: string[]) {
+/** What each plan owes this hostel and is overdue. Bills of a hostel they lived in before are that hostel's matter. */
+export async function overdueByPlan(tx: Tx, hostelId: string, subscriptionIds: string[]) {
   const found = new Map<string, NonNullable<Subscriber['overdue']>>();
   if (!subscriptionIds.length) return found;
-  for (const b of await overdueBillsOf(tx, inArray(schema.invoices.subscriptionId, subscriptionIds))) {
+  const theirs = and(eq(schema.invoices.hostelId, hostelId), inArray(schema.invoices.subscriptionId, subscriptionIds));
+  for (const b of await overdueBillsOf(tx, theirs)) {
     const o = found.get(b.subscriptionId) ?? { bills: 0, amount: 0, since: b.dueDate };
     found.set(b.subscriptionId, { ...o, bills: o.bills + 1, amount: o.amount + b.totalAmount });
   }
@@ -182,7 +183,7 @@ export async function endUnpaidPlan(hostelId: string, subscriptionId: string) {
     const [sub] = await tx.select().from(s).where(and(eq(s.id, subscriptionId), eq(s.hostelId, hostelId), eq(s.status, 'active'))).for('update');
     if (!sub) throw notFound('Subscriber');
     if (sub.cancelAt) throw new AppError('invalid_state', `This plan already ends on ${dateLabel(sub.cancelAt)}.`, 409);
-    const overdue = (await overdueByPlan(tx, [sub.id])).get(sub.id);
+    const overdue = (await overdueByPlan(tx, hostelId, [sub.id])).get(sub.id);
     if ((overdue?.bills ?? 0) < OVERDUE_BILLS_TO_END_PLAN) {
       throw new AppError('invalid_state', `A plan can be ended for unpaid bills once ${OVERDUE_BILLS_TO_END_PLAN} of them are overdue.`, 409);
     }
@@ -195,7 +196,7 @@ export async function keepPlanWhenPaidUp(tx: Tx, subscriptionId: string) {
   const s = schema.subscriptions;
   const ending = and(eq(s.id, subscriptionId), eq(s.status, 'active'), eq(s.endReason, 'unpaid'));
   const [sub] = await tx.select().from(s).where(ending).for('update');
-  if (!sub || (await overdueByPlan(tx, [sub.id])).size) return;
+  if (!sub || (await overdueBillsOf(tx, eq(schema.invoices.subscriptionId, sub.id))).length) return;
   await tx.update(s).set({ cancelAt: null, endReason: null }).where(ending);
 }
 
@@ -390,10 +391,10 @@ export async function myInvoices(user: User) {
 
 // --- cancel ----------------------------------------------------------------
 
-async function cancelScheduledMoves(tx: Tx, subscriptionId: string, after?: string) {
+async function cancelScheduledMoves(tx: Tx, subscriptionId: string, after?: string, cancelReason: string | null = null) {
   const moves = await tx
     .update(schema.moveRequests)
-    .set({ status: 'cancelled' })
+    .set({ status: 'cancelled', cancelReason })
     .where(
       and(
         eq(schema.moveRequests.subscriptionId, subscriptionId),
@@ -433,8 +434,10 @@ async function endWithPeriod(tx: Tx, sub: SubRow, endReason: 'unpaid' | null) {
     .update(schema.invoices)
     .set({ status: 'void' })
     .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'due'), gt(schema.invoices.periodStart, cancelAt)));
-  await cancelScheduledMoves(tx, sub.id, cancelAt);
-  await cancelFoodChangesAfter(tx, sub.id, cancelAt);
+  await cancelScheduledMoves(tx, sub.id, cancelAt, endReason === 'unpaid' ? 'your plan was ended for unpaid bills' : null);
+  // Paying up brings an unpaid plan back, and the food change they chose must come with it. If the plan does end, the
+  // change is dropped on its day (applyDueFoodChanges).
+  if (endReason !== 'unpaid') await cancelFoodChangesAfter(tx, sub.id, cancelAt);
   return updated!;
 }
 

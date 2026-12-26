@@ -305,7 +305,7 @@ export async function subscribers(user: User, hostelId: string) {
     .innerJoin(schema.roomTypes, eq(schema.roomTypes.id, s.roomTypeId))
     .where(and(eq(s.hostelId, h.id), inArray(s.status, ['pending', 'active'])))
     .orderBy(asc(s.startDate));
-  const overdue = await overdueByPlan(getDb(), rows.map((r) => r.subscription.id));
+  const overdue = await overdueByPlan(getDb(), h.id, rows.map((r) => r.subscription.id));
   return rows.map((r) => ({
     ...r,
     subscription: { ...r.subscription, createdAt: r.subscription.createdAt.toISOString() },

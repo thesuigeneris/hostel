@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { eq, sql } from 'drizzle-orm';
 import { getDb, schema } from '../src/db';
 import { setClock } from '../src/lib/clock';
 import { runJobs } from '../src/services/jobs';
@@ -125,6 +126,60 @@ describe('ending a plan for unpaid bills', () => {
     expect((await end(t.id)).body.message).toBe('This plan already ends on 8 Feb 2027.');
     for (const b of await dueBills(t.token)) await pay(t.token, b.id);
     expect((await plan(t.token)).subscription).toMatchObject({ cancelAt: '2027-02-08', endReason: null });
+  });
+
+  test('a food change that waits comes back with the plan, and a move that is dropped is told', async () => {
+    const t = await newTenant();
+    const { subscription } = await activeSubscriber(t.token, home.hostel.id, home.rooms[0]!.id, 'full');
+    for (const day of ['2026-12-04', '2027-01-04']) {
+      setClock(`${day}T06:00:00Z`);
+      await runJobs();
+    }
+    const moving = await call('/me/moves', { token: t.token, body: { toRoomTypeId: other.rooms[0]!.id, moveDate: '2027-02-09' } });
+    // The December bill is overdue by now, so the move was planned before that: put it in as it would have been.
+    expect(moving.status).toBe(409);
+    await getDb().insert(schema.moveRequests).values({ id: 'mov_early', subscriptionId: subscription.id, fromHostelId: home.hostel.id, fromRoomTypeId: home.rooms[0]!.id, toHostelId: other.hostel.id, toRoomTypeId: other.rooms[0]!.id, moveDate: '2027-02-09' });
+    await getDb().update(schema.roomTypes).set({ bedsAvailable: sql`${schema.roomTypes.bedsAvailable} - 1` }).where(eq(schema.roomTypes.id, other.rooms[0]!.id));
+    // Both open bills change to no food at once; the change itself waits for the first unpaid month.
+    setClock('2027-01-17T06:00:00Z');
+    expect((await call('/me/food-plan', { token: t.token, body: { mealPlan: 'none', diet: 'veg' } })).body.effectiveFrom).toBe('2027-02-09');
+    expect((await end(subscription.id)).status).toBe(200);
+    expect((await plan(t.token)).cancelledMove).toMatchObject({ cancelReason: 'your plan was ended for unpaid bills' });
+    for (const b of await dueBills(t.token)) await pay(t.token, b.id);
+    expect(await plan(t.token)).toMatchObject({ subscription: { cancelAt: null }, scheduledFoodChange: { mealPlan: 'none' } });
+    setClock('2027-02-04T06:00:00Z');
+    await runJobs();
+    expect(await dueBills(t.token)).toMatchObject([{ foodAmount: 0, dueDate: '2027-02-09' }]);
+  });
+
+  test('a waiting food change goes with a plan that does end', async () => {
+    const t = await newTenant();
+    const { subscription } = await activeSubscriber(t.token, home.hostel.id, home.rooms[0]!.id, 'full');
+    for (const day of ['2026-12-04', '2027-01-04', '2027-01-17']) {
+      setClock(`${day}T06:00:00Z`);
+      await runJobs();
+    }
+    await call('/me/food-plan', { token: t.token, body: { mealPlan: 'none', diet: 'veg' } });
+    await end(subscription.id);
+    setClock('2027-02-09T06:00:00Z');
+    await runJobs();
+    expect(await getDb().select().from(schema.foodPlanChanges)).toMatchObject([{ status: 'cancelled' }]);
+    expect(await getDb().select().from(schema.subscriptions)).toMatchObject([{ status: 'ended', mealPlan: 'full' }]);
+  });
+
+  test('a hostel counts only what it is owed itself, not what a new resident owes the hostel before', async () => {
+    const t = await unpaid('2026-12-04');
+    const move = await call('/me/moves', { token: t.token, body: { toRoomTypeId: other.rooms[0]!.id, moveDate: '2027-01-09' } });
+    expect(move.status).toBe(201);
+    for (const day of ['2027-01-04', '2027-01-09', '2027-01-17']) {
+      setClock(`${day}T06:00:00Z`);
+      await getDb().update(schema.ownerPlans).set({ suspended: false }); // the owner's own bill is another matter
+      await runJobs();
+    }
+    expect(await dueBills(t.token)).toHaveLength(2); // December at the first hostel, January at the second
+    const there = (await call(`/owner/hostels/${other.hostel.id}/subscribers`, { token: ownerToken })).body;
+    expect(there).toMatchObject([{ overdue: { bills: 1, since: '2027-01-09' } }]);
+    expect((await end(t.id, ownerToken, other.hostel.id)).status).toBe(409);
   });
 
   for (const first of ['payment', 'end'] as const) {
