@@ -122,6 +122,6 @@ export function phoneLabel(phone: string | null | undefined): string {
 export function rentChangeText(c: RentChangeNotice) {
   const day = dateLabel(c.from);
   if (c.room === 'new') return `The rent of the room you are moving to changes from ${rupees(c.was)} to ${rupees(c.rent)} /month. You pay the new rent there from your bill of ${day}.`;
-  if (c.room === 'if_staying') return `The hostel changed this room's rent. If your move doesn't happen, you pay ${rupees(c.rent)} /month here from your bill of ${day}.`;
-  return `The hostel changed this room's rent. You pay ${rupees(c.rent)} /month from your bill of ${day}, and ${rupees(c.was)} until then.`;
+  if (c.room === 'if_staying') return `If your move doesn't happen, your rent here is ${rupees(c.rent)} /month from your bill of ${day}, and ${rupees(c.was)} until then.`;
+  return `Your rent changes: you pay ${rupees(c.rent)} /month from your bill of ${day}, and ${rupees(c.was)} until then.`;
 }

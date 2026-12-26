@@ -107,7 +107,7 @@ describe('rentAfterNotice', () => {
 
 test('rentChangeText says which room, the rents and the day', () => {
   const c = { was: 10_000, rent: 12_000, from: '2027-01-09' };
-  expect(rentChangeText({ ...c, room: 'this' })).toBe("The hostel changed this room's rent. You pay ₹12,000 /month from your bill of 9 Jan 2027, and ₹10,000 until then.");
+  expect(rentChangeText({ ...c, room: 'this' })).toBe("Your rent changes: you pay ₹12,000 /month from your bill of 9 Jan 2027, and ₹10,000 until then.");
   expect(rentChangeText({ ...c, room: 'new' })).toBe('The rent of the room you are moving to changes from ₹10,000 to ₹12,000 /month. You pay the new rent there from your bill of 9 Jan 2027.');
-  expect(rentChangeText({ ...c, room: 'if_staying' })).toBe("The hostel changed this room's rent. If your move doesn't happen, you pay ₹12,000 /month here from your bill of 9 Jan 2027.");
+  expect(rentChangeText({ ...c, room: 'if_staying' })).toBe("If your move doesn't happen, your rent here is ₹12,000 /month from your bill of 9 Jan 2027, and ₹10,000 until then.");
 });
