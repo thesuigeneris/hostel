@@ -7,7 +7,7 @@ import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import type { ReceivedMode } from '../lib/razorpay';
 import { isBookable, type PlanState, planFor } from './access';
-import { openSubscription, regenerateUnpaidFrom, releaseBed, reserveBed } from './billing';
+import { openSubscription, refuseWhileOverdue, regenerateUnpaidFrom, releaseBed, reserveBed } from './billing';
 import { scheduledFoodChange } from './food-plan-state';
 import { recordPaymentException } from './refunds';
 
@@ -88,6 +88,7 @@ export async function scheduleMove(user: User, input: { toRoomTypeId: string; mo
       const sub = await openSubscription(user.id, tx);
       if (!sub || sub.status !== 'active') throw new AppError('move_not_allowed', 'You need an active plan to move');
       if (sub.cancelAt && input.moveDate > sub.cancelAt) throw new AppError('move_not_allowed', 'Your plan ends before that date');
+      await refuseWhileOverdue(tx, user.id, 'schedule your move');
       if (input.toRoomTypeId === sub.roomTypeId) throw new AppError('move_not_allowed', 'You are already in this room type');
       await lockPlan(tx, sub.id);
       // A month already paid for this room, starting on or after the move date, would stay with this hostel at this

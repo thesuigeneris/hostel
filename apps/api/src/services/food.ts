@@ -22,7 +22,7 @@ import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { ownedHostel, requirePlanTier } from './access';
-import { creditWindow, openSubscription } from './billing';
+import { creditWindow, endUnpaidPlan, openSubscription, overdueByPlan } from './billing';
 import { planOn, scheduledFoodChange } from './food-plan-state';
 
 async function loadWeek(hostelId: string, start: string): Promise<MenuWeek | null> {
@@ -305,7 +305,18 @@ export async function subscribers(user: User, hostelId: string) {
     .innerJoin(schema.roomTypes, eq(schema.roomTypes.id, s.roomTypeId))
     .where(and(eq(s.hostelId, h.id), inArray(s.status, ['pending', 'active'])))
     .orderBy(asc(s.startDate));
-  return rows.map((r) => ({ ...r, subscription: { ...r.subscription, createdAt: r.subscription.createdAt.toISOString() } }));
+  const overdue = await overdueByPlan(getDb(), rows.map((r) => r.subscription.id));
+  return rows.map((r) => ({
+    ...r,
+    subscription: { ...r.subscription, createdAt: r.subscription.createdAt.toISOString() },
+    overdue: overdue.get(r.subscription.id) ?? null,
+  }));
+}
+
+/** The owner ends a plan with two or more overdue bills; team members can't. */
+export async function endSubscriberForUnpaid(user: User, hostelId: string, subscriptionId: string) {
+  const h = await ownedHostel(user, hostelId);
+  return endUnpaidPlan(h.id, subscriptionId);
 }
 
 // --- food partners (admin) ----------------------------------------------------

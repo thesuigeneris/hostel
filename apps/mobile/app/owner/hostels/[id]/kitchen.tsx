@@ -1,12 +1,13 @@
-import { accessAllows, addDays, dateLabel, FOOD_PLANS, istDate, SHARING_LABEL, weekday } from '@hostels/shared';
+import { accessAllows, addDays, dateLabel, FOOD_PLANS, istDate, OVERDUE_BILLS_TO_END_PLAN, rupees, SHARING_LABEL, weekday } from '@hostels/shared';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { Text } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
 import { HostelHeader, Muted, PausedPartnerNotice, Stat, StatGrid, Stepper, Upsell, whileLoading } from '@/components/owner/parts';
-import { Card, Empty, ErrorText, H2, Loading, P, Row, Screen, StatusBadge } from '@/components/ui';
+import { Button, Card, Empty, ErrorText, H2, Loading, Notice, P, Row, Screen, StatusBadge } from '@/components/ui';
 import { api } from '@/lib/api';
 import { hasPlan } from '@/lib/owner';
+import { confirm, useAction } from '@/lib/ownerAction';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
 
@@ -23,6 +24,7 @@ function Kitchen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const today = istDate();
   const [date, setDate] = useState(today);
+  const a = useAction();
   const s = useLoad(async () => {
     const h = await api.owner.hostel(id);
     // The plan tier, not the effective plan: a paused Partner still feeds its existing subscribers.
@@ -40,7 +42,8 @@ function Kitchen() {
   return (
     <Screen refreshing={s.refreshing} onRefresh={s.refresh}>
       <HostelHeader h={h} />
-      <ErrorText>{s.error}</ErrorText>
+      <ErrorText>{a.error ?? s.error}</ErrorText>
+      <Notice>{a.ok}</Notice>
       {!count ? <Upsell hostelId={id} plan="partner" feature="Subscriptions and kitchen headcount" /> : (
         <>
           {h.plan.suspended && <PausedPartnerNotice hostelId={id} />}
@@ -67,7 +70,25 @@ function Kitchen() {
               <P muted>
                 +91 {sub.user.phone} · {SHARING_LABEL[sub.sharing]} · {FOOD_PLANS[sub.subscription.mealPlan].label}
                 {sub.subscription.mealPlan !== 'none' ? ` · ${sub.subscription.diet}` : ''} · since {dateLabel(sub.subscription.startDate)}
+                {sub.subscription.cancelAt ? ` · ends ${dateLabel(sub.subscription.cancelAt)}` : ''}
               </P>
+              {sub.overdue && (
+                <Text style={{ color: theme.colors.danger, fontWeight: '600' }}>
+                  Overdue: {rupees(sub.overdue.amount)}, {sub.overdue.bills === 1 ? '1 bill' : `${sub.overdue.bills} bills`} since {dateLabel(sub.overdue.since)}
+                </Text>
+              )}
+              {sub.overdue && sub.overdue.bills >= OVERDUE_BILLS_TO_END_PLAN && !sub.subscription.cancelAt && (h.access === 'owner' || h.access === 'admin') && (
+                <Button
+                  small
+                  variant="secondary"
+                  title="End plan for unpaid bills"
+                  busy={a.busy === sub.subscription.id}
+                  onPress={async () => {
+                    if (!(await confirm('End this plan? It stops with the current month and the bed is free after that. What is owed stays owed. If the resident pays it before the last day, the plan goes on.', 'End plan'))) return;
+                    await a.run(sub.subscription.id, async () => { await api.owner.endUnpaidPlan(id, sub.subscription.id); await s.reload(); }, 'Plan ended for unpaid bills');
+                  }}
+                />
+              )}
             </Card>
           ))}
         </>

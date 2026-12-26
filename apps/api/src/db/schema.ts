@@ -330,6 +330,8 @@ export const subscriptions = pgTable(
     status: subscriptionStatusEnum('status').notNull().default('pending'),
     startDate: day('start_date').notNull(),
     cancelAt: day('cancel_at'),
+    /** `unpaid` when the hostel ended the plan for unpaid bills; empty when the resident cancelled it themselves. */
+    endReason: text('end_reason', { enum: ['unpaid'] }),
     createdAt: createdAt(),
   },
   (t) => [

@@ -29,6 +29,8 @@ export const SKIP_CUTOFFS: Record<Meal, { dayOffset: number; hour: number; minut
 export const DEFAULT_PLATFORM_FEE_PCT = 10;
 export const INVOICE_LEAD_DAYS = 5;
 export const OVERDUE_GRACE_DAYS = 7;
+/** With this many monthly bills overdue the hostel may end the plan (India's Model Tenancy Act 2021, section 21(2)(b): two months of arrears). */
+export const OVERDUE_BILLS_TO_END_PLAN = 2;
 export const PENDING_SUBSCRIPTION_TTL_MINUTES = 30;
 /**
  * What a payer is told when a payment arrives too late to use (the bed hold expired and the bed went, the bill was

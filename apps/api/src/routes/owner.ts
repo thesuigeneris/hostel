@@ -34,7 +34,7 @@ import { openReports, ownerIssues } from '../services/community';
 import { ownerIssueSummary } from '../services/issue-response';
 import { ownerInsights } from '../services/insights';
 import { ownerHome } from '../services/owner-home';
-import { copyLastWeek, headcount, ownerMenu, saveMenu, subscribers } from '../services/food';
+import { copyLastWeek, endSubscriberForUnpaid, headcount, ownerMenu, saveMenu, subscribers } from '../services/food';
 import {
   addPhoto,
   addRoomType,
@@ -140,6 +140,7 @@ export const ownerRoutes = new Hono<AppEnv>()
     return c.json(await headcount(c.get('user'), c.req.param('id'), date ?? clock.today()));
   })
   .get('/owner/hostels/:id/subscribers', async (c) => c.json(await subscribers(c.get('user'), c.req.param('id'))))
+  .post('/owner/hostels/:id/subscribers/:sid/end-unpaid', async (c) => c.json(await endSubscriberForUnpaid(c.get('user'), c.req.param('id'), c.req.param('sid'))))
   .get('/owner/payouts', async (c) => c.json(await ownerPayouts(c.get('user'))))
 
   // Plan and platform bills.
