@@ -18,8 +18,8 @@ const config = z
       .default('10,50,100,200')
       .transform((s) => s.split(',').map(Number))
       .pipe(z.array(z.number().int().positive()).min(1)),
-    LOAD_OWNER_PHONES: phoneList.default('9000000002,9000000004,9000000005'),
-    LOAD_RESIDENT_PHONES: phoneList.default('9000000003'),
+    LOAD_OWNER_PHONES: phoneList.prefault('9000000002,9000000004,9000000005'),
+    LOAD_RESIDENT_PHONES: phoneList.prefault('9000000003'),
     LOAD_MAX_P95_MS: z.coerce.number().positive().default(1500),
     LOAD_MAX_ERROR_RATE: z.coerce.number().min(0).max(1).default(0.001),
     LOAD_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),

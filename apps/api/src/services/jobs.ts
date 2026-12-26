@@ -1,6 +1,7 @@
 import { isNotNull, lt, or } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
+import { loggable } from '../lib/db-errors';
 import { pruneRateLimits } from './request-limits';
 import { endCancelledSubscriptions, expirePendingSubscriptions, generateUpcomingInvoices } from './billing';
 import { autoCloseResolvedIssues } from './community';
@@ -77,7 +78,7 @@ async function tick() {
     const changed = Object.entries(result).filter(([, n]) => n > 0);
     if (changed.length) console.log(`[jobs] ${changed.map(([k, n]) => `${k}=${n}`).join(' ')}`);
   } catch (e) {
-    console.error('[jobs] failed', e);
+    console.error('[jobs] failed', loggable(e));
   } finally {
     running = false;
   }

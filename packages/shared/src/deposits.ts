@@ -12,7 +12,7 @@ export const DEPOSIT_MAX = 1_000_000;
 export const RENT_METHOD_LABEL: Record<RentMethod, string> = { cash: 'Cash', upi: 'UPI', bank: 'Bank transfer', other: 'Other' };
 export const DEDUCTIONS_MAX = 20;
 
-const rupeesField = z.coerce.number().int('Whole rupees only').min(1, 'At least ₹1').max(DEPOSIT_MAX);
+const rupeesField = z.coerce.number<number>().int('Whole rupees only').min(1, 'At least ₹1').max(DEPOSIT_MAX);
 const day = z.string().refine(isValidDate, 'Use a YYYY-MM-DD date');
 
 export const depositInputSchema = z.object({

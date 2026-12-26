@@ -30,7 +30,7 @@ describe('test database reset', () => {
       getDb()
         .insert(schema.roomTypes)
         .values({ id: newId('rmt'), hostelId: newId('hst'), sharing: SHARING_TYPES[0], monthlyRent: 9000, totalBeds: 1, bedsAvailable: 1 })
-        .then(() => 'stored', (e: Error) => e.message);
+        .then(() => 'stored', (e: Error) => String((e.cause as Error | undefined)?.message));
     const results = await Promise.all(Array.from({ length: DB_POOL_SIZE }, orphan));
     expect(results.every((m) => m.includes('foreign key'))).toBe(true);
     expect(await filledTables()).toEqual([]);

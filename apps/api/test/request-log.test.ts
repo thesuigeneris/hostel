@@ -1,4 +1,6 @@
 import { describe, expect, spyOn, test } from 'bun:test';
+import { getDb, schema } from '../src/db';
+import { loggable } from '../src/lib/db-errors';
 import { createApp } from '../src/app';
 import { redactRequestLine } from '../src/lib/log-redact';
 
@@ -42,5 +44,34 @@ describe('API request log', () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe('a failed query in the log', () => {
+  test('says what Postgres said and which query, without the values sent with it', async () => {
+    const error = await getDb()
+      .insert(schema.users)
+      .values({ id: 'usr_log', phone: '9876501234', name: 'Secret Name', role: 'landlord' as 'owner' })
+      .then(() => null, (e: unknown) => e);
+    const printed = Bun.inspect(loggable(error));
+    expect(printed).toContain('landlord'); // Postgres names the one value it refused
+    expect(printed).toContain('insert into');
+    expect(printed).not.toContain('9876501234');
+    expect(printed).not.toContain('Secret Name');
+  });
+
+  test('a refused row is not quoted either', async () => {
+    const error = await getDb()
+      .insert(schema.roomTypes)
+      .values({ id: 'rmt_log', hostelId: 'hst_secret_4711', sharing: 'private', monthlyRent: 1, totalBeds: 1, bedsAvailable: 1 })
+      .then(() => null, (e: unknown) => e);
+    const printed = Bun.inspect(loggable(error));
+    expect(printed).toContain('foreign key');
+    expect(printed).not.toContain('hst_secret_4711');
+  });
+
+  test('any other error stays as it is', () => {
+    const e = new Error('plain');
+    expect(loggable(e)).toBe(e);
   });
 });

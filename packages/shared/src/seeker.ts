@@ -33,7 +33,7 @@ export const suggestSchema = z.object({
     .trim()
     .min(SUGGEST_MIN_CHARS, `Type at least ${SUGGEST_MIN_CHARS} characters`)
     .max(SEARCH_TEXT_MAX, `Use at most ${SEARCH_TEXT_MAX} characters`),
-  limit: z.coerce.number().int().min(1).max(10).default(SUGGEST_DEFAULT_LIMIT),
+  limit: z.coerce.number<number>().int().min(1).max(10).default(SUGGEST_DEFAULT_LIMIT),
 });
 export type SuggestInput = z.input<typeof suggestSchema>;
 

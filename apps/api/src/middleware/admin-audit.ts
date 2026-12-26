@@ -2,6 +2,7 @@ import { inArray } from 'drizzle-orm';
 import { createMiddleware } from 'hono/factory';
 import { routePath } from 'hono/route';
 import { getDb, schema } from '../db';
+import { loggable } from '../lib/db-errors';
 import { type RequestContext, runInRequestContext } from '../lib/request-context';
 import { audit } from '../services/audit';
 import type { AppEnv } from './auth';
@@ -64,7 +65,7 @@ export const auditAdminActing = createMiddleware<AppEnv>(async (c, next) => {
     try {
       await audit(actor.id, 'team.action', { type: 'hostel', id: t.hostelId }, `${what} as ${t.role} at ${t.hostelName} · ${c.req.method} ${c.req.path}`);
     } catch (e) {
-      console.error('[audit] could not record a hostel team action', e);
+      console.error('[audit] could not record a hostel team action', loggable(e));
     }
   }
   if (!ctx.actingFor.size) return;
@@ -82,6 +83,6 @@ export const auditAdminActing = createMiddleware<AppEnv>(async (c, next) => {
     }
   } catch (e) {
     // The change itself succeeded; a failed log line must not turn it into an error for the admin.
-    console.error('[audit] could not record an admin action in an owner workspace', e);
+    console.error('[audit] could not record an admin action in an owner workspace', loggable(e));
   }
 });

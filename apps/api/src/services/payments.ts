@@ -2,7 +2,7 @@ import type { PaymentExceptionReason, PaymentPage, User } from '@hostels/shared'
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
-import { isUniqueViolation } from '../lib/db-errors';
+import { isUniqueViolation, loggable } from '../lib/db-errors';
 import { env } from '../lib/env';
 import { AppError, notFound } from '../lib/errors';
 import { createOrder, getKeyId, isRazorpayConfigured, paymentModeFor, type ReceivedMode, verifyPaymentSignature } from '../lib/razorpay';
@@ -65,7 +65,7 @@ export async function orderFor(user: User, invoiceId: string) {
   if (!orderId) {
     // Outside any transaction: nothing is locked while Razorpay answers.
     const order = await createOrder({ amountInPaise: amountOf(p) * 100, receipt: p.row.id, notes: { invoiceId: p.row.id } }).catch((e) => {
-      console.error(`[payments] order for ${p.row.id} failed`, e);
+      console.error(`[payments] order for ${p.row.id} failed`, loggable(e));
       throw new AppError('internal', 'The payment service is not responding. Please try again in a minute.', 503);
     });
     const table = p.kind === 'tenant' ? schema.invoices : schema.ownerInvoices;
