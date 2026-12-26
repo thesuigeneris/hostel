@@ -10,6 +10,7 @@ import {
   rupees,
   SHARING_LABEL,
   weekday,
+  rentChangeText,
 } from '@hostels/shared';
 import { router } from '@/lib/router';
 import { useRef, useState } from 'react';
@@ -141,11 +142,11 @@ export default function MyStay() {
           </Row>
           <P>{mine.hostel.area} · {SHARING_LABEL[mine.roomType.sharing]} · {FOOD_PLANS[sub.mealPlan].label}{sub.mealPlan !== 'none' ? ` (${sub.diet})` : ''}</P>
           <P muted>Member since {dateLabel(sub.startDate)} · this period {dateLabel(mine.currentPeriod.start)} – {dateLabel(mine.currentPeriod.end)} · rent {rupees(mine.rent)} /month</P>
-          {mine.rentChange && (
-            <Card tone="brand">
-              <P>The hostel changed this room's rent. You pay {rupees(mine.rentChange.rent)} /month from your bill of {dateLabel(mine.rentChange.from)}, and {rupees(mine.rent)} until then.</P>
+          {mine.rentChanges.map((c) => (
+            <Card key={c.from} tone="brand">
+              <P>{rentChangeText(c)}</P>
             </Card>
-          )}
+          ))}
           {sub.cancelAt && <Badge label={`Ends ${dateLabel(sub.cancelAt)} · no more bills`} tone="food" />}
           {sub.status === 'pending' && due && <P>Pay the first bill to confirm your bed. Unpaid holds are released after 30 minutes.</P>}
           {mine.cancelledMove && (

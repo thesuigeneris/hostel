@@ -11,6 +11,7 @@ import {
   planIncludesMeal,
   skipCutoff,
 } from '../src/pricing';
+import { rentChangeText } from '../src/format';
 
 describe('computeBill', () => {
   test('rent + food − credits', () => {
@@ -102,4 +103,10 @@ describe('rentAfterNotice', () => {
     ['a wrong price put right', { listed: 10_000, agreed: 10_000, recent: [10_000, 100] }, 10_000],
     ['a rise, then part of it taken back', { listed: 11_000, agreed: 10_000, recent: [10_000, 12_000] }, 10_000],
   ])('%s', (_, input, rent) => expect(rentAfterNotice(input)).toBe(rent));
+});
+
+test('rentChangeText says which room, both rents and the day', () => {
+  const c = { was: 10_000, rent: 12_000, from: '2027-01-09' };
+  expect(rentChangeText({ ...c, newRoom: false })).toBe("The hostel changed this room's rent. You pay ₹12,000 /month from your bill of 9 Jan 2027, and ₹10,000 until then.");
+  expect(rentChangeText({ ...c, newRoom: true })).toBe('The rent of the room you are moving to has changed from ₹10,000 to ₹12,000 /month. You pay the new rent there from your bill of 9 Jan 2027.');
 });

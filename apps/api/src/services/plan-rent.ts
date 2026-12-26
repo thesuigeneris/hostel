@@ -55,8 +55,11 @@ async function lastRentIn(tx: Tx, sub: SubRow, place: Place, before: string) {
   return bill?.rent;
 }
 
-/** The rent of the month a plan is in, and the first coming bill in the same room whose rent differs, with its date. */
-export async function rentOutlook(tx: Tx, sub: SubRow): Promise<{ rent: number; change: RentChangeNotice | null }> {
+/**
+ * The rent of the month a plan is in, and what the resident must know before it is charged: the first coming bill whose
+ * rent differs in this room, and, with a move ahead, a rent there that is no longer the one the move was agreed at.
+ */
+export async function rentOutlook(tx: Tx, sub: SubRow): Promise<{ rent: number; changes: RentChangeNotice[] }> {
   const today = clock.today();
   const now = periodContaining(sub.startDate, today);
   const bills = await tx
@@ -64,15 +67,43 @@ export async function rentOutlook(tx: Tx, sub: SubRow): Promise<{ rent: number; 
     .from(schema.invoices)
     .where(and(eq(schema.invoices.subscriptionId, sub.id), inArray(schema.invoices.status, ['due', 'paid'])));
   const billed = (start: string) => bills.find((b) => b.start === start)?.rent;
-  const here = await placeOn(tx, sub, now.start);
-  const rent = billed(now.start) ?? (await rentOn(tx, sub, here, now.start));
-  // A rise announced today is on a bill within the notice and one month.
-  for (let n = now.index + 1, paid = rent; ; n++) {
+  let place = await placeOn(tx, sub, now.start);
+  const rent = billed(now.start) ?? (await rentOn(tx, sub, place, now.start));
+  const changes: RentChangeNotice[] = [];
+  let was = rent;
+  let known = false;
+  // A rise announced today is on a bill within the notice and one month, counted from the move if one is ahead.
+  for (let n = now.index + 1, until = addDays(today, RENT_NOTICE_DAYS + 31); ; n++) {
     const { start } = billingPeriod(sub.startDate, n);
-    const place = await placeOn(tx, sub, start);
-    if (start > addDays(today, RENT_NOTICE_DAYS + 31) || (sub.cancelAt && start > sub.cancelAt) || place.roomTypeId !== here.roomTypeId) return { rent, change: null };
-    const next = billed(start) ?? (await rentOn(tx, sub, place, start, paid));
-    if (next !== rent) return { rent, change: { rent: next, from: start } };
-    paid = next;
+    const next = await placeOn(tx, sub, start);
+    if (next.roomTypeId !== place.roomTypeId) {
+      place = next;
+      was = await agreedRent(tx, next);
+      known = false;
+    }
+    if (sub.cancelAt && start > sub.cancelAt) return { rent, changes };
+    if (start > until) {
+      const [ahead] = await tx
+        .select({ moveDate: schema.moveRequests.moveDate })
+        .from(schema.moveRequests)
+        .where(and(eq(schema.moveRequests.subscriptionId, sub.id), eq(schema.moveRequests.status, 'scheduled'), gte(schema.moveRequests.moveDate, start)));
+      if (!ahead) return { rent, changes };
+      until = addDays(ahead.moveDate, 31);
+    }
+    const due = billed(start) ?? (await rentOn(tx, sub, place, start, was));
+    if (due !== was && !known) {
+      changes.push({ was, rent: due, from: start, newRoom: place.from > today });
+      known = true;
+    }
+    was = due;
   }
+}
+
+/** The rent of a room on the day it was taken, before any change after that. */
+async function agreedRent(tx: Tx, place: Place) {
+  const c = schema.rentChanges;
+  const [first] = await tx.select().from(c).where(and(eq(c.roomTypeId, place.roomTypeId), gt(c.createdAt, place.since))).orderBy(asc(c.createdAt), asc(c.id)).limit(1);
+  if (first) return first.rentBefore;
+  const [room] = await tx.select().from(schema.roomTypes).where(eq(schema.roomTypes.id, place.roomTypeId));
+  return room!.monthlyRent;
 }

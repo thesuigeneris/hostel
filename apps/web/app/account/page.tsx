@@ -4,6 +4,7 @@ import {
   NO_CREDIT_REASON,
   PASSWORD_MIN_LENGTH,
   PENDING_SUBSCRIPTION_TTL_MINUTES,
+  rentChangeText,
   skipCreditText,
   skipCutoffText,
   visitNextStep,
@@ -83,11 +84,9 @@ export default async function AccountPage({ searchParams }: Props) {
                     <div><div className="text-ink-muted">This period</div><div className="font-medium">{dateLabel(mine.currentPeriod.start)} – {dateLabel(mine.currentPeriod.end)}</div></div>
                     <div><div className="text-ink-muted">Rent</div><div className="font-medium">{rupees(mine.rent)} /month</div></div>
                   </div>
-                  {mine.rentChange && (
-                    <p role="note" className="mt-4 rounded-xl bg-info-soft p-3 text-sm text-info">
-                      The hostel changed this room's rent. You pay {rupees(mine.rentChange.rent)} /month from your bill of {dateLabel(mine.rentChange.from)}, and {rupees(mine.rent)} until then.
-                    </p>
-                  )}
+                  {mine.rentChanges.map((c) => (
+                    <p key={c.from} role="note" className="mt-4 rounded-xl bg-info-soft p-3 text-sm text-info">{rentChangeText(c)}</p>
+                  ))}
                   {sub.cancelAt && <p className="mt-4 rounded-xl bg-bg p-3 text-sm">Your plan ends on {dateLabel(sub.cancelAt)}. No more bills after that.</p>}
                   {mine.cancelledMove && (
                     <p role="note" className="mt-4 rounded-xl bg-info-soft p-3 text-sm text-info">
