@@ -5,7 +5,7 @@ import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
-import { openSubscription, placeOn, regenerateUnpaidFrom } from './billing';
+import { openSubscription, placeOn, refuseWhileOverdue, regenerateUnpaidFrom } from './billing';
 import { toFoodPlanChange } from './food-plan-state';
 
 /**
@@ -41,6 +41,8 @@ export async function scheduleFoodChange(user: User, input: { mealPlan: MealPlan
       if (input.mealPlan === sub.mealPlan && (input.mealPlan === 'none' || input.diet === sub.diet)) {
         throw new AppError('invalid_state', 'That is already your food plan. To keep it, cancel the change you scheduled.');
       }
+      // A cheaper plan, or another diet, stays possible: it adds nothing to what is owed.
+      if (FOOD_PLANS[input.mealPlan].price > FOOD_PLANS[sub.mealPlan].price) await refuseWhileOverdue(tx, user.id, 'choose a bigger food plan');
       const effectiveFrom = await firstUnpaidPeriodStart(tx, sub);
       if (sub.cancelAt && effectiveFrom > sub.cancelAt) {
         throw new AppError('invalid_state', 'Your plan ends before your next bill, so there is no bill left to change');

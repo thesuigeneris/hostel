@@ -68,6 +68,21 @@ describe('while a bill is overdue', () => {
   });
 });
 
+describe('the food plan while a bill is overdue', () => {
+  test('can get smaller, not bigger', async () => {
+    const t = await newTenant();
+    await activeSubscriber(t.token, home.hostel.id, home.rooms[0]!.id, 'two-meals');
+    setClock('2026-12-04T06:00:00Z');
+    await runJobs();
+    setClock('2026-12-17T06:00:00Z');
+    const change = (mealPlan: string) => call('/me/food-plan', { token: t.token, body: { mealPlan, diet: 'veg' } });
+    expect((await change('full')).body.message).toContain('Pay it first, then choose a bigger food plan.');
+    expect((await change('none')).status).toBe(201);
+    for (const b of await dueBills(t.token)) await pay(t.token, b.id);
+    expect((await change('full')).status).toBe(201);
+  });
+});
+
 describe('ending a plan for unpaid bills', () => {
   test('only with two bills overdue, by the owner of that hostel; the resident sees why, owes what they owe, and the bed is freed', async () => {
     const t = await unpaid('2027-01-16');
