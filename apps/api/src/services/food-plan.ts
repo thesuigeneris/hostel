@@ -1,5 +1,5 @@
 import type { Diet, MealPlan, User } from '@hostels/shared';
-import { billingPeriod, FOOD_PLANS, newId, periodContaining, planIncludesMeal } from '@hostels/shared';
+import { billingPeriod, dateLabel, FOOD_PLANS, newId, periodContaining, planIncludesMeal } from '@hostels/shared';
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
@@ -32,6 +32,28 @@ async function firstUnpaidPeriodStart(tx: Tx, sub: SubRow) {
   return billingPeriod(sub.startDate, n).start;
 }
 
+/**
+ * A waiting change whose first month is paid stays: that bill was made for it. Cancelling or replacing it would leave a
+ * month paid without food on a plan that still serves it, or the other way round.
+ */
+async function refuseOncePaid(tx: Tx, sub: { id: string }) {
+  const [waiting] = await tx
+    .select({ from: schema.foodPlanChanges.effectiveFrom, mealPlan: schema.foodPlanChanges.mealPlan })
+    .from(schema.foodPlanChanges)
+    .where(and(eq(schema.foodPlanChanges.subscriptionId, sub.id), eq(schema.foodPlanChanges.status, 'scheduled')));
+  if (!waiting) return;
+  const [paid] = await tx
+    .select({ id: schema.invoices.id })
+    .from(schema.invoices)
+    .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'paid'), gte(schema.invoices.periodStart, waiting.from)))
+    .limit(1);
+  if (!paid) return;
+  throw new AppError(
+    'invalid_state',
+    `You've paid the bill of ${dateLabel(waiting.from)} with your new food plan (${FOOD_PLANS[waiting.mealPlan].label}), so it starts then. You can choose another one from that day.`,
+  );
+}
+
 export async function scheduleFoodChange(user: User, input: { mealPlan: MealPlan; diet: Diet }) {
   const db = getDb();
   try {
@@ -45,6 +67,7 @@ export async function scheduleFoodChange(user: User, input: { mealPlan: MealPlan
       if (input.mealPlan === sub.mealPlan && (input.mealPlan === 'none' || input.diet === sub.diet)) {
         throw new AppError('invalid_state', 'That is already your food plan. To keep it, cancel the change you scheduled.');
       }
+      await refuseOncePaid(tx, sub);
       const effectiveFrom = await firstUnpaidPeriodStart(tx, sub);
       if (sub.cancelAt && effectiveFrom > sub.cancelAt) {
         throw new AppError('invalid_state', 'Your plan ends before your next bill, so there is no bill left to change');
@@ -89,6 +112,7 @@ export async function cancelFoodChange(user: User, changeId: string) {
     const sub = found && (await openSubscription(user.id, tx));
     const [change] = await tx.select().from(schema.foodPlanChanges).where(eq(schema.foodPlanChanges.id, changeId));
     if (!sub || !change || change.subscriptionId !== sub.id) throw notFound('Food plan change');
+    if (change.status === 'scheduled') await refuseOncePaid(tx, sub);
     const [cancelled] = await tx
       .update(schema.foodPlanChanges)
       .set({ status: 'cancelled' })

@@ -176,6 +176,28 @@ describe('changing the food plan from the next bill', () => {
     expect((await runJobs()).foodPlanChanges).toBe(0);
   });
 
+  test('a change whose month is paid stays: it can be neither cancelled nor replaced until it has started', async () => {
+    for (const [from, to] of [['full', 'none'], ['none', 'full']] as const) {
+      setClock('2026-11-09T06:00:00Z');
+      const t = await newTenant();
+      await activeSubscriber(t.token, hostel.id, room.id, from);
+      const waiting = (await change(t.token, to)).body;
+      setClock('2026-12-04T06:00:00Z');
+      await runJobs();
+      const next = (await bills(t.token)).find((b) => b.periodStart === '2026-12-09') as unknown as { id: string; foodAmount: number };
+      await call(`/payments/${next.id}/simulate`, { token: t.token, method: 'POST' });
+      const cancel = await call(`/me/food-plan/${waiting.id}`, { token: t.token, method: 'DELETE' });
+      expect(cancel.status).toBe(409);
+      expect(cancel.body.message).toContain("You've paid the bill of 9 Dec 2026 with your new food plan");
+      expect((await change(t.token, 'two-meals')).status).toBe(409);
+      setClock('2026-12-09T06:00:00Z');
+      await runJobs();
+      // What they paid for is what they eat.
+      expect((await mine(t.token)).subscription.mealPlan).toBe(to);
+      expect((await change(t.token, 'two-meals')).body.effectiveFrom).toBe('2027-01-09');
+    }
+  });
+
   test('needs a signed-in user with an active plan', async () => {
     expect((await call('/me/food-plan', { body: { mealPlan: 'none', diet: 'veg' } })).status).toBe(401);
     const t = await newTenant();
