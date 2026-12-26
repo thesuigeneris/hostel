@@ -1,3 +1,5 @@
+import './zod-messages';
+
 export * from './client';
 export * from './format';
 export * from './deposits';

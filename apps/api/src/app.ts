@@ -4,6 +4,7 @@ import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import { HTTPException } from 'hono/http-exception';
 import { logger } from 'hono/logger';
+import { loggable } from './lib/db-errors';
 import { env } from './lib/env';
 import { AppError } from './lib/errors';
 import { redactRequestLine } from './lib/log-redact';
@@ -61,7 +62,7 @@ export function createApp(opts: { log?: boolean } = {}) {
   app.onError((err, c) => {
     if (err instanceof AppError) return c.json(err.toBody(), err.status);
     if (err instanceof HTTPException) return c.json({ error: 'validation', message: err.message }, err.status);
-    console.error(err);
+    console.error(loggable(err));
     return c.json({ error: 'internal', message: 'Something went wrong' }, 500);
   });
 

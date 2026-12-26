@@ -85,7 +85,7 @@ export const handoffRedeemSchema = z.object({ code: z.string().trim().min(16).ma
 // Listings
 
 const isoDate = z.string().refine(isValidDate, 'Use a YYYY-MM-DD date');
-const rupees = z.coerce.number().int().min(0).max(1_000_000);
+const rupees = z.coerce.number<number>().int().min(0).max(1_000_000);
 const shortText = (max: number) => z.string().trim().max(max);
 const stringList = z.array(z.string().trim().min(1).max(80)).max(30);
 /** Links must be plain web URLs; `javascript:` and `data:` links are refused. */
@@ -99,34 +99,44 @@ const uploadReceipt = z
   .trim()
   .regex(/^[a-z]{3}_[a-z0-9]{16}\.(jpg|png|webp)\.[0-9a-f]{32}$/, 'Upload the photo, then attach it');
 
-export const hostelInputSchema = z.object({
+// An update takes these without their defaults: Zod 4 fills in a default even where the field may be left out, which
+// would clear everything the caller didn't send.
+const hostelFields = z.object({
   name: z.string().trim().min(3).max(80),
-  description: shortText(2000).default(''),
-  city: shortText(60).default('Hyderabad'),
+  description: shortText(2000),
+  city: shortText(60),
   area: z.string().trim().min(2).max(60),
-  address: shortText(300).default(''),
-  lat: z.coerce.number().min(-90).max(90),
-  lng: z.coerce.number().min(-180).max(180),
+  address: shortText(300),
+  lat: z.coerce.number<number>().min(-90).max(90),
+  lng: z.coerce.number<number>().min(-180).max(180),
   genderType: z.enum(GENDER_TYPES),
-  amenities: stringList.default([]),
-  rules: stringList.default([]),
+  amenities: stringList,
+  rules: stringList,
   contactPhone: phoneSchema,
   whatsappPhone: phoneSchema.nullable().optional(),
-  foodAvailable: z.boolean().default(false),
+  foodAvailable: z.boolean(),
+});
+export const hostelInputSchema = hostelFields.extend({
+  description: hostelFields.shape.description.default(''),
+  city: hostelFields.shape.city.default('Hyderabad'),
+  address: hostelFields.shape.address.default(''),
+  amenities: hostelFields.shape.amenities.default([]),
+  rules: hostelFields.shape.rules.default([]),
+  foodAvailable: hostelFields.shape.foodAvailable.default(false),
 });
 export type HostelInput = z.input<typeof hostelInputSchema>;
-export const hostelUpdateSchema = hostelInputSchema.partial();
+export const hostelUpdateSchema = hostelFields.partial();
 export type HostelUpdateInput = z.input<typeof hostelUpdateSchema>;
 
 const roomFields = {
   sharing: z.enum(SHARING_TYPES),
   monthlyRent: rupees,
-  advanceAmount: rupees.default(0),
-  totalBeds: z.coerce.number().int().min(1).max(500),
-  bedsAvailable: z.coerce.number().int().min(0).max(500),
+  advanceAmount: rupees,
+  totalBeds: z.coerce.number<number>().int().min(1).max(500),
+  bedsAvailable: z.coerce.number<number>().int().min(0).max(500),
 };
 export const roomTypeInputSchema = z
-  .object(roomFields)
+  .object({ ...roomFields, advanceAmount: rupees.default(0) })
   .refine((r) => r.bedsAvailable <= r.totalBeds, { message: 'Beds free cannot exceed total beds', path: ['bedsAvailable'] });
 export type RoomTypeInput = z.input<typeof roomTypeInputSchema>;
 /**
@@ -137,8 +147,8 @@ export const roomTypeUpdateSchema = z
   .object(roomFields)
   .partial()
   .extend({
-    totalBedsWas: z.coerce.number().int().min(0).max(500).optional(),
-    bedsAvailableWas: z.coerce.number().int().min(0).max(500).optional(),
+    totalBedsWas: z.coerce.number<number>().int().min(0).max(500).optional(),
+    bedsAvailableWas: z.coerce.number<number>().int().min(0).max(500).optional(),
     /** One id per opened form, so a repeated request applies its bed change only once. */
     saveId: z.string().trim().min(8).max(64).optional(),
   });
@@ -162,13 +172,13 @@ export const searchSchema = z.object({
   gender: z.enum(GENDER_TYPES).optional(),
   food: boolParam,
   verified: boolParam,
-  minRating: z.coerce.number().min(1).max(5).optional(),
-  lat: z.coerce.number().min(-90).max(90).optional(),
-  lng: z.coerce.number().min(-180).max(180).optional(),
-  radiusKm: z.coerce.number().min(0.5).max(50).optional(),
+  minRating: z.coerce.number<number>().min(1).max(5).optional(),
+  lat: z.coerce.number<number>().min(-90).max(90).optional(),
+  lng: z.coerce.number<number>().min(-180).max(180).optional(),
+  radiusKm: z.coerce.number<number>().min(0.5).max(50).optional(),
   sort: z.enum(SEARCH_SORTS).default('recommended'),
-  page: z.coerce.number().int().min(1).max(100).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
+  page: z.coerce.number<number>().int().min(1).max(100).default(1),
+  limit: z.coerce.number<number>().int().min(1).max(50).default(20),
 });
 export type SearchInput = z.input<typeof searchSchema>;
 
@@ -203,14 +213,18 @@ export function visitFollowUpSchemaOn(today: () => ISODate) {
 export type VisitFollowUpInput = z.input<ReturnType<typeof visitFollowUpSchemaOn>>;
 
 export const rejectSchema = z.object({ reason: z.string().trim().min(3).max(500) });
-export const verifyPartnerSchema = z.object({ platformFeePct: z.coerce.number().min(0).max(50).default(10) });
-export const foodPartnerInputSchema = z.object({
+export const verifyPartnerSchema = z.object({ platformFeePct: z.coerce.number<number>().min(0).max(50).default(10) });
+const foodPartnerFields = z.object({
   name: z.string().trim().min(2).max(80),
-  cuisine: shortText(80).default(''),
+  cuisine: shortText(80),
   logoUrl: webUrl.nullable().optional(),
-  active: z.boolean().default(true),
+  active: z.boolean(),
 });
-export const foodPartnerUpdateSchema = foodPartnerInputSchema.partial();
+export const foodPartnerInputSchema = foodPartnerFields.extend({
+  cuisine: foodPartnerFields.shape.cuisine.default(''),
+  active: foodPartnerFields.shape.active.default(true),
+});
+export const foodPartnerUpdateSchema = foodPartnerFields.partial();
 
 // ---------------------------------------------------------------------------
 // Subscriptions, food and moves
@@ -279,7 +293,7 @@ const residentText = (opts: { min?: number; max: number; what: string }) => {
     });
 };
 
-const rating = z.coerce.number().int().min(1).max(5);
+const rating = z.coerce.number<number>().int().min(1).max(5);
 export const reviewInputSchema = z.object({
   rating,
   cleanliness: rating,

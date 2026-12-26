@@ -28,7 +28,7 @@ export function hostelExpenseInputSchemaOn(today: () => ISODate) {
       .refine(isValidDate, 'Use a YYYY-MM-DD date')
       .refine((d) => d <= today(), 'An expense can’t be dated in the future'),
     category: z.enum(HOSTEL_EXPENSE_CATEGORIES),
-    amount: z.coerce.number().int('Whole rupees only').min(1, 'At least ₹1').max(10_000_000),
+    amount: z.coerce.number<number>().int('Whole rupees only').min(1, 'At least ₹1').max(10_000_000),
     note: z.string().trim().max(300).default(''),
   });
 }
