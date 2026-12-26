@@ -56,6 +56,24 @@ describe('a copy of my data', () => {
     expect(text).not.toContain('razorpayOrderId');
     expect((await call('/me/export')).status).toBe(401);
   });
+
+  test('of a manager has the team place; of an owner, their hostels and money records, not other people', async () => {
+    const t = await newTenant('Asha Rao');
+    await activeSubscriber(t.token, hostel.id, room.id);
+    const phone = nextPhone();
+    await call(`/owner/hostels/${hostel.id}/team`, { token: ownerToken, body: { phone, name: 'Meera Nair', role: 'manager' } });
+    expect((await call(`/owner/hostels/${hostel.id}/expenses`, { token: ownerToken, body: { spentOn: '2026-11-08', category: 'electricity', amount: 1200, note: 'Rice' } })).status).toBe(201);
+    const manager = (await call('/me/export', { token: await login(phone) })).body;
+    expect(manager.hostelTeams).toMatchObject([{ hostelId: hostel.id, role: 'manager', phone, removedAt: null }]);
+    expect(manager.hostelsOwned).toEqual([]);
+
+    const owner = (await call('/me/export', { token: ownerToken })).body;
+    expect(owner.hostelsOwned).toMatchObject([{ id: hostel.id, rooms: [{ id: room.id }] }]);
+    expect(owner.ownerPlans).toHaveLength(1);
+    expect(owner.hostelExpenses).toMatchObject([{ amount: 1200, note: 'Rice' }]);
+    const text = JSON.stringify(owner);
+    for (const other of ['Asha Rao', t.phone, 'Meera Nair', phone, 'razorpayOrderId', 'decidedBy']) expect(text).not.toContain(other);
+  });
 });
 
 describe('deleting my account', () => {
@@ -129,6 +147,40 @@ describe('deleting my account', () => {
     expect((await remove(token, { confirm: 'DELETE', password: 'not my password at all' })).body.error).toBe('invalid_credentials');
     expect((await remove(token, { confirm: 'DELETE', password: 'a quiet room near the lake' })).body).toEqual({ ok: true });
     expect((await call('/auth/login', { body: { phone, password: 'a quiet room near the lake' } })).status).toBe(401);
+  });
+
+  test('team places and shared home invites: no name or number is left, and the owner no longer lists them', async () => {
+    expect((await call(`/owner/hostels/${hostel.id}/plan`, { token: ownerToken, body: { plan: 'partner' } })).status).toBeLessThan(500);
+    const phone = nextPhone();
+    const add = (id: string, name = 'Meera Nair') => call(`/owner/hostels/${id}/team`, { token: ownerToken, body: { phone, name, role: 'manager' } });
+    const first = await add(hostel.id);
+    expect(first.status).toBe(201);
+    await call(`/owner/hostels/${hostel.id}/team/${first.body.id}`, { token: ownerToken, method: 'DELETE' });
+    expect((await add(hostel.id)).status).toBe(201);
+    const host = await newTenant('Asha Rao');
+    const home = (await call('/households', { token: host.token, body: { name: 'Flat 4', kind: 'flat' } })).body;
+    expect((await call(`/households/${home.id}/members`, { token: host.token, body: { phone, name: 'Meera Nair' } })).status).toBe(201);
+
+    const token = await login(phone);
+    const team = () => call(`/owner/hostels/${hostel.id}/team`, { token: ownerToken });
+    expect((await team()).body).toHaveLength(1);
+    expect((await removeWithCode(token, phone)).body).toEqual({ ok: true });
+    expect((await team()).body).toEqual([]);
+    const rows = [...(await getDb().select().from(schema.hostelTeam)), ...(await getDb().select().from(schema.householdMembers)).filter((m) => m.status !== 'active')];
+    expect(rows).toHaveLength(3);
+    for (const r of rows) expect([r.name, r.phone]).toEqual(['', '']);
+    // The number is free again: a new account with it can be added to the same team.
+    expect((await add(hostel.id)).status).toBe(201);
+  });
+
+  test('a number someone only typed in, never proved, gives no hold on the team place it was given', async () => {
+    expect((await call(`/owner/hostels/${hostel.id}/plan`, { token: ownerToken, body: { plan: 'partner' } })).status).toBeLessThan(500);
+    const phone = nextPhone();
+    await call(`/owner/hostels/${hostel.id}/team`, { token: ownerToken, body: { phone, name: 'Meera Nair', role: 'manager' } });
+    const { token } = (await call('/auth/register', { body: { phone, password: 'a quiet room near the lake', name: 'Someone Else' } })).body;
+    await getDb().update(schema.users).set({ phoneVerifiedAt: null }).where(eq(schema.users.phone, phone));
+    expect((await remove(token, { confirm: 'DELETE', password: 'a quiet room near the lake' })).body).toEqual({ ok: true });
+    expect((await call(`/owner/hostels/${hostel.id}/team`, { token: ownerToken })).body).toMatchObject([{ name: 'Meera Nair', phone }]);
   });
 
   test('an open hostel stay ends, so the hostel can add the number again', async () => {

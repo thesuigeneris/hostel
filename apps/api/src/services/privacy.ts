@@ -106,12 +106,36 @@ export async function exportMyData(user: User) {
     db.select().from(s.flatRequests).where(eq(s.flatRequests.seekerId, user.id)),
     db.select().from(s.flatReports).where(eq(s.flatReports.reporterId, user.id)),
   ]);
+  // Hostel teams I'm on or was on; for an owner, their hostels and the money records of each.
+  const htm = s.hostelTeam;
+  const mine = me!.phoneVerifiedAt ? or(eq(htm.userId, user.id), and(isNull(htm.userId), eq(htm.phone, me!.phone))) : eq(htm.userId, user.id);
+  const [teamPlaces, hostels, ownerInvoices] = await Promise.all([
+    db
+      .select({ id: htm.id, hostelId: htm.hostelId, hostelName: s.hostels.name, name: htm.name, phone: htm.phone, role: htm.role, createdAt: htm.createdAt, removedAt: htm.removedAt })
+      .from(htm)
+      .innerJoin(s.hostels, eq(s.hostels.id, htm.hostelId))
+      .where(mine),
+    db.select().from(s.hostels).where(eq(s.hostels.ownerId, user.id)),
+    db.select().from(s.ownerInvoices).where(eq(s.ownerInvoices.ownerId, user.id)),
+  ]);
+  const hostelIds = hostels.map((h) => h.id);
+  const [rooms, hostelPhotos, ownerPlans, payouts, expenses, partnerApplications, listingChanges] = hostelIds.length
+    ? await Promise.all([
+        db.select().from(s.roomTypes).where(inArray(s.roomTypes.hostelId, hostelIds)),
+        db.select().from(s.hostelPhotos).where(inArray(s.hostelPhotos.hostelId, hostelIds)),
+        db.select().from(s.ownerPlans).where(inArray(s.ownerPlans.hostelId, hostelIds)),
+        db.select().from(s.payouts).where(inArray(s.payouts.hostelId, hostelIds)),
+        db.select().from(s.hostelExpenses).where(inArray(s.hostelExpenses.hostelId, hostelIds)),
+        db.select().from(s.partnerApplications).where(inArray(s.partnerApplications.hostelId, hostelIds)),
+        db.select().from(s.listingChanges).where(inArray(s.listingChanges.hostelId, hostelIds)),
+      ])
+    : [[], [], [], [], [], [], []];
   // Rows go out as stored, minus secrets and internal payment references; photos as links that work for an hour or so.
   const photo = <T extends { photoUrl: string | null }>(r: T) => ({ ...r, photoUrl: r.photoUrl ? photoUrl(r.photoUrl) : null });
   return {
     exportedAt: clock.now().toISOString(),
     about:
-      'Everything Hostels holds about you, as of the time above. Bills and payments are kept for as long as the law requires, even after you delete your account.',
+      'Everything Hostels holds about you, as of the time above. Bills and payments are kept for as long as the law requires, even after you delete your account. If you own a hostel: its residents, team and visit requests are other people’s data, so they are on your owner pages and not in this file.',
     account: { ...toUser(me!), deletedAt: iso(me!.deletedAt) },
     subscriptions: subs,
     bills: invoices.map(({ razorpayOrderId: _o, ...r }) => r),
@@ -146,6 +170,18 @@ export async function exportMyData(user: User) {
     deposits,
     rentRecords,
     rentReminders: rentReminders.map(({ sentBy: _by, ...r }) => r),
+    hostelTeams: teamPlaces,
+    hostelsOwned: hostels.map((h) => ({
+      ...h,
+      rooms: rooms.filter((x) => x.hostelId === h.id),
+      photos: hostelPhotos.filter((x) => x.hostelId === h.id).map((p) => photoUrl(p.url)),
+    })),
+    ownerPlans,
+    ownerBills: ownerInvoices.map(({ razorpayOrderId: _o, ...r }) => r),
+    payouts,
+    hostelExpenses: expenses,
+    partnerApplications: partnerApplications.map(({ decidedBy: _by, ...r }) => r),
+    listingChanges: listingChanges.map(({ changedBy: _by, ...r }) => r),
   };
 }
 
@@ -237,11 +273,23 @@ export async function deleteMyAccount(user: User, input: { confirm: string; pass
     // Shared homes: an open invite to this phone is declined; memberships end and lose their name, phone and UPI ID.
     // The records stay, so the others' balances still add up (they see "Former member").
     const hm = s.householdMembers;
-    await tx.update(hm).set({ status: 'declined' }).where(and(eq(hm.phone, row.phone), eq(hm.status, 'invited'), isNull(hm.userId)));
+    // Rows only their number points at are theirs once they proved the number, not on a number they merely typed in.
+    const provedPhone = row.phoneVerifiedAt !== null || !row.passwordHash;
+    if (provedPhone) {
+      const unclaimed = and(eq(hm.phone, row.phone), isNull(hm.userId));
+      await tx.update(hm).set({ status: 'declined' }).where(and(unclaimed, eq(hm.status, 'invited')));
+      await tx.update(hm).set({ name: '', phone: '' }).where(unclaimed);
+    }
     await tx.update(hm).set({ status: 'left', leftAt: clock.now() }).where(and(eq(hm.userId, user.id), eq(hm.status, 'active')));
     await tx.update(hm).set({ name: '', phone: '', upiId: null }).where(eq(hm.userId, user.id));
     const myMembers = await tx.select({ id: hm.id, householdId: hm.householdId }).from(hm).where(eq(hm.userId, user.id));
     await releaseOpenOrders(tx, myMembers);
+    // Hostel teams: they leave every team they are on, and the place keeps no name or number, past places included.
+    const htm = s.hostelTeam;
+    await tx
+      .update(htm)
+      .set({ removedAt: sql`coalesce(${htm.removedAt}, ${clock.now().toISOString()}::timestamptz)`, name: '', phone: '' })
+      .where(provedPhone ? or(eq(htm.userId, user.id), and(isNull(htm.userId), eq(htm.phone, row.phone))) : eq(htm.userId, user.id));
     // Which offers they claimed goes; each offer's count of claims stays, for the brand's report.
     await tx.delete(s.offerClaims).where(eq(s.offerClaims.userId, user.id));
     // Roommate profile (its reports go with it), requests and blocks, both ways.
