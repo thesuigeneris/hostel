@@ -85,7 +85,7 @@ export default async function AccountPage({ searchParams }: Props) {
                     <div><div className="text-ink-muted">Rent</div><div className="font-medium">{rupees(mine.rent)} /month</div></div>
                   </div>
                   {mine.rentChanges.map((c) => (
-                    <p key={c.from} role="note" className="mt-4 rounded-xl bg-info-soft p-3 text-sm text-info">{rentChangeText(c)}</p>
+                    <p key={`${c.room} ${c.from}`} role="note" className="mt-4 rounded-xl bg-info-soft p-3 text-sm text-info">{rentChangeText(c)}</p>
                   ))}
                   {sub.cancelAt && <p className="mt-4 rounded-xl bg-bg p-3 text-sm">Your plan ends on {dateLabel(sub.cancelAt)}. {sub.endReason === 'unpaid' ? 'The hostel ended it for unpaid bills. Pay every overdue bill before that day and your plan goes on.' : 'No more bills after that.'}</p>}
                   {mine.cancelledMove && (

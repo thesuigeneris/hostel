@@ -119,7 +119,9 @@ export function phoneLabel(phone: string | null | undefined): string {
 }
 
 /** The notice of a changed rent, as the website and the app show it. */
-export const rentChangeText = (c: RentChangeNotice) =>
-  c.newRoom
-    ? `The rent of the room you are moving to has changed from ${rupees(c.was)} to ${rupees(c.rent)} /month. You pay the new rent there from your bill of ${dateLabel(c.from)}.`
-    : `The hostel changed this room's rent. You pay ${rupees(c.rent)} /month from your bill of ${dateLabel(c.from)}, and ${rupees(c.was)} until then.`;
+export function rentChangeText(c: RentChangeNotice) {
+  const day = dateLabel(c.from);
+  if (c.room === 'new') return `The rent of the room you are moving to changes from ${rupees(c.was)} to ${rupees(c.rent)} /month. You pay the new rent there from your bill of ${day}.`;
+  if (c.room === 'if_staying') return `The hostel changed this room's rent. If your move doesn't happen, you pay ${rupees(c.rent)} /month here from your bill of ${day}.`;
+  return `The hostel changed this room's rent. You pay ${rupees(c.rent)} /month from your bill of ${day}, and ${rupees(c.was)} until then.`;
+}
