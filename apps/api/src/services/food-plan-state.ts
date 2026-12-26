@@ -1,5 +1,6 @@
 import type { Diet, FoodPlanChange, MealPlan } from '@hostels/shared';
-import { and, eq, gt } from 'drizzle-orm';
+import { MEALS, planIncludesMeal } from '@hostels/shared';
+import { and, eq, gt, gte, inArray, lt } from 'drizzle-orm';
 import { type getDb, schema, type Tx } from '../db';
 
 // Read side of food plan changes, shared by billing, the menu and the kitchen headcount (services/food-plan.ts has the
@@ -38,4 +39,14 @@ export async function cancelFoodChangesAfter(tx: Tx, subscriptionId: string, las
     .update(t)
     .set({ status: 'cancelled' })
     .where(and(eq(t.subscriptionId, subscriptionId), eq(t.status, 'scheduled'), ...(lastDay ? [gt(t.effectiveFrom, lastDay)] : [])));
+}
+
+/** Takes away skips of meals a plan doesn't have, from a day on (up to another): their credit would be for food nobody charged. */
+export async function dropSkipsOutside(tx: Tx, subscriptionId: string, mealPlan: MealPlan, from: string, before?: string) {
+  const outside = MEALS.filter((m) => !planIncludesMeal(mealPlan, m));
+  if (!outside.length) return;
+  const k = schema.mealSkips;
+  await tx
+    .delete(k)
+    .where(and(eq(k.subscriptionId, subscriptionId), gte(k.date, from), inArray(k.meal, outside), ...(before ? [lt(k.date, before)] : [])));
 }

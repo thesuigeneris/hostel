@@ -12,7 +12,7 @@ import {
   periodContaining,
   type subscribeSchema,
 } from '@hostels/shared';
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
@@ -106,21 +106,43 @@ async function skipCredits(tx: Tx, subscriptionId: string, from: string, to: str
   return row!.total;
 }
 
+/**
+ * The credit on the bill of period n. Its window holds the last days of the period before last and most of the last one,
+ * and the skips of each count up to the food charged in it: who stops food keeps what they earned in the last days with it.
+ * Together they are never more than a month's food.
+ */
+async function creditsFor(tx: Tx, sub: SubRow, change: Awaited<ReturnType<typeof scheduledFoodChange>>, n: number) {
+  const foodIn = async (index: number) => {
+    const { start } = billingPeriod(sub.startDate, index);
+    const i = schema.invoices;
+    const [bill] = await tx
+      .select({ foodAmount: i.foodAmount })
+      .from(i)
+      .where(and(eq(i.subscriptionId, sub.id), eq(i.periodStart, start), ne(i.status, 'void')));
+    return bill?.foodAmount ?? FOOD_PLANS[planOn(sub, change, start).mealPlan].price;
+  };
+  const { from, to } = creditWindow(sub.startDate, n);
+  const last = billingPeriod(sub.startDate, n - 1).start;
+  const food = await foodIn(n - 1);
+  const earned = Math.min(await skipCredits(tx, sub.id, last, to), food);
+  if (n === 1) return earned;
+  const before = billingPeriod(sub.startDate, n - 2).start;
+  const foodBefore = await foodIn(n - 2);
+  const left = foodBefore - (await skipCredits(tx, sub.id, before, addDays(from, -1)));
+  const lastDays = Math.min(await skipCredits(tx, sub.id, from, addDays(last, -1)), Math.max(0, left));
+  return Math.min(earned + lastDays, Math.max(food, foodBefore));
+}
+
 /** Creates the bill for a period unless a live one exists. Returns the new row, or null. */
 export async function createInvoiceForPeriod(tx: Tx, sub: SubRow, period: BillingPeriod): Promise<InvoiceRow | null> {
   const place = await placeOn(tx, sub, period.start);
   const [room] = await tx.select().from(schema.roomTypes).where(eq(schema.roomTypes.id, place.roomTypeId));
   if (!room) throw new Error(`room ${place.roomTypeId} missing`);
-  const credits = period.index === 0 ? 0 : await (async () => {
-    const w = creditWindow(sub.startDate, period.index);
-    return skipCredits(tx, sub.id, w.from, w.to);
-  })();
   // A food plan change counts from the first period it covers.
   const change = await scheduledFoodChange(tx, sub.id);
   const { mealPlan } = planOn(sub, change, period.start);
-  // Those credits were earned on the previous period's plan, so that is what caps them.
-  const earnedOn = period.index === 0 ? mealPlan : planOn(sub, change, billingPeriod(sub.startDate, period.index - 1).start).mealPlan;
-  const bill = computeBill({ rent: room.monthlyRent, mealPlan, skipCredits: credits, creditCap: FOOD_PLANS[earnedOn].price });
+  const credits = period.index === 0 ? 0 : await creditsFor(tx, sub, change, period.index);
+  const bill = computeBill({ rent: room.monthlyRent, mealPlan, skipCredits: credits, creditCap: credits });
   const rows = await tx
     .insert(schema.invoices)
     .values({
@@ -151,7 +173,8 @@ export async function regenerateUnpaidFrom(tx: Tx, sub: SubRow, fromDate: string
       ),
     )
     .returning();
-  for (const v of voided) {
+  // Oldest first: a bill's credit looks at the food on the ones before it.
+  for (const v of voided.sort((a, b) => a.periodStart.localeCompare(b.periodStart))) {
     const period = periodContaining(sub.startDate, v.periodStart);
     await createInvoiceForPeriod(tx, sub, period);
   }

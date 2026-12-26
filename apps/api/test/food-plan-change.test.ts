@@ -102,6 +102,46 @@ describe('changing the food plan from the next bill', () => {
     expect(dec as unknown as { creditAmount: number }).toMatchObject({ creditAmount: 240 });
   });
 
+  test('meals skipped in the last five days with food are credited on the bill after next, also when the jobs were late', async () => {
+    for (const late of [false, true]) {
+      setClock('2026-11-09T06:00:00Z');
+      await getDb().update(schema.ownerPlans).set({ suspended: false }); // the owner's own bill is another matter
+      const t = await newTenant();
+      await activeSubscriber(t.token, hostel.id, room.id, 'full');
+      expect((await change(t.token, 'none')).status).toBe(201);
+      const skip = async (date: string, meal: string) => {
+        const res = await call('/me/skips', { token: t.token, body: { date, meal } });
+        expect(res.body.creditAmount).toBe(80);
+      };
+      await skip('2026-11-20', 'dinner');
+      if (!late) {
+        setClock('2026-12-04T06:00:00Z');
+        await runJobs();
+      }
+      await skip('2026-12-06', 'dinner');
+      await skip('2026-12-08', 'lunch');
+      for (const day of ['2026-12-09', '2027-01-04', '2027-02-04']) {
+        setClock(`${day}T06:00:00Z`);
+        await runJobs();
+      }
+      const credits = Object.fromEntries((await bills(t.token)).map((b) => [b.periodStart, (b as unknown as { creditAmount: number }).creditAmount]));
+      expect(credits).toEqual({ '2026-11-09': 0, '2026-12-09': 80, '2027-01-09': 160, '2027-02-09': 0 });
+    }
+  });
+
+  test('the credit of a month is never more than its food, over both bills that carry it', async () => {
+    const t = await newTenant();
+    const { subscription } = await activeSubscriber(t.token, hostel.id, room.id, 'two-meals');
+    const skips = ['2026-11-15', '2026-11-20', '2026-12-05', '2026-12-06'].map((date, n) => ({ id: `skp_${n}`, subscriptionId: subscription.id, date, meal: 'dinner' as const, creditAmount: 2000 }));
+    await getDb().insert(schema.mealSkips).values(skips);
+    for (const day of ['2026-12-04', '2026-12-09', '2027-01-04']) {
+      setClock(`${day}T06:00:00Z`);
+      await runJobs();
+    }
+    const credits = Object.fromEntries((await bills(t.token)).map((b) => [b.periodStart, (b as unknown as { creditAmount: number }).creditAmount]));
+    expect(credits).toEqual({ '2026-11-09': 0, '2026-12-09': 4000, '2027-01-09': 500 });
+  });
+
   test('skips and the kitchen follow the plan in force on each date', async () => {
     const t = await newTenant();
     await activeSubscriber(t.token, hostel.id, room.id, 'full', 'veg');
@@ -208,6 +248,8 @@ describe('changing the food plan from the next bill', () => {
     await runJobs();
     const next = (await bills(t.token)).find((b) => b.periodStart === '2026-12-09') as unknown as { id: string };
     await call(`/payments/${next.id}/simulate`, { token: t.token, method: 'POST' });
+    // Another plan would start after the paid month, and the diet would never come.
+    expect((await change(t.token, 'none')).body.message).toContain("You've paid the bill of 9 Dec 2026 with your new diet");
     expect((await call(`/me/food-plan/${waiting.id}`, { token: t.token, method: 'DELETE' })).status).toBe(200);
   });
 
@@ -277,6 +319,40 @@ describe('changing the food plan from the next bill', () => {
     expect((await mine(b.token)).subscription).toMatchObject({ hostelId: noFood.hostel.id, mealPlan: 'none' });
     expect((await bills(b.token)).find((x) => x.periodStart === '2027-01-09')).toMatchObject({ foodAmount: 0 });
     expect(await getDb().select().from(schema.paymentExceptions)).toMatchObject([{ amount: 6000, status: 'refund_due' }]);
+  });
+
+  test('a move the system calls off takes the food chosen for it, and the skips of that food, with it', async () => {
+    const noFood = await liveHostel(ownerToken, adminToken, { partner: true, area: 'Madhapur', foodAvailable: false });
+    const other = await liveHostel(ownerToken, adminToken, { partner: true, area: 'Kondapur' });
+    const t = await newTenant();
+    await activeSubscriber(t.token, noFood.hostel.id, noFood.rooms[0]!.id, 'none');
+    const move = (to: string, moveDate: string) => call('/me/moves', { token: t.token, body: { toRoomTypeId: to, moveDate } });
+    expect((await move(room.id, '2026-12-09')).status).toBe(201);
+    expect((await change(t.token, 'full')).body.effectiveFrom).toBe('2026-12-09');
+    setClock('2026-12-04T06:00:00Z');
+    await runJobs();
+    const december = (await bills(t.token)).find((b) => b.periodStart === '2026-12-09') as unknown as { id: string };
+    await call(`/payments/${december.id}/simulate`, { token: t.token, method: 'POST' });
+    for (const date of ['2026-12-20', '2027-01-06']) expect((await call('/me/skips', { token: t.token, body: { date, meal: 'dinner' } })).status).toBe(201);
+    await getDb().update(schema.hostels).set({ partnerStatus: 'none' }).where(eq(schema.hostels.id, hostel.id));
+
+    // Just after midnight on the day of the move, before the job: whether there is food from today isn't settled yet.
+    setClock('2026-12-08T18:35:00Z');
+    const early = await change(t.token, 'two-meals');
+    expect([early.status, early.body.message]).toEqual([409, 'Your move is being completed right now. Try again in a few minutes.']);
+    await runJobs();
+    expect((await mine(t.token)).subscription).toMatchObject({ hostelId: noFood.hostel.id, mealPlan: 'none' });
+    expect(await getDb().select().from(schema.mealSkips)).toEqual([]);
+
+    // Food after all, at another hostel, a month later: the skips of the food they never had earn nothing.
+    setClock('2026-12-09T06:00:00Z');
+    expect((await move(other.rooms[0]!.id, '2027-01-09')).status).toBe(201);
+    expect((await change(t.token, 'two-meals')).status).toBe(201);
+    for (const day of ['2027-01-04', '2027-01-09', '2027-02-04']) {
+      setClock(`${day}T06:00:00Z`);
+      await runJobs();
+    }
+    expect((await bills(t.token)).map((b) => (b as unknown as { creditAmount: number }).creditAmount)).toEqual([0, 0, 0, 0]);
   });
 
   test('needs a signed-in user with an active plan', async () => {
