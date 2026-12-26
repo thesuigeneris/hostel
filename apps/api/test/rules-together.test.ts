@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { eq } from 'drizzle-orm';
 import { getDb, schema } from '../src/db';
 import { setClock } from '../src/lib/clock';
+import { generateUpcomingInvoices } from '../src/services/billing';
 import { runJobs } from '../src/services/jobs';
 import { activeSubscriber, admin, liveHostel, newOwner, newTenant } from './fixtures';
 import { call, resetDb } from './helpers';
@@ -51,4 +53,27 @@ test('a plan ended for unpaid bills is told of a rise it would meet if they pay 
   expect((await call('/me/subscription', { token })).body).toMatchObject({ subscription: { cancelAt: '2027-02-08' }, rentChanges: told });
   for (const b of (await call('/me/invoices', { token })).body) if (b.status === 'due') await call(`/payments/${b.id}/simulate`, { token, method: 'POST' });
   expect((await call('/me/subscription', { token })).body).toMatchObject({ subscription: { cancelAt: null }, rentChanges: told });
+});
+
+test('the bill job and the payment that keeps an ended plan, at the same moment, many times: neither fails', async () => {
+  for (let i = 0; i < 12; i++) {
+    setClock('2026-11-09T06:00:00Z');
+    const { token } = await newTenant();
+    const { subscription } = await activeSubscriber(token, home.hostel.id, home.rooms[0]!.id, 'none');
+    setClock('2026-12-04T06:00:00Z');
+    await generateUpcomingInvoices();
+    setClock('2027-01-04T06:00:00Z');
+    await generateUpcomingInvoices();
+    setClock('2027-01-17T06:00:00Z');
+    expect((await call(`/owner/hostels/${home.hostel.id}/subscribers/${subscription.id}/end-unpaid`, { token: owner, method: 'POST' })).status).toBe(200);
+    const due = ((await call('/me/invoices', { token })).body as { id: string; status: string }[]).filter((b) => b.status === 'due');
+    await call(`/payments/${due[0]!.id}/simulate`, { token, method: 'POST' });
+    await call(`/payments/${due[1]!.id}/order`, { token, method: 'POST' });
+    const [paid] = await Promise.all([call(`/payments/${due[1]!.id}/simulate`, { token, method: 'POST' }), generateUpcomingInvoices(), generateUpcomingInvoices()]);
+    expect(paid.status).toBe(200);
+    expect((await call('/me/subscription', { token })).body.subscription.cancelAt).toBeNull();
+    // Leaves the bed for the next round.
+    await getDb().update(schema.subscriptions).set({ status: 'ended' }).where(eq(schema.subscriptions.id, subscription.id));
+    await getDb().update(schema.roomTypes).set({ bedsAvailable: 5 });
+  }
 });
