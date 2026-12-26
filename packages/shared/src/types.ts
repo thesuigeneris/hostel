@@ -552,7 +552,14 @@ export type MySubscription = {
   scheduledFoodChange: FoodPlanChange | null;
 };
 
-export type RentChangeNotice = { was: number; rent: number; from: ISODate; /** In the room of a planned move; `was` is the rent it was agreed at. */ newRoom: boolean };
+export type RentChangeNotice = {
+  /** The rent before it: of the bill before, or, in the room of a planned move, the one it was agreed at. */
+  was: number;
+  rent: number;
+  from: ISODate;
+  /** `new` is the room of a planned move, `if_staying` this room from the day of that move on. */
+  room: 'this' | 'new' | 'if_staying';
+};
 
 export type FoodPlanChange = {
   id: string;

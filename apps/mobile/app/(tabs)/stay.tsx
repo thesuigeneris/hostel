@@ -143,7 +143,7 @@ export default function MyStay() {
           <P>{mine.hostel.area} · {SHARING_LABEL[mine.roomType.sharing]} · {FOOD_PLANS[sub.mealPlan].label}{sub.mealPlan !== 'none' ? ` (${sub.diet})` : ''}</P>
           <P muted>Member since {dateLabel(sub.startDate)} · this period {dateLabel(mine.currentPeriod.start)} – {dateLabel(mine.currentPeriod.end)} · rent {rupees(mine.rent)} /month</P>
           {mine.rentChanges.map((c) => (
-            <Card key={c.from} tone="brand">
+            <Card key={`${c.room} ${c.from}`} tone="brand">
               <P>{rentChangeText(c)}</P>
             </Card>
           ))}
