@@ -7,11 +7,13 @@ import {
   dateLabel,
   FOOD_PLANS,
   invoiceGenerationDate,
+  MEALS,
   isOverdue,
   newId,
   OVERDUE_BILLS_TO_END_PLAN,
   PENDING_SUBSCRIPTION_TTL_MINUTES,
   periodContaining,
+  SKIP_CREDITS,
   rupees,
   type subscribeSchema,
 } from '@hostels/shared';
@@ -198,6 +200,11 @@ export async function keepPlanWhenPaidUp(tx: Tx, subscriptionId: string) {
   const [sub] = await tx.select().from(s).where(ending).for('update');
   if (!sub || (await overdueBillsOf(tx, eq(schema.invoices.subscriptionId, sub.id))).length) return;
   await tx.update(s).set({ cancelAt: null, endReason: null }).where(ending);
+  // Meals skipped for days that had no bill left to carry a credit have one again.
+  const k = schema.mealSkips;
+  for (const meal of MEALS) {
+    await tx.update(k).set({ creditAmount: SKIP_CREDITS[meal] }).where(and(eq(k.subscriptionId, sub.id), eq(k.meal, meal), eq(k.creditAmount, 0)));
+  }
 }
 
 // --- subscribe -------------------------------------------------------------

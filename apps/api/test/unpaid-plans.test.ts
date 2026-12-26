@@ -152,6 +152,25 @@ describe('ending a plan for unpaid bills', () => {
     expect(await dueBills(t.token)).toMatchObject([{ foodAmount: 0, dueDate: '2027-02-09' }]);
   });
 
+  test('meals skipped while the plan was ending count again once it goes on', async () => {
+    const t = await newTenant();
+    const { subscription } = await activeSubscriber(t.token, home.hostel.id, home.rooms[0]!.id, 'full');
+    for (const day of ['2026-12-04', '2027-01-04', '2027-02-02']) {
+      setClock(`${day}T06:00:00Z`);
+      await runJobs();
+    }
+    await end(subscription.id);
+    setClock('2027-02-04T06:00:00Z'); // no February bill will be made while the plan ends on the 8th
+    const skip = await call('/me/skips', { token: t.token, body: { date: '2027-02-07', meal: 'dinner' } });
+    expect(skip.body.creditAmount).toBe(0);
+    for (const b of await dueBills(t.token)) await pay(t.token, b.id);
+    await runJobs();
+    setClock('2027-03-04T06:00:00Z');
+    await runJobs();
+    const bills = await dueBills(t.token);
+    expect(bills.map((b) => (b as unknown as { creditAmount: number }).creditAmount)).toEqual([0, 80]);
+  });
+
   test('a waiting food change goes with a plan that does end', async () => {
     const t = await newTenant();
     const { subscription } = await activeSubscriber(t.token, home.hostel.id, home.rooms[0]!.id, 'full');
