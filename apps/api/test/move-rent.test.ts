@@ -159,6 +159,44 @@ describe('at the same moment', () => {
     });
   }
 
+  for (const first of ['food', 'move'] as const) {
+    test(`dropping the food and moving at the same moment, the ${first} first: the bill has the new room and no food`, async () => {
+      const t = await newTenant();
+      const { subscription } = await activeSubscriber(t.token, cheap.hostel.id, cheap.rooms[0]!.id, 'full');
+      setClock('2026-12-05T06:00:00Z');
+      await runJobs();
+      const latch = await holdRow('subscriptions', subscription.id);
+      const asks = { food: () => call('/me/food-plan', { token: t.token, body: { mealPlan: 'none', diet: 'veg' } }), move: () => move(t.token, dear, '2026-12-09') };
+      const a = asks[first]();
+      await latch.queued(1);
+      const b = asks[first === 'food' ? 'move' : 'food']();
+      await latch.queued(2);
+      await latch.release();
+      expect((await Promise.all([a, b])).map((r) => r.status)).toEqual([201, 201]);
+      expect(await live('2026-12-09')).toMatchObject([{ rentAmount: DEAR, foodAmount: 0, hostelId: dear.hostel.id }]);
+    });
+  }
+
+  test('a move, a payment and a food change sent together, many times: no error and no bill with food they dropped', async () => {
+    for (let i = 0; i < 8; i++) {
+      setClock('2026-11-09T06:00:00Z');
+      const t = await newTenant();
+      await activeSubscriber(t.token, cheap.hostel.id, cheap.rooms[0]!.id, 'full');
+      setClock('2026-12-05T06:00:00Z');
+      await generateUpcomingInvoices();
+      const bill = ((await call('/me/invoices', { token: t.token })).body as { id: string; status: string }[]).find((b) => b.status === 'due')!;
+      const answers = await Promise.all([
+        move(t.token, dear, '2026-12-09'),
+        call(`/payments/${bill.id}/simulate`, { token: t.token, method: 'POST' }),
+        call('/me/food-plan', { token: t.token, body: { mealPlan: 'none', diet: 'veg' } }),
+      ]);
+      expect(answers.map((r) => r.status).filter((s) => s >= 500)).toEqual([]);
+      const mine = (await call('/me/subscription', { token: t.token })).body;
+      const open = mine.invoices.filter((b: { status: string }) => b.status === 'due');
+      for (const b of open) if (mine.scheduledFoodChange && b.periodStart >= mine.scheduledFoodChange.effectiveFrom) expect(b.foodAmount).toBe(0);
+    }
+  });
+
   test('the next bill is made while a move is being scheduled: it is for the new room', async () => {
     const { t, userId } = await billed();
     // The job has read which room to bill and waits to write; the move comes in between.
