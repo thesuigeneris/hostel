@@ -7,6 +7,7 @@ import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { openSubscription, placeOn, regenerateUnpaidFrom } from './billing';
 import { toFoodPlanChange } from './food-plan-state';
+import { lockPlan } from './moves';
 
 /**
  * Changing the food plan or diet without cancelling (product gap 1a, spec
@@ -35,7 +36,10 @@ export async function scheduleFoodChange(user: User, input: { mealPlan: MealPlan
   const db = getDb();
   try {
     return await db.transaction(async (tx) => {
-      const sub = await openSubscription(user.id, tx);
+      const found = await openSubscription(user.id, tx);
+      // Held like a move and a payment, so the bills made again below are the ones they left.
+      if (found) await lockPlan(tx, found.id);
+      const sub = found && (await openSubscription(user.id, tx));
       if (!sub || sub.status !== 'active') throw new AppError('invalid_state', 'You need an active plan to change your food');
       // Without food, the diet changes nothing.
       if (input.mealPlan === sub.mealPlan && (input.mealPlan === 'none' || input.diet === sub.diet)) {
@@ -80,7 +84,9 @@ export async function scheduleFoodChange(user: User, input: { mealPlan: MealPlan
 
 export async function cancelFoodChange(user: User, changeId: string) {
   return getDb().transaction(async (tx) => {
-    const sub = await openSubscription(user.id, tx);
+    const found = await openSubscription(user.id, tx);
+    if (found) await lockPlan(tx, found.id);
+    const sub = found && (await openSubscription(user.id, tx));
     const [change] = await tx.select().from(schema.foodPlanChanges).where(eq(schema.foodPlanChanges.id, changeId));
     if (!sub || !change || change.subscriptionId !== sub.id) throw notFound('Food plan change');
     const [cancelled] = await tx

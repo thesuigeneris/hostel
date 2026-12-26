@@ -63,7 +63,7 @@ function toMove(m: typeof schema.moveRequests.$inferSelect) {
  * Holds the plan's bills, then the plan, until the transaction ends: a payment, a new bill and a move can't each decide
  * on what the other is about to change. Same order as a payment and a cancelled plan (the bill, then the plan).
  */
-async function lockPlan(tx: Tx, subscriptionId: string) {
+export async function lockPlan(tx: Tx, subscriptionId: string) {
   const i = schema.invoices;
   await tx
     .select({ id: i.id })
@@ -83,6 +83,8 @@ export async function scheduleMove(user: User, input: { toRoomTypeId: string; mo
   const db = getDb();
   const tomorrow = addDays(clock.today(), 1);
   if (input.moveDate < tomorrow) throw new AppError('move_not_allowed', 'Pick a move date from tomorrow on');
+  // A bed is held from now until then.
+  if (input.moveDate > addDays(tomorrow, 365)) throw new AppError('move_not_allowed', 'Pick a move date within the next 12 months');
   try {
     return await db.transaction(async (tx) => {
       const found = await openSubscription(user.id, tx);
@@ -159,12 +161,13 @@ export async function scheduleMove(user: User, input: { toRoomTypeId: string; mo
 export async function cancelMove(user: User, moveId: string) {
   const db = getDb();
   return db.transaction(async (tx) => {
-    const sub = await openSubscription(user.id, tx);
+    const found = await openSubscription(user.id, tx);
+    if (found) await lockPlan(tx, found.id);
+    const sub = found && (await openSubscription(user.id, tx));
     const [move] = await tx.select().from(schema.moveRequests).where(eq(schema.moveRequests.id, moveId));
     if (!sub || !move || move.subscriptionId !== sub.id) throw notFound('Move');
     if (move.status !== 'scheduled') throw new AppError('move_not_allowed', 'This move is no longer scheduled');
     if (move.moveDate <= clock.today()) throw new AppError('move_not_allowed', 'Moves can be cancelled until the day before');
-    await lockPlan(tx, sub.id);
     // Paying the cheaper room's bill and then staying would be the dearer room at the cheaper rent, month after month.
     const [cheaper] = await tx
       .select({ rent: schema.invoices.rentAmount })
