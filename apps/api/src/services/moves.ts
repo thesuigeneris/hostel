@@ -8,7 +8,7 @@ import { AppError, notFound } from '../lib/errors';
 import type { ReceivedMode } from '../lib/razorpay';
 import { isBookable, type PlanState, planFor } from './access';
 import { openSubscription, refuseWhileOverdue, regenerateUnpaidFrom, releaseBed, reserveBed } from './billing';
-import { scheduledFoodChange } from './food-plan-state';
+import { dropSkipsOutside, scheduledFoodChange } from './food-plan-state';
 import { placeOn, rentOn } from './plan-rent';
 import { recordPaymentException } from './refunds';
 
@@ -177,7 +177,7 @@ export async function cancelMove(user: User, moveId: string) {
     if (change && change.mealPlan !== 'none') {
       const [home] = await tx.select({ name: schema.hostels.name, foodAvailable: schema.hostels.foodAvailable }).from(schema.hostels).where(eq(schema.hostels.id, move.fromHostelId));
       if (home && !home.foodAvailable) {
-        throw new AppError('move_not_allowed', `${home.name} does not serve food, and your new food plan starts with this move. Cancel the food change first; once its bill is paid, the move goes ahead.`);
+        throw new AppError('move_not_allowed', `${home.name} does not serve food, and your new food plan needs this move. Cancel the food change first; once its bill is paid, the move goes ahead.`);
       }
     }
     // Paying the cheaper room's bill and then staying would be the dearer room at the cheaper rent, month after month.
@@ -255,7 +255,11 @@ export async function completeDueMoves(today = clock.today()) {
         const [home] = await tx.select({ foodAvailable: schema.hostels.foodAvailable }).from(schema.hostels).where(eq(schema.hostels.id, m.fromHostelId));
         const change = await scheduledFoodChange(tx, m.subscriptionId);
         const noFood = !home?.foodAvailable && change !== null && change.mealPlan !== 'none';
-        if (noFood) await tx.update(schema.foodPlanChanges).set({ status: 'cancelled' }).where(eq(schema.foodPlanChanges.id, change.id));
+        if (noFood) {
+          await tx.update(schema.foodPlanChanges).set({ status: 'cancelled' }).where(eq(schema.foodPlanChanges.id, change.id));
+          // Skips booked for that food go with it, as when the resident cancels it.
+          if (sub) await dropSkipsOutside(tx, sub.id, sub.mealPlan, change.effectiveFrom);
+        }
         // With the move gone, bills from the move date on are made again for the room they're in now.
         if (sub) await regenerateUnpaidFrom(tx, sub, m.moveDate);
         await settlePaidBillsOfCancelledMove(tx, m, noFood);
