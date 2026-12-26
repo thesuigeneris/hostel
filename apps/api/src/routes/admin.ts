@@ -55,6 +55,8 @@ import { moderateReview } from '../services/residents';
 import { resolveRoommateReport, roommateReports } from '../services/roommates';
 import { staffStats, withFeeFor } from '../services/staff';
 
+/** A moment to page back from; Postgres can't compare with a year like 0000. */
+const instant = z.string().datetime().refine((v) => v.startsWith('20'), 'Use a date from 2000 to 2099');
 /** A page of an admin table: at most 200 rows, newest first in each service. */
 const pageQuery = {
   limit: z.coerce.number().int().min(1).max(200).default(100),
@@ -129,7 +131,7 @@ export const adminRoutes = new Hono<AppEnv>()
       z.object({
         recheck: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
         hostelId: z.string().max(64).optional(),
-        before: z.string().datetime().optional(),
+        before: instant.optional(),
         limit: z.coerce.number().int().min(1).max(200).optional(),
       }),
     );
@@ -359,7 +361,7 @@ export const adminRoutes = new Hono<AppEnv>()
         action: z.enum(AUDIT_ACTIONS).optional(),
         targetId: z.string().max(64).optional(),
         q: z.string().trim().max(80).optional(),
-        before: z.string().datetime().optional(),
+        before: instant.optional(),
         limit: z.coerce.number().int().min(1).max(200).optional(),
       }),
     );

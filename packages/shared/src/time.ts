@@ -19,13 +19,17 @@ function fromUtcMidnight(ms: number): ISODate {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+/** A real calendar day of this century. Years like 0000 parse, but the database and month sums can't hold them. */
 export function isValidDate(date: string): boolean {
   const m = DATE_RE.exec(date);
   if (!m) return false;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
   const t = new Date(Date.UTC(y, mo - 1, d));
-  return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
+  return y >= 2000 && y <= 2099 && t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d;
 }
+
+/** `YYYY-MM` for a real month in the same years. */
+export const isValidMonth = (month: string) => isValidDate(`${month}-01`);
 
 /** The IST calendar date of an instant. */
 export function istDate(at: Date = new Date()): ISODate {

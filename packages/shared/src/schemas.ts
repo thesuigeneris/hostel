@@ -3,7 +3,7 @@ import { passwordProblem, PASSWORD_MAX_LENGTH } from './passwords';
 import { DIETS, MEAL_PLANS, MEALS } from './pricing';
 import { hasVisibleText, textLength } from './resident';
 import { SEARCH_TEXT_MAX, visitDateProblem } from './seeker';
-import { type ISODate, istDate, isValidDate } from './time';
+import { type ISODate, istDate, isValidDate, isValidMonth } from './time';
 import {
   GENDER_TYPES,
   ISSUE_CATEGORIES,
@@ -268,7 +268,7 @@ export const foodPlanChangeSchema = z.object({ mealPlan: z.enum(MEAL_PLANS), die
 export type FoodPlanChangeInput = z.input<typeof foodPlanChangeSchema>;
 export type MoveInput = z.input<typeof moveSchema>;
 
-export const monthSchema = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM');
+export const monthSchema = z.string().refine(isValidMonth, 'Use YYYY-MM');
 export const payoutGenerateSchema = z.object({ month: monthSchema });
 
 // ---------------------------------------------------------------------------
