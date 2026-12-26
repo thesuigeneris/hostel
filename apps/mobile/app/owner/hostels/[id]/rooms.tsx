@@ -1,4 +1,4 @@
-import { newSaveId, type RoomType, SHARING_LABEL, SHARING_TYPES, type SharingType } from '@hostels/shared';
+import { newSaveId, RENT_NOTICE_DAYS, type RoomType, SHARING_LABEL, SHARING_TYPES, type SharingType } from '@hostels/shared';
 import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -66,6 +66,7 @@ function Rooms() {
       <HostelHeader h={h} />
       <Notice>{created}</Notice>
       <P muted>Update free beds whenever someone moves in or out. Tenants see the count live.{h.isVerified ? ' Partner hostels: beds also update on their own as tenants subscribe and leave.' : ''}</P>
+      <P muted>A new rent is the price for new residents at once. Residents with a plan see it in their account: a lower rent is on their next bill, a higher one on their first bill at least {RENT_NOTICE_DAYS} days later.</P>
       <ErrorText>{a.error ?? s.error}</ErrorText>
       <Notice>{a.ok}</Notice>
       {h.roomTypes.length === 0 && <Empty title="No rooms yet">Add each kind of room you have, with its rent and beds.</Empty>}

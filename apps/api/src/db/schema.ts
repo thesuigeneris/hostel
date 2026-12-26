@@ -205,6 +205,23 @@ export const hostels = pgTable(
   ],
 );
 
+/** Every change of a room's rent, so a resident with a plan is charged a rise only after its notice (services/plan-rent.ts). */
+export const rentChanges = pgTable(
+  'rent_changes',
+  {
+    id: text('id').primaryKey(),
+    roomTypeId: text('room_type_id')
+      .notNull()
+      .references(() => roomTypes.id, { onDelete: 'cascade' }),
+    rentBefore: integer('rent_before').notNull(),
+    rentAfter: integer('rent_after').notNull(),
+    /** The day (IST) the notice of a rise starts. */
+    changedOn: day('changed_on').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('rent_changes_room_idx').on(t.roomTypeId, t.createdAt)],
+);
+
 export const hostelPhotos = pgTable(
   'hostel_photos',
   {

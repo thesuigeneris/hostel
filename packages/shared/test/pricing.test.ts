@@ -3,6 +3,7 @@ import {
   billingPeriod,
   canChangeSkip,
   computeBill,
+  rentAfterNotice,
   computePayout,
   invoiceGenerationDate,
   isOverdue,
@@ -89,4 +90,16 @@ describe('payouts', () => {
     expect(computePayout(100_000, 10)).toEqual({ grossAmount: 100_000, platformFee: 10_000, netAmount: 90_000 });
     expect(computePayout(14_795, 12.5)).toEqual({ grossAmount: 14_795, platformFee: 1849, netAmount: 12_946 });
   });
+});
+
+describe('rentAfterNotice', () => {
+  test.each([
+    ['nothing changed lately', { listed: 10_000, agreed: 10_000, recent: [] }, 10_000],
+    ['a rise whose notice is over', { listed: 12_000, agreed: 10_000, recent: [] }, 12_000],
+    ['a rise still in its notice', { listed: 12_000, agreed: 10_000, recent: [10_000] }, 10_000],
+    ['a second rise in its notice, the first one over', { listed: 12_000, agreed: 10_000, recent: [11_000] }, 11_000],
+    ['a cut', { listed: 9_000, agreed: 10_000, recent: [10_000] }, 9_000],
+    ['a wrong price put right', { listed: 10_000, agreed: 10_000, recent: [10_000, 100] }, 10_000],
+    ['a rise, then part of it taken back', { listed: 11_000, agreed: 10_000, recent: [10_000, 12_000] }, 10_000],
+  ])('%s', (_, input, rent) => expect(rentAfterNotice(input)).toBe(rent));
 });

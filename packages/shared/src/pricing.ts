@@ -30,6 +30,8 @@ export const DEFAULT_PLATFORM_FEE_PCT = 10;
 export const INVOICE_LEAD_DAYS = 5;
 export const OVERDUE_GRACE_DAYS = 7;
 export const PENDING_SUBSCRIPTION_TTL_MINUTES = 30;
+/** A resident with a plan pays a higher rent only on a bill that starts at least this many days after the owner raised it. */
+export const RENT_NOTICE_DAYS = 30;
 /**
  * What a payer is told when a payment arrives too late to use (the bed hold expired and the bed went, the bill was
  * waived): the refund reaches them within this many days. Not in the specs; confirm with the owner (open question in
@@ -70,6 +72,16 @@ export function computeBill(input: { rent: number; mealPlan: MealPlan; skipCredi
     creditAmount,
     totalAmount: input.rent + foodAmount - creditAmount,
   };
+}
+
+/**
+ * The rent on a resident's next bill when the owner changed the room's price. `listed` is the price now, `agreed` what
+ * they last paid here, `recent` the prices replaced within the notice period. A price that went down applies at once.
+ * One that went up waits its notice: until then they pay the lowest price of that time, but not less than before, so a
+ * wrong price corrected a minute later changes nothing.
+ */
+export function rentAfterNotice({ listed, agreed, recent }: { listed: number; agreed: number; recent: number[] }): number {
+  return Math.max(Math.min(agreed, listed), Math.min(listed, ...recent));
 }
 
 export type BillingPeriod = { index: number; start: ISODate; end: ISODate };

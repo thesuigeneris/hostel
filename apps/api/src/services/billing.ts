@@ -21,6 +21,7 @@ import { AppError, notFound } from '../lib/errors';
 import { isBookable, planFor } from './access';
 import { cancelFoodChangesAfter, planOn, scheduledFoodChange, toFoodPlanChange } from './food-plan-state';
 import { toRoomType } from './mappers';
+import { placeOn, rentOn, rentOutlook } from './plan-rent';
 
 type SubRow = typeof schema.subscriptions.$inferSelect;
 type InvoiceRow = typeof schema.invoices.$inferSelect;
@@ -73,22 +74,6 @@ export async function releaseBed(tx: Tx, roomTypeId: string) {
 
 // --- invoices --------------------------------------------------------------
 
-/** The hostel and room a subscription will be in on a date, counting a scheduled move. */
-export async function placeOn(tx: Tx, sub: SubRow, date: string) {
-  const [move] = await tx
-    .select()
-    .from(schema.moveRequests)
-    .where(
-      and(
-        eq(schema.moveRequests.subscriptionId, sub.id),
-        eq(schema.moveRequests.status, 'scheduled'),
-        lte(schema.moveRequests.moveDate, date),
-      ),
-    )
-    .limit(1);
-  return move ? { hostelId: move.toHostelId, roomTypeId: move.toRoomTypeId } : { hostelId: sub.hostelId, roomTypeId: sub.roomTypeId };
-}
-
 /** Skip credits that belong on the bill for period n (n ≥ 1): skips dated from the previous bill's generation day up to the day before this one's. */
 export function creditWindow(startDate: string, n: number) {
   const from = n === 1 ? startDate : invoiceGenerationDate(billingPeriod(startDate, n - 1).start);
@@ -109,8 +94,7 @@ async function skipCredits(tx: Tx, subscriptionId: string, from: string, to: str
 /** Creates the bill for a period unless a live one exists. Returns the new row, or null. */
 export async function createInvoiceForPeriod(tx: Tx, sub: SubRow, period: BillingPeriod): Promise<InvoiceRow | null> {
   const place = await placeOn(tx, sub, period.start);
-  const [room] = await tx.select().from(schema.roomTypes).where(eq(schema.roomTypes.id, place.roomTypeId));
-  if (!room) throw new Error(`room ${place.roomTypeId} missing`);
+  const rent = await rentOn(tx, sub, place, period.start);
   const credits = period.index === 0 ? 0 : await (async () => {
     const w = creditWindow(sub.startDate, period.index);
     return skipCredits(tx, sub.id, w.from, w.to);
@@ -120,7 +104,7 @@ export async function createInvoiceForPeriod(tx: Tx, sub: SubRow, period: Billin
   const { mealPlan } = planOn(sub, change, period.start);
   // Those credits were earned on the previous period's plan, so that is what caps them.
   const earnedOn = period.index === 0 ? mealPlan : planOn(sub, change, billingPeriod(sub.startDate, period.index - 1).start).mealPlan;
-  const bill = computeBill({ rent: room.monthlyRent, mealPlan, skipCredits: credits, creditCap: FOOD_PLANS[earnedOn].price });
+  const bill = computeBill({ rent, mealPlan, skipCredits: credits, creditCap: FOOD_PLANS[earnedOn].price });
   const rows = await tx
     .insert(schema.invoices)
     .values({
@@ -303,7 +287,7 @@ export async function mySubscription(user: User) {
   const db = getDb();
   const sub = await openSubscription(user.id);
   if (!sub) return null;
-  const [[hostel], [room], invoices, moves, foodChange] = await Promise.all([
+  const [[hostel], [room], invoices, moves, foodChange, rent] = await Promise.all([
     db
       .select({ id: schema.hostels.id, slug: schema.hostels.slug, name: schema.hostels.name, area: schema.hostels.area })
       .from(schema.hostels)
@@ -316,6 +300,7 @@ export async function mySubscription(user: User) {
       .orderBy(desc(schema.invoices.periodStart)),
     moveViews(sub.id),
     scheduledFoodChange(db, sub.id),
+    rentOutlook(db, sub),
   ]);
   const today = clock.today();
   const latest = moves[0];
@@ -323,6 +308,8 @@ export async function mySubscription(user: User) {
     subscription: toSubscription(sub),
     hostel: hostel!,
     roomType: toRoomType(room!),
+    rent: rent.rent,
+    rentChange: rent.change,
     currentPeriod: periodContaining(sub.startDate, today),
     invoices: invoices.map(toInvoice),
     scheduledMove: moves.find((m) => m.status === 'scheduled') ?? null,

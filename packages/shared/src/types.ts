@@ -539,6 +539,10 @@ export type MySubscription = {
   subscription: Subscription;
   hostel: { id: string; slug: string; name: string; area: string };
   roomType: RoomType;
+  /** What this plan pays in rent this month. The room's own price can be higher already: a rise waits its notice. */
+  rent: number;
+  /** The first coming bill with another rent, so a rise is known before it is charged. */
+  rentChange: RentChangeNotice | null;
   currentPeriod: { index: number; start: ISODate; end: ISODate };
   invoices: Invoice[];
   scheduledMove: MoveView | null;
@@ -547,6 +551,8 @@ export type MySubscription = {
   /** A food plan or diet change waiting for its first bill. */
   scheduledFoodChange: FoodPlanChange | null;
 };
+
+export type RentChangeNotice = { rent: number; from: ISODate };
 
 export type FoodPlanChange = {
   id: string;

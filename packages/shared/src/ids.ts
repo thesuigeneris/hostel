@@ -27,6 +27,7 @@ export type IdPrefix =
   | 'pho'
   | 'att'
   | 'rmt'
+  | 'rch'
   | 'vis'
   | 'fdp'
   | 'mnw'

@@ -253,6 +253,13 @@
       "when": 1797839545446,
       "tag": "0035_household_money",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798282630377,
+      "tag": "0036_vengeful_gauntlet",
+      "breakpoints": true
     }
   ]
 }
