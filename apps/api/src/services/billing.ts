@@ -464,7 +464,9 @@ export async function generateUpcomingInvoices(today = clock.today()) {
       // Waits for a move being scheduled or cancelled right now, then bills the room it leaves the person in.
       const row = await db.transaction(async (tx) => {
         const [now] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, sub.id)).for('no key update');
-        return now ? createInvoiceForPeriod(tx, now, period) : null;
+        // Cancelled or ended a moment ago: no bill for a month after its last day.
+        if (now?.status !== 'active' || (now.cancelAt && period.start > now.cancelAt)) return null;
+        return createInvoiceForPeriod(tx, now, period);
       });
       if (row) created++;
     }

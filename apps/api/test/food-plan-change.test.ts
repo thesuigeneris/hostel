@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { eq } from 'drizzle-orm';
+import { getDb, schema } from '../src/db';
 import { setClock } from '../src/lib/clock';
 import { runJobs } from '../src/services/jobs';
 import { activeSubscriber, admin, liveHostel, newOwner, newTenant } from './fixtures';
@@ -196,6 +198,85 @@ describe('changing the food plan from the next bill', () => {
       expect((await mine(t.token)).subscription.mealPlan).toBe(to);
       expect((await change(t.token, 'two-meals')).body.effectiveFrom).toBe('2027-01-09');
     }
+  });
+
+  test('another diet costs the same, so it can be cancelled even when its month is paid', async () => {
+    const t = await newTenant();
+    await activeSubscriber(t.token, hostel.id, room.id, 'full');
+    const waiting = (await change(t.token, 'full', 'non-veg')).body;
+    setClock('2026-12-04T06:00:00Z');
+    await runJobs();
+    const next = (await bills(t.token)).find((b) => b.periodStart === '2026-12-09') as unknown as { id: string };
+    await call(`/payments/${next.id}/simulate`, { token: t.token, method: 'POST' });
+    expect((await call(`/me/food-plan/${waiting.id}`, { token: t.token, method: 'DELETE' })).status).toBe(200);
+  });
+
+  test('on its first day a change counts before the job has run', async () => {
+    const t = await newTenant();
+    await activeSubscriber(t.token, hostel.id, room.id, 'full');
+    const waiting = (await change(t.token, 'none')).body;
+    setClock('2026-12-04T06:00:00Z');
+    await runJobs();
+    setClock('2026-12-08T18:35:00Z'); // 00:05 on 9 December in India
+    expect((await call(`/me/food-plan/${waiting.id}`, { token: t.token, method: 'DELETE' })).status).toBe(409);
+    expect((await change(t.token, 'full')).body).toMatchObject({ mealPlan: 'full', effectiveFrom: '2027-01-09' });
+    expect((await mine(t.token)).subscription.mealPlan).toBe('none');
+    expect((await bills(t.token)).find((b) => b.periodStart === '2026-12-09')!.foodAmount).toBe(0);
+  });
+
+  test('skips booked for the meals of a change that is cancelled or replaced earn nothing', async () => {
+    for (const undo of ['cancel', 'replace'] as const) {
+      setClock('2026-11-09T06:00:00Z');
+      await getDb().update(schema.ownerPlans).set({ suspended: false }); // the owner's own bill is another matter
+      const t = await newTenant();
+      await activeSubscriber(t.token, hostel.id, room.id, 'two-meals');
+      const waiting = (await change(t.token, 'full')).body;
+      setClock('2026-12-04T06:00:00Z');
+      for (const day of ['2026-12-09', '2026-12-10']) {
+        expect((await call('/me/skips', { token: t.token, body: { date: day, meal: 'lunch' } })).status).toBe(201);
+        expect((await call('/me/skips', { token: t.token, body: { date: day, meal: 'dinner' } })).status).toBe(201);
+      }
+      if (undo === 'cancel') expect((await call(`/me/food-plan/${waiting.id}`, { token: t.token, method: 'DELETE' })).status).toBe(200);
+      else expect((await change(t.token, 'two-meals', 'non-veg')).status).toBe(201);
+      for (const day of ['2026-12-04', '2026-12-09', '2027-01-04']) {
+        setClock(`${day}T06:30:00Z`);
+        await runJobs();
+      }
+      const january = (await bills(t.token)).find((b) => b.periodStart === '2027-01-09') as unknown as { creditAmount: number };
+      expect(january.creditAmount).toBe(160); // the two dinners they have and skipped, not the lunches
+    }
+  });
+
+  test('a hostel without food at either end of a move: nobody pays for food there', async () => {
+    const noFood = await liveHostel(ownerToken, adminToken, { partner: true, area: 'Madhapur', foodAvailable: false });
+    const move = (token: string, to: string) => call('/me/moves', { token, body: { toRoomTypeId: to, moveDate: '2027-01-09' } });
+    // Leaving for a hostel without food: no food plan from before the move.
+    const a = await newTenant();
+    await activeSubscriber(a.token, hostel.id, room.id, 'none');
+    expect((await move(a.token, noFood.rooms[0]!.id)).status).toBe(201);
+    expect((await change(a.token, 'full')).body.message).toContain('where you are moving, does not serve food');
+    // Leaving a hostel without food: the food plan needs the move, so the move can't be cancelled from under it.
+    const b = await newTenant();
+    await activeSubscriber(b.token, noFood.hostel.id, noFood.rooms[0]!.id, 'none');
+    setClock('2026-12-04T06:00:00Z');
+    await runJobs();
+    const december = (await bills(b.token)).find((x) => x.periodStart === '2026-12-09') as unknown as { id: string };
+    await call(`/payments/${december.id}/simulate`, { token: b.token, method: 'POST' });
+    const going = (await move(b.token, room.id)).body;
+    expect((await change(b.token, 'full')).status).toBe(201);
+    expect((await call(`/me/moves/${going.id}`, { token: b.token, method: 'DELETE' })).body.message).toContain('Cancel the food change first');
+    // Paid with food, and then the new hostel closes: they stay, without food, and the food is owed back.
+    setClock('2027-01-04T06:00:00Z');
+    await runJobs();
+    const january = (await bills(b.token)).find((x) => x.periodStart === '2027-01-09') as unknown as { id: string; foodAmount: number };
+    expect(january.foodAmount).toBe(6000);
+    await call(`/payments/${january.id}/simulate`, { token: b.token, method: 'POST' });
+    await getDb().update(schema.hostels).set({ partnerStatus: 'none' }).where(eq(schema.hostels.id, hostel.id));
+    setClock('2027-01-09T06:00:00Z');
+    await runJobs();
+    expect((await mine(b.token)).subscription).toMatchObject({ hostelId: noFood.hostel.id, mealPlan: 'none' });
+    expect((await bills(b.token)).find((x) => x.periodStart === '2027-01-09')).toMatchObject({ foodAmount: 0 });
+    expect(await getDb().select().from(schema.paymentExceptions)).toMatchObject([{ amount: 6000, status: 'refund_due' }]);
   });
 
   test('needs a signed-in user with an active plan', async () => {

@@ -197,6 +197,19 @@ describe('at the same moment', () => {
     }
   });
 
+  test('a plan cancelled while the bill job runs gets no bill for a month after its last day', async () => {
+    const { t, subId } = await billed();
+    const latch = await holdRow('subscriptions', subId);
+    const cancel = call('/me/subscription/cancel', { token: t.token, method: 'POST' });
+    await latch.queued(1);
+    const job = generateUpcomingInvoices();
+    await latch.queued(2);
+    await latch.release();
+    expect((await cancel).status).toBe(200);
+    expect(await job).toBe(0);
+    expect(await live('2026-12-09')).toEqual([]);
+  });
+
   test('the next bill is made while a move is being scheduled: it is for the new room', async () => {
     const { t, userId } = await billed();
     // The job has read which room to bill and waits to write; the move comes in between.

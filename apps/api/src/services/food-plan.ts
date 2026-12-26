@@ -1,12 +1,12 @@
 import type { Diet, MealPlan, User } from '@hostels/shared';
-import { billingPeriod, dateLabel, FOOD_PLANS, newId, periodContaining, planIncludesMeal } from '@hostels/shared';
-import { and, eq, gte, inArray, lte } from 'drizzle-orm';
+import { billingPeriod, dateLabel, FOOD_PLANS, MEALS, newId, periodContaining, planIncludesMeal } from '@hostels/shared';
+import { and, eq, gte, inArray, lt, lte } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { openSubscription, placeOn, regenerateUnpaidFrom } from './billing';
-import { toFoodPlanChange } from './food-plan-state';
+import { scheduledFoodChange, toFoodPlanChange } from './food-plan-state';
 import { lockPlan } from './moves';
 
 /**
@@ -36,12 +36,13 @@ async function firstUnpaidPeriodStart(tx: Tx, sub: SubRow) {
  * A waiting change whose first month is paid stays: that bill was made for it. Cancelling or replacing it would leave a
  * month paid without food on a plan that still serves it, or the other way round.
  */
-async function refuseOncePaid(tx: Tx, sub: { id: string }) {
+async function refuseOncePaid(tx: Tx, sub: { id: string; mealPlan: MealPlan }) {
   const [waiting] = await tx
     .select({ from: schema.foodPlanChanges.effectiveFrom, mealPlan: schema.foodPlanChanges.mealPlan })
     .from(schema.foodPlanChanges)
     .where(and(eq(schema.foodPlanChanges.subscriptionId, sub.id), eq(schema.foodPlanChanges.status, 'scheduled')));
-  if (!waiting) return;
+  // Another diet costs the same, so no paid bill stands against changing one's mind.
+  if (!waiting || waiting.mealPlan === sub.mealPlan) return;
   const [paid] = await tx
     .select({ id: schema.invoices.id })
     .from(schema.invoices)
@@ -54,6 +55,34 @@ async function refuseOncePaid(tx: Tx, sub: { id: string }) {
   );
 }
 
+/**
+ * Puts a waiting change into the plan. The job does it on the change's first day, and a request that comes before the job
+ * on that day does it first: from then on the new plan is what they have.
+ */
+async function applyChange(tx: Tx, c: typeof schema.foodPlanChanges.$inferSelect) {
+  const t = schema.foodPlanChanges;
+  const [sub] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, c.subscriptionId)).for('update');
+  const live = sub && sub.status === 'active' && (!sub.cancelAt || sub.cancelAt >= c.effectiveFrom);
+  const [row] = await tx
+    .update(t)
+    .set({ status: live ? 'applied' : 'cancelled' })
+    .where(and(eq(t.id, c.id), eq(t.status, 'scheduled')))
+    .returning();
+  if (!row || !live) return false;
+  await tx.update(schema.subscriptions).set({ mealPlan: c.mealPlan, diet: c.diet }).where(eq(schema.subscriptions.id, sub.id));
+  return true;
+}
+
+/** Takes away skips of meals a plan doesn't have, from a day on (up to another): their credit would be for food nobody charged. */
+async function dropSkipsOutside(tx: Tx, subscriptionId: string, mealPlan: MealPlan, from: string, before?: string) {
+  const outside = MEALS.filter((m) => !planIncludesMeal(mealPlan, m));
+  if (!outside.length) return;
+  const k = schema.mealSkips;
+  await tx
+    .delete(k)
+    .where(and(eq(k.subscriptionId, subscriptionId), gte(k.date, from), inArray(k.meal, outside), ...(before ? [lt(k.date, before)] : [])));
+}
+
 export async function scheduleFoodChange(user: User, input: { mealPlan: MealPlan; diet: Diet }) {
   const db = getDb();
   try {
@@ -61,6 +90,11 @@ export async function scheduleFoodChange(user: User, input: { mealPlan: MealPlan
       const found = await openSubscription(user.id, tx);
       // Held like a move and a payment, so the bills made again below are the ones they left.
       if (found) await lockPlan(tx, found.id);
+      let waiting = found && (await scheduledFoodChange(tx, found.id));
+      if (waiting && waiting.effectiveFrom <= clock.today()) {
+        await applyChange(tx, waiting);
+        waiting = null;
+      }
       const sub = found && (await openSubscription(user.id, tx));
       if (!sub || sub.status !== 'active') throw new AppError('invalid_state', 'You need an active plan to change your food');
       // Without food, the diet changes nothing.
@@ -77,6 +111,12 @@ export async function scheduleFoodChange(user: User, input: { mealPlan: MealPlan
         const place = await placeOn(tx, sub, effectiveFrom);
         const [hostel] = await tx.select({ foodAvailable: schema.hostels.foodAvailable }).from(schema.hostels).where(eq(schema.hostels.id, place.hostelId));
         if (!hostel?.foodAvailable) throw new AppError('invalid_state', 'Your hostel does not serve food then');
+        const [later] = await tx
+          .select({ name: schema.hostels.name, foodAvailable: schema.hostels.foodAvailable })
+          .from(schema.moveRequests)
+          .innerJoin(schema.hostels, eq(schema.hostels.id, schema.moveRequests.toHostelId))
+          .where(and(eq(schema.moveRequests.subscriptionId, sub.id), eq(schema.moveRequests.status, 'scheduled')));
+        if (later && !later.foodAvailable) throw new AppError('invalid_state', `${later.name}, where you are moving, does not serve food. Keep the plan without food, or cancel the move first.`);
       }
       // A new request replaces the one already scheduled.
       await tx
@@ -88,12 +128,8 @@ export async function scheduleFoodChange(user: User, input: { mealPlan: MealPlan
         .values({ id: newId('fpc'), subscriptionId: sub.id, mealPlan: input.mealPlan, diet: input.diet, effectiveFrom, createdAt: clock.now() })
         .returning();
       // Skips of meals the new plan leaves out would earn credit on a bill that no longer charges for them.
-      const dropped = FOOD_PLANS[sub.mealPlan].meals.filter((m) => !planIncludesMeal(input.mealPlan, m));
-      if (dropped.length) {
-        await tx
-          .delete(schema.mealSkips)
-          .where(and(eq(schema.mealSkips.subscriptionId, sub.id), gte(schema.mealSkips.date, effectiveFrom), inArray(schema.mealSkips.meal, dropped)));
-      }
+      await dropSkipsOutside(tx, sub.id, input.mealPlan, effectiveFrom);
+      if (waiting && waiting.effectiveFrom < effectiveFrom) await dropSkipsOutside(tx, sub.id, sub.mealPlan, waiting.effectiveFrom, effectiveFrom);
       await regenerateUnpaidFrom(tx, sub, effectiveFrom);
       return toFoodPlanChange(change!);
     });
@@ -112,6 +148,7 @@ export async function cancelFoodChange(user: User, changeId: string) {
     const sub = found && (await openSubscription(user.id, tx));
     const [change] = await tx.select().from(schema.foodPlanChanges).where(eq(schema.foodPlanChanges.id, changeId));
     if (!sub || !change || change.subscriptionId !== sub.id) throw notFound('Food plan change');
+    if (change.status === 'scheduled' && change.effectiveFrom <= clock.today()) throw new AppError('invalid_state', 'This change has already started or was cancelled');
     if (change.status === 'scheduled') await refuseOncePaid(tx, sub);
     const [cancelled] = await tx
       .update(schema.foodPlanChanges)
@@ -119,6 +156,8 @@ export async function cancelFoodChange(user: User, changeId: string) {
       .where(and(eq(schema.foodPlanChanges.id, change.id), eq(schema.foodPlanChanges.status, 'scheduled')))
       .returning();
     if (!cancelled) throw new AppError('invalid_state', 'This change has already started or was cancelled');
+    // Skips booked for the meals of the plan that isn't coming go with it.
+    await dropSkipsOutside(tx, sub.id, sub.mealPlan, change.effectiveFrom);
     await regenerateUnpaidFrom(tx, sub, change.effectiveFrom);
     return toFoodPlanChange(cancelled);
   });
@@ -131,18 +170,7 @@ export async function applyDueFoodChanges(today = clock.today()) {
   const due = await db.select().from(t).where(and(eq(t.status, 'scheduled'), lte(t.effectiveFrom, today)));
   let applied = 0;
   for (const c of due) {
-    await db.transaction(async (tx) => {
-      const [sub] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, c.subscriptionId)).for('update');
-      const live = sub && sub.status === 'active' && (!sub.cancelAt || sub.cancelAt >= c.effectiveFrom);
-      const [row] = await tx
-        .update(t)
-        .set({ status: live ? 'applied' : 'cancelled' })
-        .where(and(eq(t.id, c.id), eq(t.status, 'scheduled')))
-        .returning();
-      if (!row || !live) return;
-      await tx.update(schema.subscriptions).set({ mealPlan: c.mealPlan, diet: c.diet }).where(eq(schema.subscriptions.id, sub.id));
-      applied++;
-    });
+    if (await db.transaction((tx) => applyChange(tx, c))) applied++;
   }
   return applied;
 }

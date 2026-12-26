@@ -17,10 +17,11 @@ type MoveRow = typeof schema.moveRequests.$inferSelect;
  * A move was cancelled after bills for periods from the move date on were already paid at the new room's rent. Those
  * bills go back to the hostel the payer stays in (so its payout counts them), with the rent cut to the room they are
  * actually in, and any rent paid above that is owed back as a `move_cancelled` refund. A room that costs more than
- * the one they paid for is never charged extra: the bill keeps what was paid. Runs in the cancelling transaction,
- * which only one caller can win, so it happens once per move.
+ * the one they paid for is never charged extra: the bill keeps what was paid. Food paid for there is owed back too when
+ * the hostel they stay in serves none (`noFood`). Runs in the cancelling transaction, which only one caller can win, so
+ * it happens once per move.
  */
-async function settlePaidBillsOfCancelledMove(tx: Tx, move: MoveRow) {
+async function settlePaidBillsOfCancelledMove(tx: Tx, move: MoveRow, noFood = false) {
   const paid = await tx
     .select()
     .from(schema.invoices)
@@ -37,10 +38,12 @@ async function settlePaidBillsOfCancelledMove(tx: Tx, move: MoveRow) {
   const [room] = await tx.select().from(schema.roomTypes).where(eq(schema.roomTypes.id, move.fromRoomTypeId));
   if (!room) throw new Error(`room ${move.fromRoomTypeId} missing`);
   for (const bill of paid) {
-    const over = Math.max(0, bill.rentAmount - room.monthlyRent);
+    const rentOver = Math.max(0, bill.rentAmount - room.monthlyRent);
+    const foodOver = noFood ? bill.foodAmount : 0;
+    const over = Math.min(rentOver + foodOver, bill.totalAmount);
     const [row] = await tx
       .update(schema.invoices)
-      .set({ hostelId: move.fromHostelId, rentAmount: bill.rentAmount - over, totalAmount: bill.totalAmount - over })
+      .set({ hostelId: move.fromHostelId, rentAmount: bill.rentAmount - rentOver, foodAmount: bill.foodAmount - foodOver, totalAmount: bill.totalAmount - over })
       .where(and(eq(schema.invoices.id, bill.id), eq(schema.invoices.hostelId, move.toHostelId)))
       .returning();
     // Waived bills took no money, so there is nothing to give back.
@@ -168,6 +171,13 @@ export async function cancelMove(user: User, moveId: string) {
     if (!sub || !move || move.subscriptionId !== sub.id) throw notFound('Move');
     if (move.status !== 'scheduled') throw new AppError('move_not_allowed', 'This move is no longer scheduled');
     if (move.moveDate <= clock.today()) throw new AppError('move_not_allowed', 'Moves can be cancelled until the day before');
+    const change = await scheduledFoodChange(tx, sub.id);
+    if (change && change.mealPlan !== 'none') {
+      const [home] = await tx.select({ name: schema.hostels.name, foodAvailable: schema.hostels.foodAvailable }).from(schema.hostels).where(eq(schema.hostels.id, move.fromHostelId));
+      if (home && !home.foodAvailable) {
+        throw new AppError('move_not_allowed', `${home.name} does not serve food, and your new food plan starts with this move. Cancel the food change first; once its bill is paid, the move goes ahead.`);
+      }
+    }
     // Paying the cheaper room's bill and then staying would be the dearer room at the cheaper rent, month after month.
     const [cheaper] = await tx
       .select({ rent: schema.invoices.rentAmount })
@@ -243,9 +253,14 @@ export async function completeDueMoves(today = clock.today()) {
         if (!row) return;
         await releaseBed(tx, m.toRoomTypeId);
         const [sub] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, m.subscriptionId));
+        // A food plan chosen for the new hostel goes too when this one serves none.
+        const [home] = await tx.select({ foodAvailable: schema.hostels.foodAvailable }).from(schema.hostels).where(eq(schema.hostels.id, m.fromHostelId));
+        const change = await scheduledFoodChange(tx, m.subscriptionId);
+        const noFood = !home?.foodAvailable && change !== null && change.mealPlan !== 'none';
+        if (noFood) await tx.update(schema.foodPlanChanges).set({ status: 'cancelled' }).where(eq(schema.foodPlanChanges.id, change.id));
         // With the move gone, bills from the move date on are made again for the room they're in now.
         if (sub) await regenerateUnpaidFrom(tx, sub, m.moveDate);
-        await settlePaidBillsOfCancelledMove(tx, m);
+        await settlePaidBillsOfCancelledMove(tx, m, noFood);
         cancelled++;
         return;
       }
