@@ -9,7 +9,9 @@ needed, except where another law requires it to be kept.
 `GET /me/export` (web: "Download my data" on `/account`, a JSON file; app: Profile → "Download my data", through the
 phone's share sheet). It holds the account, plans, bills, meal skips, moves, food plan changes, stays, reviews, issues
 reported with comments and me-toos, board posts, replies and likes, visit requests, refunds, review flags and content
-reports. Left out: the password hash and internal payment order references. Private photos come as links that work for
+reports; since 2026-12-26 also places on hostel teams and, for owners, their hostels with rooms and photos, plans,
+platform bills, payouts, expenses, partner applications and listing changes. Left out: the password hash and internal
+payment order references, and what an owner holds about other people (residents, team, visit requests). Private photos come as links that work for
 about an hour.
 
 ## Deleting my account
@@ -37,6 +39,8 @@ Confirmation: type `DELETE`; accounts with a password must also enter it (wrong 
 | Visit requests, issue read markers | Deleted |
 | Issue photos and board post photos | Removed from the issue and deleted from storage |
 | Stays | An invite is declined and an open stay ends today, so the hostel's roster no longer lists them; name and phone on every stay are erased; the dates stay, as the proof behind their reviews |
+| Hostel teams | They leave every team; name and phone on current and past places are erased |
+| Shared homes | An open invite is declined and memberships end; name, phone and UPI ID are erased, on unanswered and declined invites too; the records stay for the others' balances |
 | Reviews | **Kept**, shown as "Resident" (the owner's decision: residents and seekers rely on them) |
 | Issues reported, issue comments | **Kept** on the hostel's record, with no name (the public issue record and response-time stats depend on them) |
 | Plans, bills, payments, refunds, meal skips, moves, food plan changes | **Kept**, linked to the nameless account: financial records the law requires (see open question 1) |
