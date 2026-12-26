@@ -277,6 +277,8 @@ export type Subscription = {
   status: SubscriptionStatus;
   startDate: ISODate;
   cancelAt: ISODate | null;
+  /** Set when the hostel ended the plan for unpaid bills. Paying them before `cancelAt` keeps the plan. */
+  endReason: 'unpaid' | null;
   createdAt: string;
 };
 
@@ -710,6 +712,8 @@ export type Subscriber = {
   subscription: Subscription;
   user: { id: string; name: string; phone: string };
   sharing: SharingType;
+  /** Bills more than a week past their due date; null when there are none. */
+  overdue: { bills: number; amount: number; since: ISODate } | null;
 };
 export type PayoutView = Payout & { hostelName: string };
 export type OwnerPayouts = {

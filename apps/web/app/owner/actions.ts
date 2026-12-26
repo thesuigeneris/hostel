@@ -262,6 +262,13 @@ export async function deleteExpenseAction(form: FormData) {
   await run(back(form, `/owner/hostels/${hostelId}/money`), async () => (await api()).owner.deleteExpense(hostelId, str(form, 'expenseId')), { ok: 'Expense deleted' });
 }
 
+export async function endUnpaidPlanAction(form: FormData) {
+  const hostelId = str(form, 'hostelId');
+  await run(back(form, `/owner/hostels/${hostelId}/kitchen`), async () => (await api()).owner.endUnpaidPlan(hostelId, str(form, 'subscriptionId')), {
+    ok: 'Plan ended for unpaid bills. The resident sees the last day and what is owed.',
+  });
+}
+
 /** Records or corrects a resident's deposit (PRP-20). */
 export async function recordDepositAction(form: FormData) {
   const hostelId = str(form, 'hostelId');

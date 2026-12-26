@@ -83,7 +83,7 @@ export default async function AccountPage({ searchParams }: Props) {
                     <div><div className="text-ink-muted">This period</div><div className="font-medium">{dateLabel(mine.currentPeriod.start)} – {dateLabel(mine.currentPeriod.end)}</div></div>
                     <div><div className="text-ink-muted">Rent</div><div className="font-medium">{rupees(mine.roomType.monthlyRent)} /month</div></div>
                   </div>
-                  {sub.cancelAt && <p className="mt-4 rounded-xl bg-bg p-3 text-sm">Your plan ends on {dateLabel(sub.cancelAt)}. No more bills after that.</p>}
+                  {sub.cancelAt && <p className="mt-4 rounded-xl bg-bg p-3 text-sm">Your plan ends on {dateLabel(sub.cancelAt)}. {sub.endReason === 'unpaid' ? 'The hostel ended it for unpaid bills. Pay every overdue bill before that day and your plan goes on.' : 'No more bills after that.'}</p>}
                   {mine.cancelledMove && (
                     <p role="note" className="mt-4 rounded-xl bg-info-soft p-3 text-sm text-info">
                       Your move to {mine.cancelledMove.toHostelName} on {dateLabel(mine.cancelledMove.moveDate)} was cancelled — {mine.cancelledMove.cancelReason}.

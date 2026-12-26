@@ -253,6 +253,13 @@
       "when": 1797839545446,
       "tag": "0035_household_money",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798282348190,
+      "tag": "0036_complete_korath",
+      "breakpoints": true
     }
   ]
 }

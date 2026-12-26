@@ -1,18 +1,21 @@
-import type { Invoice, MoveView, Subscription, User } from '@hostels/shared';
+import type { Invoice, MoveView, Subscriber, Subscription, User } from '@hostels/shared';
 import {
   addDays,
   billingPeriod,
   type BillingPeriod,
   computeBill,
+  dateLabel,
   FOOD_PLANS,
   invoiceGenerationDate,
   isOverdue,
   newId,
+  OVERDUE_BILLS_TO_END_PLAN,
   PENDING_SUBSCRIPTION_TTL_MINUTES,
   periodContaining,
+  rupees,
   type subscribeSchema,
 } from '@hostels/shared';
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, lt, lte, type SQL, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
@@ -158,6 +161,60 @@ export async function regenerateUnpaidFrom(tx: Tx, sub: SubRow, fromDate: string
   return voided.length;
 }
 
+// --- unpaid bills ----------------------------------------------------------
+
+async function overdueBillsOf(tx: Tx, where: SQL) {
+  const i = schema.invoices;
+  const rows = await tx.select().from(i).where(and(where, eq(i.status, 'due'))).orderBy(asc(i.dueDate));
+  return rows.filter((r) => isOverdue(r, clock.now()));
+}
+
+/** While a bill is overdue, at any hostel and for an ended plan too, nothing new is taken on that adds to it. */
+export async function refuseWhileOverdue(tx: Tx, userId: string, then: string) {
+  const [bill] = await overdueBillsOf(tx, eq(schema.invoices.userId, userId));
+  if (!bill) return;
+  throw new AppError('invalid_state', `Your bill of ${rupees(bill.totalAmount)}, due ${dateLabel(bill.dueDate)}, is overdue. Pay it first, then ${then}.`, 409);
+}
+
+/** What each plan has overdue, for the hostel's list of subscribers. */
+export async function overdueByPlan(tx: Tx, subscriptionIds: string[]) {
+  const found = new Map<string, NonNullable<Subscriber['overdue']>>();
+  if (!subscriptionIds.length) return found;
+  for (const b of await overdueBillsOf(tx, inArray(schema.invoices.subscriptionId, subscriptionIds))) {
+    const o = found.get(b.subscriptionId) ?? { bills: 0, amount: 0, since: b.dueDate };
+    found.set(b.subscriptionId, { ...o, bills: o.bills + 1, amount: o.amount + b.totalAmount });
+  }
+  return found;
+}
+
+/**
+ * The hostel ends a plan with two or more bills overdue: it stops with the current month, as when the resident cancels.
+ * What is owed stays owed. The resident sees why, and keeps the plan by paying what is overdue before that day.
+ */
+export async function endUnpaidPlan(hostelId: string, subscriptionId: string) {
+  return getDb().transaction(async (tx) => {
+    const s = schema.subscriptions;
+    await lockUnpaidBills(tx, subscriptionId);
+    const [sub] = await tx.select().from(s).where(and(eq(s.id, subscriptionId), eq(s.hostelId, hostelId), eq(s.status, 'active'))).for('update');
+    if (!sub) throw notFound('Subscriber');
+    if (sub.cancelAt) throw new AppError('invalid_state', `This plan already ends on ${dateLabel(sub.cancelAt)}.`, 409);
+    const overdue = (await overdueByPlan(tx, [sub.id])).get(sub.id);
+    if ((overdue?.bills ?? 0) < OVERDUE_BILLS_TO_END_PLAN) {
+      throw new AppError('invalid_state', `A plan can be ended for unpaid bills once ${OVERDUE_BILLS_TO_END_PLAN} of them are overdue.`, 409);
+    }
+    return toSubscription(await endWithPeriod(tx, sub, 'unpaid'));
+  });
+}
+
+/** Paid up before the last day: a plan the hostel ended for unpaid bills goes on. */
+export async function keepPlanWhenPaidUp(tx: Tx, subscriptionId: string) {
+  const s = schema.subscriptions;
+  const ending = and(eq(s.id, subscriptionId), eq(s.status, 'active'), eq(s.endReason, 'unpaid'));
+  const [sub] = await tx.select().from(s).where(ending).for('update');
+  if (!sub || (await overdueByPlan(tx, [sub.id])).size) return;
+  await tx.update(s).set({ cancelAt: null, endReason: null }).where(ending);
+}
+
 // --- subscribe -------------------------------------------------------------
 
 export async function subscribe(user: User, hostelId: string, input: z.output<typeof subscribeSchema>) {
@@ -193,6 +250,8 @@ export async function subscribe(user: User, hostelId: string, input: z.output<ty
         .from(schema.subscriptions)
         .where(and(eq(schema.subscriptions.userId, user.id), inArray(schema.subscriptions.status, ['pending', 'active'])));
       if (open) throw new AppError('already_subscribed', 'You already have a plan. Move or cancel it first.');
+
+      await refuseWhileOverdue(tx, user.id, 'choose a new plan');
 
       if (!(await reserveBed(tx, room.id))) throw new AppError('no_beds_available', 'No beds left in this room type');
 
@@ -359,20 +418,46 @@ async function cancelScheduledMoves(tx: Tx, subscriptionId: string, after?: stri
   for (const m of moves) await releaseBed(tx, m.toRoomTypeId);
 }
 
+/**
+ * Same lock order as a payment (the bill, then the plan): taking the plan first while a payment holds the bill and waits
+ * for the plan was a deadlock, and one of the two requests failed.
+ */
+async function lockUnpaidBills(tx: Tx, subscriptionId: string) {
+  await tx
+    .select({ id: schema.invoices.id })
+    .from(schema.invoices)
+    .where(and(eq(schema.invoices.subscriptionId, subscriptionId), eq(schema.invoices.status, 'due')))
+    .orderBy(asc(schema.invoices.id))
+    .for('update');
+}
+
+/** Ends an active plan with its current month; a bill paid early for the next period keeps it to the end of that one. */
+async function endWithPeriod(tx: Tx, sub: SubRow, endReason: 'unpaid' | null) {
+  const [lastPaid] = await tx
+    .select({ periodEnd: schema.invoices.periodEnd })
+    .from(schema.invoices)
+    .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'paid')))
+    .orderBy(desc(schema.invoices.periodEnd))
+    .limit(1);
+  const currentEnd = periodContaining(sub.startDate, clock.today()).end;
+  const cancelAt = lastPaid && lastPaid.periodEnd > currentEnd ? lastPaid.periodEnd : currentEnd;
+  const [updated] = await tx.update(schema.subscriptions).set({ cancelAt, endReason }).where(eq(schema.subscriptions.id, sub.id)).returning();
+  await tx
+    .update(schema.invoices)
+    .set({ status: 'void' })
+    .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'due'), gt(schema.invoices.periodStart, cancelAt)));
+  await cancelScheduledMoves(tx, sub.id, cancelAt);
+  await cancelFoodChangesAfter(tx, sub.id, cancelAt);
+  return updated!;
+}
+
 /** Pending plans cancel now; active plans end with the current paid period. Cancelling twice changes nothing. */
 export async function cancelSubscription(user: User) {
   const db = getDb();
   return db.transaction(async (tx) => {
     const sub = await openSubscription(user.id, tx);
     if (!sub) throw notFound('Subscription');
-    // Same lock order as a payment (the bill, then the plan): taking the plan first while a payment holds the bill and
-    // waits for the plan was a deadlock, and one of the two requests failed.
-    await tx
-      .select({ id: schema.invoices.id })
-      .from(schema.invoices)
-      .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'due')))
-      .orderBy(asc(schema.invoices.id))
-      .for('update');
+    await lockUnpaidBills(tx, sub.id);
     if (sub.status === 'pending') {
       const [cancelled] = await tx
         .update(schema.subscriptions)
@@ -390,27 +475,7 @@ export async function cancelSubscription(user: User) {
       return toSubscription(cancelled);
     }
     if (sub.cancelAt) return toSubscription(sub);
-    // A bill paid early for the next period keeps the plan running to the end of that period.
-    const [lastPaid] = await tx
-      .select({ periodEnd: schema.invoices.periodEnd })
-      .from(schema.invoices)
-      .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'paid')))
-      .orderBy(desc(schema.invoices.periodEnd))
-      .limit(1);
-    const currentEnd = periodContaining(sub.startDate, clock.today()).end;
-    const cancelAt = lastPaid && lastPaid.periodEnd > currentEnd ? lastPaid.periodEnd : currentEnd;
-    const [updated] = await tx
-      .update(schema.subscriptions)
-      .set({ cancelAt })
-      .where(eq(schema.subscriptions.id, sub.id))
-      .returning();
-    await tx
-      .update(schema.invoices)
-      .set({ status: 'void' })
-      .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'due'), gt(schema.invoices.periodStart, cancelAt)));
-    await cancelScheduledMoves(tx, sub.id, cancelAt);
-    await cancelFoodChangesAfter(tx, sub.id, cancelAt);
-    return toSubscription(updated!);
+    return toSubscription(await endWithPeriod(tx, sub, null));
   });
 }
 
