@@ -260,6 +260,13 @@
       "when": 1798282348190,
       "tag": "0036_complete_korath",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798283292741,
+      "tag": "0037_fancy_shen",
+      "breakpoints": true
     }
   ]
 }

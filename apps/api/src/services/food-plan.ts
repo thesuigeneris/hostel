@@ -5,8 +5,9 @@ import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
-import { openSubscription, placeOn, regenerateUnpaidFrom } from './billing';
+import { openSubscription, regenerateUnpaidFrom } from './billing';
 import { toFoodPlanChange } from './food-plan-state';
+import { placeOn } from './plan-rent';
 
 /**
  * Changing the food plan or diet without cancelling (product gap 1a, spec

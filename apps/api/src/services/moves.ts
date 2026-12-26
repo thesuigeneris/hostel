@@ -9,6 +9,7 @@ import type { ReceivedMode } from '../lib/razorpay';
 import { isBookable, type PlanState, planFor } from './access';
 import { openSubscription, refuseWhileOverdue, regenerateUnpaidFrom, releaseBed, reserveBed } from './billing';
 import { scheduledFoodChange } from './food-plan-state';
+import { placeOn, rentOn } from './plan-rent';
 import { recordPaymentException } from './refunds';
 
 type MoveRow = typeof schema.moveRequests.$inferSelect;
@@ -34,10 +35,10 @@ async function settlePaidBillsOfCancelledMove(tx: Tx, move: MoveRow) {
     )
     .for('update');
   if (!paid.length) return;
-  const [room] = await tx.select().from(schema.roomTypes).where(eq(schema.roomTypes.id, move.fromRoomTypeId));
-  if (!room) throw new Error(`room ${move.fromRoomTypeId} missing`);
-  for (const bill of paid) {
-    const over = Math.max(0, bill.rentAmount - room.monthlyRent);
+  const [sub] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, move.subscriptionId));
+  for (const bill of paid.sort((a, b) => a.periodStart.localeCompare(b.periodStart))) {
+    // The move is cancelled by now, so this is the room they stay in, at the rent they would have been billed.
+    const over = Math.max(0, bill.rentAmount - (await rentOn(tx, sub!, await placeOn(tx, sub!, bill.periodStart), bill.periodStart)));
     const [row] = await tx
       .update(schema.invoices)
       .set({ hostelId: move.fromHostelId, rentAmount: bill.rentAmount - over, totalAmount: bill.totalAmount - over })

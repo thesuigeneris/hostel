@@ -24,7 +24,7 @@ import {
 import { and, asc, desc, eq, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { countsTowardRating } from '../db/hostel-ratings';
-import { getDb, schema } from '../db';
+import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
@@ -170,14 +170,15 @@ export async function updateRoomType(user: User, roomTypeId: string, patch: Room
   );
   const rt = schema.roomTypes;
   return getDb().transaction(async (tx) => {
-    if (dTotal === 0 && dFree === 0) {
-      const [row] = Object.keys(fields).length
-        ? await tx.update(rt).set(fields).where(eq(rt.id, room.id)).returning()
-        : await tx.select().from(rt).where(eq(rt.id, room.id));
-      return toRoomType(row!);
-    }
     // Wait for any booking that is taking a bed right now, so the held count below includes it.
     const [locked] = await tx.select().from(rt).where(eq(rt.id, room.id)).for('update');
+    const rentChange = patch.monthlyRent !== undefined && patch.monthlyRent !== locked!.monthlyRent ? { rentBefore: locked!.monthlyRent, rentAfter: patch.monthlyRent } : null;
+    if (dTotal === 0 && dFree === 0) {
+      if (!Object.keys(fields).length) return toRoomType(locked!);
+      if (rentChange) await recordRentChange(tx, room.id, rentChange);
+      const [row] = await tx.update(rt).set(fields).where(eq(rt.id, room.id)).returning();
+      return toRoomType(row!);
+    }
     if (patch.saveId && locked!.lastSaveId === patch.saveId) return toRoomType(locked!);
     const total = sql`(${rt.totalBeds} + ${dTotal})`;
     const free = sql`(${rt.bedsAvailable} + ${dFree})`;
@@ -186,11 +187,19 @@ export async function updateRoomType(user: User, roomTypeId: string, patch: Room
       .set({ ...fields, totalBeds: total, bedsAvailable: free, bedsUpdatedAt: clock.now(), lastSaveId: patch.saveId ?? null })
       .where(and(eq(rt.id, room.id), sql`${total} >= 1`, sql`${free} >= 0`, sql`${total} - ${free} >= ${heldBeds(room.id)}`))
       .returning();
-    if (row) return toRoomType(row);
+    if (row) {
+      if (rentChange) await recordRentChange(tx, room.id, rentChange);
+      return toRoomType(row);
+    }
     const [now] = await tx.select().from(rt).where(eq(rt.id, room.id));
     const [counted] = await tx.execute<{ held: number }>(sql`select ${heldBeds(room.id)} as held`);
     throw bedChangeRefused(now!.totalBeds + dTotal, now!.bedsAvailable + dFree, counted!.held, now!.bedsAvailable);
   });
+}
+
+/** Kept so residents with a plan get notice of a rise (services/plan-rent.ts). Written while the room's row is held. */
+async function recordRentChange(tx: Tx, roomTypeId: string, change: { rentBefore: number; rentAfter: number }) {
+  await tx.insert(schema.rentChanges).values({ id: newId('rch'), roomTypeId, ...change, changedOn: clock.today(), createdAt: clock.now() });
 }
 
 function bedChangeRefused(total: number, free: number, held: number, freeNow: number) {
