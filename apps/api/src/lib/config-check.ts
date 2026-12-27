@@ -1,5 +1,6 @@
 import { phoneSchema } from '@hostels/shared';
 import { DEV_SECRETS } from './env';
+import { emailDriverName, MSG91_TEMPLATE_SETTINGS, SMTP_SETTINGS, smsDriverName } from './notify-drivers';
 import { rateLimitConfigProblems } from './rate-limit';
 import { S3_SETTINGS } from './storage';
 
@@ -34,6 +35,54 @@ function pairProblem(a: string, b: string, e: Env): string | null {
   return isSet(e[a]) !== isSet(e[b]) ? `${a} and ${b} must be set together, or both left empty.` : null;
 }
 
+const are = (names: readonly string[]) => `${names.join(', ')} ${names.length === 1 ? 'is' : 'are'}`;
+const EMAIL_ADDRESS = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+const MSG91_TEMPLATE_ID = /^[A-Za-z0-9_-]{6,64}$/;
+
+/**
+ * Email and text message settings. A chosen driver needs all of its settings, and a provider's settings without its
+ * driver are refused too: either way the operator believes messages go out and none do. A demo instance never sends,
+ * so it is not checked.
+ */
+function notificationProblems(e: Env): (string | null)[] {
+  if (e.APP_MODE === 'demo') return [];
+  const problems: (string | null)[] = [];
+  const email = emailDriverName(e);
+  if (email === null) problems.push(`NOTIFY_EMAIL_DRIVER must be off, log or smtp (got "${e.NOTIFY_EMAIL_DRIVER}").`);
+  if (email === 'log') problems.push('NOTIFY_EMAIL_DRIVER is log, which only records messages. Use smtp to send email, or off.');
+  if (email === 'smtp') {
+    if (!isSet(e.SMTP_HOST)) problems.push('NOTIFY_EMAIL_DRIVER is smtp but SMTP_HOST is not set.');
+    const port = Number(e.SMTP_PORT);
+    if (isSet(e.SMTP_PORT) && !(Number.isInteger(port) && port >= 1 && port <= 65535)) problems.push(`SMTP_PORT must be a port number (got "${e.SMTP_PORT}").`);
+    const from = e.SMTP_FROM?.trim() ?? '';
+    const address = /<([^>]*)>\s*$/.exec(from)?.[1] ?? from;
+    if (!isSet(e.SMTP_FROM)) problems.push('NOTIFY_EMAIL_DRIVER is smtp but SMTP_FROM is not set (the address mail is sent from).');
+    else if (!EMAIL_ADDRESS.test(address)) problems.push(`SMTP_FROM is not an email address: "${from}".`);
+    problems.push(pairProblem('SMTP_USER', 'SMTP_PASS', e));
+    if (isSet(e.SMTP_SECURE) && e.SMTP_SECURE !== '0' && e.SMTP_SECURE !== '1') problems.push(`SMTP_SECURE must be 1 (TLS from the start, port 465) or 0 (got "${e.SMTP_SECURE}").`);
+  } else {
+    const stray = SMTP_SETTINGS.filter((name) => isSet(e[name]));
+    if (stray.length) problems.push(`${are(stray)} set but NOTIFY_EMAIL_DRIVER is not smtp, so no email would be sent.`);
+  }
+
+  const sms = smsDriverName(e);
+  if (sms === null) problems.push(`NOTIFY_SMS_DRIVER must be off, log or msg91 (got "${e.NOTIFY_SMS_DRIVER}").`);
+  if (sms === 'log') problems.push('NOTIFY_SMS_DRIVER is log, which only records messages. Use msg91 to send texts, or off.');
+  if (sms === 'msg91') {
+    if (!isSet(e.MSG91_AUTH_KEY)) problems.push('NOTIFY_SMS_DRIVER is msg91 but MSG91_AUTH_KEY is not set.');
+    const missing = MSG91_TEMPLATE_SETTINGS.filter((name) => !isSet(e[name]));
+    if (missing.length) problems.push(`NOTIFY_SMS_DRIVER is msg91 but ${are(missing)} not set (one DLT template per message).`);
+    for (const name of MSG91_TEMPLATE_SETTINGS) {
+      const v = e[name]?.trim();
+      if (v && !MSG91_TEMPLATE_ID.test(v)) problems.push(`${name} is not a template id: "${v}".`);
+    }
+  } else {
+    const stray = MSG91_TEMPLATE_SETTINGS.filter((name) => isSet(e[name]));
+    if (stray.length) problems.push(`${are(stray)} set but NOTIFY_SMS_DRIVER is not msg91, so no text would be sent.`);
+  }
+  return problems;
+}
+
 /**
  * What stops this configuration from serving real users, in plain words. Empty means it may start.
  * Only production is checked: development runs on safe fallbacks, and tests set what they need.
@@ -51,6 +100,7 @@ export function productionConfigProblems(e: Env = process.env): string[] {
     linkProblem('WEB_URL', e.WEB_URL),
     pairProblem('RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', e),
     pairProblem('MSG91_AUTH_KEY', 'MSG91_TEMPLATE_ID', e),
+    ...notificationProblems(e),
   ];
 
   if (!isSet(e.CORS_ORIGINS)) {
