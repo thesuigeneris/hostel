@@ -74,6 +74,37 @@ describe('a copy of my data', () => {
     const text = JSON.stringify(owner);
     for (const other of ['Asha Rao', t.phone, 'Meera Nair', phone, 'razorpayOrderId', 'decidedBy']) expect(text).not.toContain(other);
   });
+
+  test('after a hostel changes hands, each owner gets their own money records and edits, not the other’s', async () => {
+    // No code path hands a hostel over yet, so the handover is simulated by moving the owner column directly.
+    const db = getDb();
+    const before = (await call('/me', { token: ownerToken })).body.id as string;
+    expect((await call(`/owner/hostels/${hostel.id}/expenses`, { token: ownerToken, body: { spentOn: '2026-11-08', category: 'electricity', amount: 1200, note: 'Old owner rice' } })).status).toBe(201);
+    expect((await call(`/owner/hostels/${hostel.id}`, { token: ownerToken, method: 'PATCH', body: { name: 'Old Owner Residency' } })).status).toBe(200);
+    await db.insert(schema.payouts).values({ id: 'pay_old', ownerId: before, hostelId: hostel.id, periodMonth: '2026-10', grossAmount: 9000, platformFee: 900, netAmount: 8100 });
+    const oldBills = await db.select().from(schema.ownerInvoices).where(eq(schema.ownerInvoices.ownerId, before));
+
+    const nextToken = await newOwner();
+    const next = (await call('/me', { token: nextToken })).body.id as string;
+    await db.update(schema.hostels).set({ ownerId: next }).where(eq(schema.hostels.id, hostel.id));
+
+    const mine = (await call('/me/export', { token: nextToken })).body;
+    expect(mine.hostelsOwned).toMatchObject([{ id: hostel.id }]);
+    expect(mine.ownerPlans).toHaveLength(1); // the hostel's plan now, which the new owner holds and manages
+    expect(mine.payouts).toEqual([]);
+    expect(mine.hostelExpenses).toEqual([]);
+    expect(mine.listingChanges).toEqual([]);
+    expect(mine.ownerBills).toEqual([]);
+    expect(JSON.stringify(mine)).not.toContain('Old owner rice');
+
+    const theirs = (await call('/me/export', { token: ownerToken })).body;
+    expect(theirs.hostelsOwned).toEqual([]);
+    expect(theirs.ownerPlans).toEqual([]);
+    expect(theirs.payouts).toMatchObject([{ id: 'pay_old', netAmount: 8100 }]);
+    expect(theirs.hostelExpenses).toMatchObject([{ note: 'Old owner rice' }]);
+    expect(theirs.listingChanges).toMatchObject([{ hostelId: hostel.id, changes: { name: [expect.any(String), 'Old Owner Residency'] } }]);
+    expect(theirs.ownerBills).toHaveLength(oldBills.length);
+  });
 });
 
 describe('deleting my account', () => {

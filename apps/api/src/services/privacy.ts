@@ -106,14 +106,18 @@ export async function exportMyData(user: User) {
     db.select().from(s.flatRequests).where(eq(s.flatRequests.seekerId, user.id)),
     db.select().from(s.flatReports).where(eq(s.flatReports.reporterId, user.id)),
   ]);
-  // Hostel teams I'm on or was on; for an owner, their hostels and the money records of each.
+  // Hostel teams I'm on or was on; for an owner, their hostels now and the money records and edits that are theirs.
   const htm = s.hostelTeam;
   // A place found only by my proved phone counts while it is open: a number can be reissued, and a place removed before
   // anyone claimed it belongs to whoever held the number then.
   const mine = me!.phoneVerifiedAt
     ? or(eq(htm.userId, user.id), and(isNull(htm.userId), isNull(htm.removedAt), eq(htm.phone, me!.phone)))
     : eq(htm.userId, user.id);
-  const [teamPlaces, hostels, ownerInvoices] = await Promise.all([
+  // A hostel can change hands, so records that name a person are picked by that person, never by the hostels I own now:
+  // otherwise a new owner's copy would carry the previous owner's payouts, bills, spending and edits. Only the owner
+  // records expenses and edits a listing (no team area reaches either); what an admin did there is the admin's act, on
+  // the audit trail, and an edit's before-values can hold a previous owner's phone number.
+  const [teamPlaces, hostels, ownerInvoices, payouts, expenses, listingChanges] = await Promise.all([
     db
       .select({ id: htm.id, hostelId: htm.hostelId, hostelName: s.hostels.name, name: htm.name, phone: htm.phone, role: htm.role, createdAt: htm.createdAt, removedAt: htm.removedAt })
       .from(htm)
@@ -121,19 +125,23 @@ export async function exportMyData(user: User) {
       .where(mine),
     db.select().from(s.hostels).where(eq(s.hostels.ownerId, user.id)),
     db.select().from(s.ownerInvoices).where(eq(s.ownerInvoices.ownerId, user.id)),
+    db.select().from(s.payouts).where(eq(s.payouts.ownerId, user.id)),
+    db.select().from(s.hostelExpenses).where(eq(s.hostelExpenses.createdBy, user.id)),
+    db.select().from(s.listingChanges).where(eq(s.listingChanges.changedBy, user.id)),
   ]);
   const hostelIds = hostels.map((h) => h.id);
-  const [rooms, hostelPhotos, ownerPlans, payouts, expenses, partnerApplications, listingChanges] = hostelIds.length
+  // The rest name no person: they are the hostel's standing now (its rooms, photos, plan and partner record), which its
+  // current owner holds and already sees on their owner pages. Who owned a hostel when is not recorded, so older rows
+  // can't be cut at a handover; TODO.md keeps that open for when handing a hostel over is built. A previous owner's own
+  // record of the plans they paid for is in their owner bills above.
+  const [rooms, hostelPhotos, ownerPlans, partnerApplications] = hostelIds.length
     ? await Promise.all([
         db.select().from(s.roomTypes).where(inArray(s.roomTypes.hostelId, hostelIds)),
         db.select().from(s.hostelPhotos).where(inArray(s.hostelPhotos.hostelId, hostelIds)),
         db.select().from(s.ownerPlans).where(inArray(s.ownerPlans.hostelId, hostelIds)),
-        db.select().from(s.payouts).where(inArray(s.payouts.hostelId, hostelIds)),
-        db.select().from(s.hostelExpenses).where(inArray(s.hostelExpenses.hostelId, hostelIds)),
         db.select().from(s.partnerApplications).where(inArray(s.partnerApplications.hostelId, hostelIds)),
-        db.select().from(s.listingChanges).where(inArray(s.listingChanges.hostelId, hostelIds)),
       ])
-    : [[], [], [], [], [], [], []];
+    : [[], [], [], []];
   // Rows go out as stored, minus secrets and internal payment references; photos as links that work for an hour or so.
   const photo = <T extends { photoUrl: string | null }>(r: T) => ({ ...r, photoUrl: r.photoUrl ? photoUrl(r.photoUrl) : null });
   return {
