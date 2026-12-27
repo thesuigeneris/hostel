@@ -1,6 +1,6 @@
 import type { Diet, FoodPlanChange, MealPlan } from '@hostels/shared';
 import { MEALS, planIncludesMeal } from '@hostels/shared';
-import { and, eq, gt, gte, inArray, lt } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 import { type getDb, schema, type Tx } from '../db';
 
 // Read side of food plan changes, shared by billing, the menu and the kitchen headcount (services/food-plan.ts has the
@@ -49,4 +49,24 @@ export async function dropSkipsOutside(tx: Tx, subscriptionId: string, mealPlan:
   await tx
     .delete(k)
     .where(and(eq(k.subscriptionId, subscriptionId), gte(k.date, from), inArray(k.meal, outside), ...(before ? [lt(k.date, before)] : [])));
+}
+
+/**
+ * How many plans eat at a hostel now or later: open plans there with food or a scheduled change to food, and plans
+ * with a scheduled move there that carry food. A hostel that stops serving food would bill them for meals nobody
+ * serves, so it may stop only when this is 0. It counts a plan whose food ends later too; erring on that side is safe.
+ */
+export async function plansEatingAt(tx: Tx, hostelId: string): Promise<number> {
+  const s = schema.subscriptions;
+  const f = schema.foodPlanChanges;
+  const m = schema.moveRequests;
+  const eats = sql`(${s.mealPlan} <> 'none' or exists (select 1 from ${f} where ${f.subscriptionId} = ${s.id} and ${f.status} = 'scheduled' and ${f.mealPlan} <> 'none'))`;
+  const open = inArray(s.status, ['pending', 'active']);
+  const [here] = await tx.select({ n: sql<number>`count(*)::int` }).from(s).where(and(eq(s.hostelId, hostelId), open, eats));
+  const [coming] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(m)
+    .innerJoin(s, eq(s.id, m.subscriptionId))
+    .where(and(eq(m.toHostelId, hostelId), ne(s.hostelId, hostelId), eq(m.status, 'scheduled'), open, eats));
+  return (here?.n ?? 0) + (coming?.n ?? 0);
 }

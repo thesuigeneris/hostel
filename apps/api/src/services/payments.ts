@@ -170,8 +170,11 @@ async function reviveExpiredPlan(
   const [sub] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, inv.subscriptionId)).for('update');
   // A plan the payer cancelled, a bill a move replaced, or a period already over stays closed.
   if (!sub || sub.status !== 'expired' || inv.periodStart !== sub.startDate || clock.today() > inv.periodEnd) return 'bill_cancelled';
-  const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, sub.hostelId));
+  // Read shared, as a new plan does: an expired plan isn't counted when the owner turns food off, so a plan with food
+  // can't come back to a hostel that no longer serves it (the payment becomes a refund due instead).
+  const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, sub.hostelId)).for('share');
   if (!hostel || !isBookable(hostel, await planFor(hostel.id, tx))) return 'hostel_unavailable';
+  if (sub.mealPlan !== 'none' && !hostel.foodAvailable) return 'hostel_unavailable';
   if (await openSubscription(sub.userId, tx)) return 'has_other_plan';
   try {
     await tx.transaction(async (sp) => {

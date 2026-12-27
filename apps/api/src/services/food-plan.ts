@@ -110,13 +110,19 @@ export async function scheduleFoodChange(user: User, input: { mealPlan: MealPlan
       if (input.mealPlan !== 'none') {
         // Where they will live then, counting a scheduled move.
         const place = await placeOn(tx, sub, effectiveFrom);
-        const [hostel] = await tx.select({ foodAvailable: schema.hostels.foodAvailable }).from(schema.hostels).where(eq(schema.hostels.id, place.hostelId));
+        // Read shared, so neither hostel can turn food off between these checks and the change being recorded.
+        const [hostel] = await tx
+          .select({ foodAvailable: schema.hostels.foodAvailable })
+          .from(schema.hostels)
+          .where(eq(schema.hostels.id, place.hostelId))
+          .for('share');
         if (!hostel?.foodAvailable) throw new AppError('invalid_state', 'Your hostel does not serve food then');
         const [later] = await tx
           .select({ name: schema.hostels.name, foodAvailable: schema.hostels.foodAvailable })
           .from(schema.moveRequests)
           .innerJoin(schema.hostels, eq(schema.hostels.id, schema.moveRequests.toHostelId))
-          .where(and(eq(schema.moveRequests.subscriptionId, sub.id), eq(schema.moveRequests.status, 'scheduled')));
+          .where(and(eq(schema.moveRequests.subscriptionId, sub.id), eq(schema.moveRequests.status, 'scheduled')))
+          .for('share', { of: schema.hostels });
         if (later && !later.foodAvailable) throw new AppError('invalid_state', `${later.name}, where you are moving, does not serve food. Keep the plan without food, or cancel the move first.`);
       }
       // A new request replaces the one already scheduled.

@@ -30,6 +30,7 @@ import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { claimUpload } from '../lib/uploads';
 import { isBookable, ownedHostel, planFor, teamRoleAt } from './access';
+import { plansEatingAt } from './food-plan-state';
 import { toHostel, toPhoto, toRoomType } from './mappers';
 import { recordMaterialEdit } from './listing-changes';
 import { closeApplication, openApplication } from './partners';
@@ -84,6 +85,14 @@ export async function updateHostel(user: User, hostelId: string, patch: HostelUp
     const [before] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, h.id)).for('update');
     const fields = { ...patch, ...(before!.status === 'rejected' ? { status: 'draft' as const, rejectionReason: null } : {}) };
     if (!Object.keys(fields).length) return toHostel(before!);
+    if (before!.foodAvailable && patch.foodAvailable === false) {
+      // The row lock above makes a new plan, food change or move with food wait for this save (they read it shared).
+      const eating = await plansEatingAt(tx, h.id);
+      if (eating) {
+        const who = eating === 1 ? '1 resident has' : `${eating} residents have`;
+        throw new AppError('invalid_state', `${who} food on their plan here, now or after a move or plan change. Food can be turned off once their plans are without food, so nobody is billed for meals that aren't served.`, 409);
+      }
+    }
     const [row] = await tx.update(schema.hostels).set(fields).where(eq(schema.hostels.id, h.id)).returning();
     await recordMaterialEdit(tx, before!, row!, user.id);
     return toHostel(row!);
