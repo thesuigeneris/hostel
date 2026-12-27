@@ -89,13 +89,17 @@ To see what is live, check the API's startup lines or `GET /`:
 | `UPLOAD_SIGNING_SECRET` | `dev-upload-signing-secret` | Signs upload receipts and private photo links. A different long random value from `OTP_PEPPER`. With `NODE_ENV=production` the API won't start on either development value; see [Production settings](docs/RUN.md#production-settings). |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:8081` | Browser origins allowed to call the API directly, such as the Expo web preview. The website calls the API from its server, so it needs no entry. |
 | `API_PUBLIC_URL` | `http://localhost:<PORT>` | Public base URL of the API. Used in links to uploaded photos. |
-| `WEB_URL` | `http://localhost:3000` | Website URL. Not read by the API yet. |
+| `WEB_URL` | `http://localhost:3000` | Website URL. Notice emails link to its `/account` page. |
 | `JOBS` | on | `off` stops the background jobs inside the API. |
 | `TRUST_PROXY` | unset | `1` when the API is reached only through your own proxy (Caddy) and the website: the last `X-Forwarded-For` entry is then the client's address for rate limits. Unset, the header is ignored and the connection's address counts, so a made-up header can't dodge a limit. `deploy/compose.prod.yml` sets it. |
 | `RATE_LIMITS` | none | Per-rule overrides of the request limits in `apps/api/src/lib/rate-limit.ts`, as `rule=requests/seconds` (e.g. `login=30/600`). Rules: `signup`, `login`, `otp`, `write`, `upload`, `search`, `suggest`, `view`. |
 | `RATE_LIMIT_FACTOR` | `1` | Multiplies every limit. The API and browser tests raise it because all their traffic comes from one machine; production refuses a value above 1. |
 | `UPLOAD_DIR` | `apps/api/uploads` | Where uploaded photos are stored. |
 | `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` | empty | Set both to send real OTP texts. See [MSG91](#msg91-otp-texts). |
+| `NOTIFY_EMAIL_DRIVER` | `log` outside production, `off` in production | How email to residents goes: `log` records and sends nothing, `off` drops it, `smtp` sends through `SMTP_*`. Production refuses `log`. See [Notifications](docs/RUN.md#notifications-email-and-text-messages-0-by-default). |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` | empty (port 587) | The SMTP relay for `NOTIFY_EMAIL_DRIVER=smtp`. `SMTP_USER` and `SMTP_PASS` go together; `SMTP_SECURE=1` means TLS from the start (465), otherwise STARTTLS is required. |
+| `NOTIFY_SMS_DRIVER` | `log` outside production, `off` in production | How texts to residents go: `log`, `off` or `msg91` (needs `MSG91_AUTH_KEY` and the six templates below). Texts go only to phones proved with a sign-in code. |
+| `MSG91_NOTIFY_TEMPLATE_BILL_ISSUED`, `…_BILL_OVERDUE`, `…_RENT_RISE`, `…_PLAN_ENDED_UNPAID`, `…_MOVE_CANCELLED`, `…_REFUND_DUE` | empty | One DLT-registered MSG91 flow template id per message, for `NOTIFY_SMS_DRIVER=msg91`. |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | empty | Set both for real Razorpay orders and Checkout. See [Razorpay](#razorpay-payments). |
 | `RAZORPAY_WEBHOOK_SECRET` | empty | Verifies `POST /webhooks/razorpay`. Without it every webhook is rejected. |
 

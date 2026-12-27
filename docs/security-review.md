@@ -51,6 +51,14 @@ A pass over the API, website and app before the first real users. Each item list
 - **Names.** A phone number typed as a name is never shown to other residents or on reviews. (`firstNameAndInitial` in `packages/shared/src/resident.ts`)
 - **Browser-test clock.** `e2e:fresh` starts `apps/api/src/e2e-server.ts`, which adds an unauthenticated `PUT /__e2e/clock` to run the API's clock ahead. Production runs `src/index.ts`, which has no such route, and the test entry exits when `NODE_ENV=production` (`apps/api/test/e2e-server.test.ts`). Never deploy `e2e-server.ts`.
 
+## Notifications (2026-12-27)
+
+- **Outbox, not a send inside the change.** Email and text notices are written to `notifications` in the transaction of the change, unique per event and channel, and sent later by the jobs; a provider that is slow or down never holds a lock or fails a request. Two dispatchers can't send one row twice (`FOR UPDATE SKIP LOCKED` claim, outcome recorded only for the claim). (`services/notifications.ts`, `test/notifications.test.ts`)
+- **Who is written to.** Texts only to a phone proved with a sign-in code (a typed number may be someone else's); never to demo people or deleted accounts; nothing on a demo instance. Addresses are read at send time and never stored in the outbox. Messages carry no link but the public account page.
+- **Logs.** Addresses are masked (`********10`, `a***@***.example`) and message text is never logged; provider errors are masked and cut to 300 characters before they are stored (`redactProviderError` in `lib/log-redact.ts`).
+- **Settings.** Production refuses the `log` driver, unknown drivers, a chosen driver missing its settings and provider settings without their driver (`lib/config-check.ts`). SMTP on port 587 requires STARTTLS before the password is sent.
+- **Open:** email addresses are not proved before mail is sent to them, so a mistyped address receives that person's bill notices (amounts and hostel name, no account access).
+
 ## Still open before production
 
 - **Refunds are manual.** A payment that could not be applied is recorded and shown to admins, but the money goes back only when someone refunds it in the Razorpay dashboard and marks it here. The payer is told it comes back within `REFUND_WITHIN_DAYS` (7) days; that promise is not in the specs and needs the owner's confirmation.

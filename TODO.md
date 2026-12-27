@@ -83,8 +83,12 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
 - [ ] **Open from the 2026-12-27 review** (`docs/reviews/2026-12-27-all-together.md`): free text naming a person stays
       after deletion in rent reminders, rent records and deposit notes; the owner export picks payouts by hostel, not
       owner; `billing.ts` is over 600 lines.
-- [ ] **Email and SMS notifications:** none exist. SMS is used only for sign-in codes (MSG91); rent rises, unpaid bills
-      and plan endings are shown in the app only. Sending needs a provider account and its cost approved.
+- [x] **Email and SMS notifications** (2026-12-27, branch `feat/notifications`): an outbox written with each change, sent
+      by the jobs through a `log`, SMTP or MSG91 driver; new bill, overdue bill, rent rise, plan ended for unpaid bills,
+      move cancelled, money owed back. ₹0 by default: nothing is sent until a provider is configured. Ledger NOTIFY-*.
+- [ ] **Notifications, still open:** a real SMTP and MSG91 account (owner's accounts and approval of the text cost; the
+      MSG91 flow variable names are untried); the app has no switch for bill reminders yet (the website and `PATCH /me`
+      do); email addresses are not proved before mail is sent to them; owners get no notices of their own platform bills.
 
 ## 3. Admin per-screen audit (the gap in `audit-admin.md`)
 
