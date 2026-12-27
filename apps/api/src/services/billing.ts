@@ -216,10 +216,13 @@ export async function endUnpaidPlan(hostelId: string, subscriptionId: string) {
   });
 }
 
-/** Paid up before the last day: a plan the hostel ended for unpaid bills goes on. */
+/**
+ * Paid up by the last day: a plan the hostel ended for unpaid bills goes on. Once the last day has passed the plan is
+ * over even if the job that closes it has not run yet, so a late payment only settles what is owed.
+ */
 export async function keepPlanWhenPaidUp(tx: Tx, subscriptionId: string) {
   const s = schema.subscriptions;
-  const ending = and(eq(s.id, subscriptionId), eq(s.status, 'active'), eq(s.endReason, 'unpaid'));
+  const ending = and(eq(s.id, subscriptionId), eq(s.status, 'active'), eq(s.endReason, 'unpaid'), gte(s.cancelAt, clock.today()));
   const [sub] = await tx.select().from(s).where(ending).for('update');
   if (!sub || (await overdueBillsOf(tx, eq(schema.invoices.subscriptionId, sub.id))).length) return;
   await tx.update(s).set({ cancelAt: null, endReason: null }).where(ending);
@@ -493,6 +496,19 @@ export async function cancelSubscription(user: User) {
       await cancelScheduledMoves(tx, sub.id);
       await cancelFoodChangesAfter(tx, sub.id);
       return toSubscription(cancelled);
+    }
+    if (sub.cancelAt && sub.endReason === 'unpaid') {
+      // The hostel ended this plan for unpaid bills and now the resident chooses to leave too: it ends on the same day,
+      // and paying what is owed no longer brings it back. Food changes after that day go, as with any cancel.
+      const s = schema.subscriptions;
+      const [left] = await tx
+        .update(s)
+        .set({ endReason: null })
+        .where(and(eq(s.id, sub.id), eq(s.status, 'active'), eq(s.endReason, 'unpaid')))
+        .returning();
+      if (!left) throw new AppError('invalid_state', 'This plan changed while cancelling; refresh and try again');
+      await cancelFoodChangesAfter(tx, sub.id, sub.cancelAt);
+      return toSubscription(left);
     }
     if (sub.cancelAt) return toSubscription(sub);
     return toSubscription(await endWithPeriod(tx, sub, null));

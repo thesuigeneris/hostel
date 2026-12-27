@@ -87,7 +87,12 @@ export default async function AccountPage({ searchParams }: Props) {
                   {mine.rentChanges.map((c) => (
                     <p key={`${c.room} ${c.from}`} role="note" className="mt-4 rounded-xl bg-info-soft p-3 text-sm text-info">{rentChangeText(c)}</p>
                   ))}
-                  {sub.cancelAt && <p className="mt-4 rounded-xl bg-bg p-3 text-sm">Your plan ends on {dateLabel(sub.cancelAt)}. {sub.endReason === 'unpaid' ? 'The hostel ended it for unpaid bills. Pay every overdue bill before that day and your plan goes on.' : 'No more bills after that.'}</p>}
+                  {sub.cancelAt && <p className="mt-4 rounded-xl bg-bg p-3 text-sm">Your plan ends on {dateLabel(sub.cancelAt)}. {sub.endReason === 'unpaid' ? 'The hostel ended it for unpaid bills. Pay every overdue bill by that day and your plan goes on.' : 'No more bills after that.'}</p>}
+                  {sub.status === 'active' && sub.endReason === 'unpaid' && (
+                    <form action={cancelSubscriptionAction} className="mt-2">
+                      <SubmitButton variant="ghost" size="sm" confirm="Leave on that day anyway? Paying what you owe then settles it and won't keep your plan.">Leave anyway</SubmitButton>
+                    </form>
+                  )}
                   {mine.cancelledMove && (
                     <p role="note" className="mt-4 rounded-xl bg-info-soft p-3 text-sm text-info">
                       Your move to {mine.cancelledMove.toHostelName} on {dateLabel(mine.cancelledMove.moveDate)} was cancelled — {mine.cancelledMove.cancelReason}.

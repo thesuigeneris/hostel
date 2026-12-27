@@ -108,7 +108,11 @@ export async function exportMyData(user: User) {
   ]);
   // Hostel teams I'm on or was on; for an owner, their hostels and the money records of each.
   const htm = s.hostelTeam;
-  const mine = me!.phoneVerifiedAt ? or(eq(htm.userId, user.id), and(isNull(htm.userId), eq(htm.phone, me!.phone))) : eq(htm.userId, user.id);
+  // A place found only by my proved phone counts while it is open: a number can be reissued, and a place removed before
+  // anyone claimed it belongs to whoever held the number then.
+  const mine = me!.phoneVerifiedAt
+    ? or(eq(htm.userId, user.id), and(isNull(htm.userId), isNull(htm.removedAt), eq(htm.phone, me!.phone)))
+    : eq(htm.userId, user.id);
   const [teamPlaces, hostels, ownerInvoices] = await Promise.all([
     db
       .select({ id: htm.id, hostelId: htm.hostelId, hostelName: s.hostels.name, name: htm.name, phone: htm.phone, role: htm.role, createdAt: htm.createdAt, removedAt: htm.removedAt })
