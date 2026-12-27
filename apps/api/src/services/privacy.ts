@@ -1,5 +1,5 @@
 import type { User } from '@hostels/shared';
-import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { AppError } from '../lib/errors';
@@ -113,11 +113,9 @@ export async function exportMyData(user: User) {
   const mine = me!.phoneVerifiedAt
     ? or(eq(htm.userId, user.id), and(isNull(htm.userId), isNull(htm.removedAt), eq(htm.phone, me!.phone)))
     : eq(htm.userId, user.id);
-  // A hostel can change hands, so records that name a person are picked by that person, never by the hostels I own now:
-  // otherwise a new owner's copy would carry the previous owner's payouts, bills, spending and edits. Only the owner
-  // records expenses and edits a listing (no team area reaches either); what an admin did there is the admin's act, on
-  // the audit trail, and an edit's before-values can hold a previous owner's phone number.
-  const [teamPlaces, hostels, ownerInvoices, payouts, expenses, listingChanges] = await Promise.all([
+  // A hostel can change hands, so payouts and owner bills are picked by the person they name, never by the hostels I own
+  // now: otherwise a new owner's copy would carry the previous owner's. Expenses and listing edits: see ownerRecords.
+  const [teamPlaces, hostels, ownerInvoices, payouts] = await Promise.all([
     db
       .select({ id: htm.id, hostelId: htm.hostelId, hostelName: s.hostels.name, name: htm.name, phone: htm.phone, role: htm.role, createdAt: htm.createdAt, removedAt: htm.removedAt })
       .from(htm)
@@ -126,10 +124,9 @@ export async function exportMyData(user: User) {
     db.select().from(s.hostels).where(eq(s.hostels.ownerId, user.id)),
     db.select().from(s.ownerInvoices).where(eq(s.ownerInvoices.ownerId, user.id)),
     db.select().from(s.payouts).where(eq(s.payouts.ownerId, user.id)),
-    db.select().from(s.hostelExpenses).where(eq(s.hostelExpenses.createdBy, user.id)),
-    db.select().from(s.listingChanges).where(eq(s.listingChanges.changedBy, user.id)),
   ]);
   const hostelIds = hostels.map((h) => h.id);
+  const { expenses, listingChanges } = await ownerRecords(user, me!.createdAt, hostelIds);
   // The rest name no person: they are the hostel's standing now (its rooms, photos, plan and partner record), which its
   // current owner holds and already sees on their owner pages. Who owned a hostel when is not recorded, so older rows
   // can't be cut at a handover; TODO.md keeps that open for when handing a hostel over is built. A previous owner's own
@@ -194,6 +191,59 @@ export async function exportMyData(user: User) {
     hostelExpenses: expenses,
     partnerApplications: partnerApplications.map(({ decidedBy: _by, ...r }) => r),
     listingChanges: listingChanges.map(({ changedBy: _by, ...r }) => r),
+  };
+}
+
+type Authored = { hostelId: string; createdAt: Date };
+
+/**
+ * The hostel expenses and listing edits that belong in this person's copy. Only an owner or an admin writes either (no
+ * team area reaches them), and an edit's before-values can hold the phone number of whoever owned the listing then.
+ * - What I entered myself as an owner stays mine, also after I hand the hostel over.
+ * - On a hostel I own now, an admin's entries count as mine (an admin keying in spending for me, or editing my
+ *   listing, processes my business records), but only from when I could have owned it: not before my account existed,
+ *   and not before the last entry by anyone else who isn't an admin, which only a previous owner can have made. Who
+ *   owned a hostel when isn't recorded, so an admin's entry from a previous owner's time after their last own entry
+ *   still reaches the new owner (TODO.md, before building a hostel handover). Edits whose author was erased stay out.
+ * - An admin's export carries none of this from hostels the admin doesn't own: those rows are the owners' business
+ *   records, and the only thing of the admin's in them, that the admin made them and when, is already on the audit
+ *   trail, the platform's record of its staff's work.
+ */
+async function ownerRecords(user: User, joinedAt: Date, hostelIds: string[]) {
+  const db = getDb();
+  const e = schema.hostelExpenses;
+  const c = schema.listingChanges;
+  const u = schema.users;
+  const isAdmin = user.role === 'admin';
+  const [myExpenses, myEdits, theirExpenses, theirEdits] = await Promise.all([
+    isAdmin && !hostelIds.length ? [] : db.select().from(e).where(and(eq(e.createdBy, user.id), isAdmin ? inArray(e.hostelId, hostelIds) : undefined)),
+    isAdmin && !hostelIds.length ? [] : db.select().from(c).where(and(eq(c.changedBy, user.id), isAdmin ? inArray(c.hostelId, hostelIds) : undefined)),
+    hostelIds.length
+      ? db
+          .select({ row: e, role: u.role })
+          .from(e)
+          .innerJoin(u, eq(u.id, e.createdBy))
+          .where(and(inArray(e.hostelId, hostelIds), ne(e.createdBy, user.id)))
+      : [],
+    hostelIds.length
+      ? db
+          .select({ row: c, role: u.role })
+          .from(c)
+          .innerJoin(u, eq(u.id, c.changedBy))
+          .where(and(inArray(c.hostelId, hostelIds), ne(c.changedBy, user.id)))
+      : [],
+  ]);
+  // Per hostel, the newest entry by a non-admin who isn't me, in either table: my time as owner began after it.
+  const lastOther = new Map<string, number>();
+  for (const { row, role } of [...theirExpenses, ...theirEdits]) {
+    if (role !== 'admin') lastOther.set(row.hostelId, Math.max(lastOther.get(row.hostelId) ?? 0, row.createdAt.getTime()));
+  }
+  const inMyTime = ({ row, role }: { row: Authored; role: string }) =>
+    role === 'admin' && row.createdAt >= joinedAt && row.createdAt.getTime() > (lastOther.get(row.hostelId) ?? 0);
+  const byTime = (a: Authored, b: Authored) => a.createdAt.getTime() - b.createdAt.getTime();
+  return {
+    expenses: [...myExpenses, ...theirExpenses.filter(inMyTime).map((x) => x.row)].sort(byTime),
+    listingChanges: [...myEdits, ...theirEdits.filter(inMyTime).map((x) => x.row)].sort(byTime),
   };
 }
 

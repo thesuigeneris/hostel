@@ -157,7 +157,7 @@ async function findOrCreateUser(
   }
   await db
     .insert(u)
-    .values({ id: newId('usr'), phone, name: name ?? '', role: resolveRole(phone, null, true, requested), phoneVerifiedAt: opts.verifiedAt })
+    .values({ id: newId('usr'), phone, name: name ?? '', role: resolveRole(phone, null, true, requested), phoneVerifiedAt: opts.verifiedAt, createdAt: clock.now() })
     .onConflictDoNothing({ target: u.phone });
   const [created] = await db.select().from(u).where(eq(u.phone, phone)).limit(1);
   return toUser(created!);

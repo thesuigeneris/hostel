@@ -87,7 +87,10 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
       plan (`owner_plans`, one row per hostel) and partner record (`partner_applications`) to whoever owns it now, so
       after a handover the new owner would see the plan's start and trial dates and the inspector's notes from before.
       The handover should either start a new plan row and close open applications, or record ownership periods so the
-      export can cut there. Payouts, owner bills, expenses and listing edits already follow the person.
+      export can cut there. Payouts and owner bills already follow the person. Expenses and listing edits go to the
+      person who entered them as owner, and an admin's entries go to whoever owns the hostel now, cut only at the new
+      owner's sign-up and at the previous owner's last entry: an admin's entry from the previous owner's time after
+      that would still reach the new owner. Recording ownership periods closes this too.
 - [ ] **Email and SMS notifications:** none exist. SMS is used only for sign-in codes (MSG91); rent rises, unpaid bills
       and plan endings are shown in the app only. Sending needs a provider account and its cost approved.
 
