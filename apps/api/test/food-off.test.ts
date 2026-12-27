@@ -30,7 +30,7 @@ const hostelFood = async (hostelId = home.hostel.id) => {
 };
 
 describe('turning food off', () => {
-  test('is refused while a resident eats on their plan, and the next bill keeps charging no meal that is not served', async () => {
+  test('is refused while a resident eats on their plan', async () => {
     const t = await newTenant('Asha');
     await activeSubscriber(t.token, home.hostel.id, home.rooms[0]!.id, 'full');
     const refused = await foodOff();

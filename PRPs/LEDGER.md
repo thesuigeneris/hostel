@@ -1323,9 +1323,12 @@ with a resident on the full plan, and the next bill still charged ₹6,000 for f
 with the count of plans that still eat, until every such plan is without food. That is the safe default: no bill
 changes on its own. Whether an owner may close the kitchen and move residents to the plan without food is an open
 product question (see `TODO.md`).
-Gates: typecheck 4/4, lint 585 files, shared 131, web unit 29, mobile 80, API 558/558. Browser suites not run.
+Gates: typecheck 4/4, lint 587 files, shared 131, web unit 29, mobile 80, API 564/564. Browser suites not run.
+An independent review of the fix found one gap, closed in the same branch: a late payment could bring back an expired
+plan with food after food was turned off (FOOD-OFF-REVIVE). It found no lock-order cycle from the new shared reads.
 
 | Id | Requirement | Implementation | Test | Status |
 |---|---|---|---|---|
 | FOOD-OFF | Food can be turned off only when no open plan at the hostel has food or a scheduled change to food, and no plan is moving in with food; turning it on is never refused | `listings.ts` `updateHostel`; `food-plan-state.ts` `plansEatingAt` | `food-off.test.ts` (5). Red: three failed on `dev` (the save returned 200) | verified |
-| FOOD-OFF-RACE | A new plan, food change or move with food and food being turned off can't both win | the hostel row read `FOR SHARE` in `billing.ts` `subscribe`, `food-plan.ts` `scheduleFoodChange`, `moves.ts` `scheduleMove`; `FOR UPDATE` in `updateHostel` | `food-off.test.ts` › a new plan with food and food turned off at the same moment (2). Red: the "food off first" case failed with the subscribe read unlocked | verified for subscribe; food change and move by the same lock, not raced in a test |
+| FOOD-OFF-RACE | A new plan, food change or move with food and food being turned off can't both win | the hostel row read `FOR SHARE` in `billing.ts` `subscribe`, `food-plan.ts` `scheduleFoodChange`, `moves.ts` `scheduleMove`; `FOR UPDATE` in `updateHostel` | `food-off.test.ts` › a new plan with food and food turned off at the same moment (2). Red: the "food off first" case failed with the subscribe read unlocked | verified; `food-off-races.test.ts` races the move and the food change in both orders, and a stress run of food changes, moves and food-off saves at once ends with no error |
+| FOOD-OFF-REVIVE | A payment after a plan's bed hold expired brings back no plan with food at a hostel that no longer serves it; the payment becomes a refund due | `payments.ts` `reviveExpiredPlan` (hostel read `FOR SHARE`, refuses a food plan where food is off) | `food-off-revive.test.ts`. Red: failed before the fix (the plan came back with ₹6,000 of food on its bills) | verified |
