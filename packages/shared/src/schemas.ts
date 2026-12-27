@@ -75,6 +75,8 @@ export const updateMeSchema = z
   .object({
     name: z.string().trim().min(1).max(80),
     email: z.string().trim().email().max(200).nullable(),
+    emailReminders: z.boolean(),
+    smsReminders: z.boolean(),
   })
   .partial();
 export type UpdateMeInput = z.input<typeof updateMeSchema>;

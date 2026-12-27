@@ -125,6 +125,9 @@ export type User = {
   phoneVerified: boolean;
   hasPassword: boolean;
   isDemo: boolean;
+  /** Bill reminders by email and by text (new bill, overdue bill). Notices that change what they pay are always sent. */
+  emailReminders: boolean;
+  smsReminders: boolean;
   /** Hostels this person helps run on an owner's team (PRP-23); sent by `GET /me` only. */
   teamHostels?: number;
 };

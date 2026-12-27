@@ -15,6 +15,8 @@ export function toUser(r: Row<typeof schema.users>): User {
     phoneVerified: r.phoneVerifiedAt !== null,
     hasPassword: r.passwordHash !== null,
     isDemo: r.isDemo,
+    emailReminders: r.emailReminders,
+    smsReminders: r.smsReminders,
   };
 }
 
