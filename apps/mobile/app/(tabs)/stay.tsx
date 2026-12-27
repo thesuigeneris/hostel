@@ -10,6 +10,7 @@ import {
   rupees,
   SHARING_LABEL,
   weekday,
+  rentChangeText,
 } from '@hostels/shared';
 import { router } from '@/lib/router';
 import { useRef, useState } from 'react';
@@ -140,8 +141,30 @@ export default function MyStay() {
             <StatusBadge status={sub.status} />
           </Row>
           <P>{mine.hostel.area} · {SHARING_LABEL[mine.roomType.sharing]} · {FOOD_PLANS[sub.mealPlan].label}{sub.mealPlan !== 'none' ? ` (${sub.diet})` : ''}</P>
-          <P muted>Member since {dateLabel(sub.startDate)} · this period {dateLabel(mine.currentPeriod.start)} – {dateLabel(mine.currentPeriod.end)} · rent {rupees(mine.roomType.monthlyRent)} /month</P>
-          {sub.cancelAt && <Badge label={`Ends ${dateLabel(sub.cancelAt)} · no more bills`} tone="food" />}
+          <P muted>Member since {dateLabel(sub.startDate)} · this period {dateLabel(mine.currentPeriod.start)} – {dateLabel(mine.currentPeriod.end)} · rent {rupees(mine.rent)} /month</P>
+          {mine.rentChanges.map((c) => (
+            <Card key={`${c.room} ${c.from}`} tone="brand">
+              <P>{rentChangeText(c)}</P>
+            </Card>
+          ))}
+          {sub.cancelAt && <Badge label={`Ends ${dateLabel(sub.cancelAt)} · ${sub.endReason === 'unpaid' ? 'unpaid bills' : 'no more bills'}`} tone="food" />}
+          {sub.endReason === 'unpaid' && <P>The hostel ended your plan for unpaid bills. Pay every overdue bill by that day and your plan goes on.</P>}
+          {sub.status === 'active' && sub.endReason === 'unpaid' && (
+            <Row>
+              <Button
+                small
+                variant="ghost"
+                title="Leave anyway"
+                busy={busyKey === 'cancel'}
+                disabled={!!busyKey}
+                onPress={() =>
+                  confirm('Leave on that day anyway?', "Paying what you owe then settles it and won't keep your plan.", () =>
+                    act('cancel', () => api.me.cancelSubscription(), 'Your plan ends on that day.'),
+                  )
+                }
+              />
+            </Row>
+          )}
           {sub.status === 'pending' && due && <P>Pay the first bill to confirm your bed. Unpaid holds are released after 30 minutes.</P>}
           {mine.cancelledMove && (
             <Card tone="brand">

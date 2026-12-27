@@ -1,8 +1,8 @@
 import type { Context } from 'hono';
-import type { ZodType, ZodTypeDef } from 'zod';
+import type { z } from 'zod';
 import { AppError } from './errors';
 
-function toAppError(error: { issues: { path: (string | number)[]; message: string }[] }) {
+function toAppError(error: { issues: { path: PropertyKey[]; message: string }[] }) {
   return new AppError(
     'validation',
     'Some fields are invalid',
@@ -11,7 +11,7 @@ function toAppError(error: { issues: { path: (string | number)[]; message: strin
   );
 }
 
-export function parse<O, I>(schema: ZodType<O, ZodTypeDef, I>, value: unknown): O {
+export function parse<S extends z.ZodType>(schema: S, value: unknown): z.output<S> {
   const result = schema.safeParse(value);
   if (!result.success) throw toAppError(result.error);
   return result.data;
@@ -29,7 +29,7 @@ function nullCharacterPaths(value: unknown): string[] {
   return found;
 }
 
-export async function parseBody<O, I>(c: Context, schema: ZodType<O, ZodTypeDef, I>): Promise<O> {
+export async function parseBody<S extends z.ZodType>(c: Context, schema: S): Promise<z.output<S>> {
   let body: unknown;
   try {
     body = await c.req.json();
@@ -41,6 +41,6 @@ export async function parseBody<O, I>(c: Context, schema: ZodType<O, ZodTypeDef,
   return parse(schema, body);
 }
 
-export function parseQuery<O, I>(c: Context, schema: ZodType<O, ZodTypeDef, I>): O {
+export function parseQuery<S extends z.ZodType>(c: Context, schema: S): z.output<S> {
   return parse(schema, c.req.query());
 }

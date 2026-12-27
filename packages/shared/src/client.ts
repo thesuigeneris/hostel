@@ -329,6 +329,8 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       copyLastWeek: (id: string, weekStart: string) => request<MenuWeek>(`/owner/hostels/${seg(id)}/menus/${seg(weekStart)}/copy-last`, { method: 'POST' }),
       headcount: (id: string, date?: string) => request<Headcount>(`/owner/hostels/${seg(id)}/headcount`, { query: { date } }),
       subscribers: (id: string) => request<Subscriber[]>(`/owner/hostels/${seg(id)}/subscribers`),
+      endUnpaidPlan: (id: string, subscriptionId: string) =>
+        request<Subscription>(`/owner/hostels/${seg(id)}/subscribers/${seg(subscriptionId)}/end-unpaid`, { method: 'POST' }),
       payouts: () => request<OwnerPayouts>('/owner/payouts'),
       plan: (id: string) => request<OwnerPlanInfo>(`/owner/hostels/${seg(id)}/plan`),
       changePlan: (id: string, plan: OwnerPlanTier) => request<OwnerPlanInfo>(`/owner/hostels/${seg(id)}/plan`, { body: { plan } }),

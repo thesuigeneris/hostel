@@ -23,6 +23,7 @@ export default async function DeleteAccountPage({ searchParams }: Props) {
         <ul className="list-disc space-y-1 pl-5 text-ink-soft">
           <li>Your name, phone number, email and password are erased, and you're signed out everywhere.</li>
           <li>Your posts, replies and likes on hostel boards, and your visit requests, are deleted.</li>
+          <li>You leave any hostel team and shared home; your name and number are erased there too.</li>
           <li>Reviews and issues you wrote stay on the hostel's record, without your name: other residents rely on them.</li>
           <li>Bills and payments are kept, without your name or number, for as long as the law requires.</li>
           <li>You can sign up again with the same number later; it will be a new, empty account.</li>

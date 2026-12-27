@@ -50,7 +50,7 @@ export const FLAT_STATUS_LABEL: Record<FlatStatus | 'expired', string> = {
   expired: 'Expired: renew to show it again',
 };
 
-const rupeesField = (max: number) => z.coerce.number().int().min(0).max(max);
+const rupeesField = (max: number) => z.coerce.number<number>().int().min(0).max(max);
 const day = z.string().refine(isValidDate, 'Use a YYYY-MM-DD date');
 
 const flatFields = z.object({
@@ -63,8 +63,8 @@ const flatFields = z.object({
     area: z.string().trim().min(2).max(60),
     /** Shown only to the lister and reviewers, never in search or on the public page. */
     address: z.string().trim().min(5, 'Add the address (only reviewers see it)').max(300),
-    lat: z.coerce.number().min(-90).max(90).nullable().default(null),
-    lng: z.coerce.number().min(-180).max(180).nullable().default(null),
+    lat: z.coerce.number<number>().min(-90).max(90).nullable().default(null),
+    lng: z.coerce.number<number>().min(-180).max(180).nullable().default(null),
     rent: rupeesField(500_000).refine((n) => n >= 500, 'Rent is at least ₹500 a month'),
     deposit: rupeesField(5_000_000).default(0),
     maintenance: rupeesField(100_000).default(0),
@@ -98,10 +98,10 @@ export type FlatSearchData = z.output<typeof flatSearchSchema>;
 export const flatSearchSchema = z.object({
   area: z.string().trim().max(60).optional(),
   kind: z.enum(FLAT_KINDS).optional(),
-  maxRent: z.coerce.number().int().min(0).max(500_000).optional(),
+  maxRent: z.coerce.number<number>().int().min(0).max(500_000).optional(),
   availableBy: day.optional(),
-  limit: z.coerce.number().int().min(1).max(50).default(20),
-  offset: z.coerce.number().int().min(0).max(10_000).default(0),
+  limit: z.coerce.number<number>().int().min(1).max(50).default(20),
+  offset: z.coerce.number<number>().int().min(0).max(10_000).default(0),
 });
 export type FlatSearch = z.input<typeof flatSearchSchema>;
 

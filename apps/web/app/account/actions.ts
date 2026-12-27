@@ -108,7 +108,7 @@ export async function skipMealAction(form: FormData) {
 
 export async function scheduleMoveAction(form: FormData) {
   await run('/account', async () => (await api()).me.move({ toRoomTypeId: str(form, 'toRoomTypeId'), moveDate: str(form, 'moveDate') }), {
-    ok: 'Move scheduled. Your bed is held and your next bill uses the new rent.',
+    ok: 'Move scheduled. Your bed is held, and the bill of the day you move uses the new rent.',
   });
 }
 

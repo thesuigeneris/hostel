@@ -19,6 +19,9 @@
     "lint": "biome lint ."
   },
   "packageManager": "bun@1.4.4",
+  "overrides": {
+    "postcss": "8.5.31"
+  },
   "devDependencies": {
     "@biomejs/biome": "1.9.4"
   }

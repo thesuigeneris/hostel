@@ -4,6 +4,7 @@ import {
   NO_CREDIT_REASON,
   PASSWORD_MIN_LENGTH,
   PENDING_SUBSCRIPTION_TTL_MINUTES,
+  rentChangeText,
   skipCreditText,
   skipCutoffText,
   visitNextStep,
@@ -81,9 +82,17 @@ export default async function AccountPage({ searchParams }: Props) {
                   <div className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
                     <div><div className="text-ink-muted">Member since</div><div className="font-medium">{dateLabel(sub.startDate)}</div></div>
                     <div><div className="text-ink-muted">This period</div><div className="font-medium">{dateLabel(mine.currentPeriod.start)} – {dateLabel(mine.currentPeriod.end)}</div></div>
-                    <div><div className="text-ink-muted">Rent</div><div className="font-medium">{rupees(mine.roomType.monthlyRent)} /month</div></div>
+                    <div><div className="text-ink-muted">Rent</div><div className="font-medium">{rupees(mine.rent)} /month</div></div>
                   </div>
-                  {sub.cancelAt && <p className="mt-4 rounded-xl bg-bg p-3 text-sm">Your plan ends on {dateLabel(sub.cancelAt)}. No more bills after that.</p>}
+                  {mine.rentChanges.map((c) => (
+                    <p key={`${c.room} ${c.from}`} role="note" className="mt-4 rounded-xl bg-info-soft p-3 text-sm text-info">{rentChangeText(c)}</p>
+                  ))}
+                  {sub.cancelAt && <p className="mt-4 rounded-xl bg-bg p-3 text-sm">Your plan ends on {dateLabel(sub.cancelAt)}. {sub.endReason === 'unpaid' ? 'The hostel ended it for unpaid bills. Pay every overdue bill by that day and your plan goes on.' : 'No more bills after that.'}</p>}
+                  {sub.status === 'active' && sub.endReason === 'unpaid' && (
+                    <form action={cancelSubscriptionAction} className="mt-2">
+                      <SubmitButton variant="ghost" size="sm" confirm="Leave on that day anyway? Paying what you owe then settles it and won't keep your plan.">Leave anyway</SubmitButton>
+                    </form>
+                  )}
                   {mine.cancelledMove && (
                     <p role="note" className="mt-4 rounded-xl bg-info-soft p-3 text-sm text-info">
                       Your move to {mine.cancelledMove.toHostelName} on {dateLabel(mine.cancelledMove.moveDate)} was cancelled — {mine.cancelledMove.cancelReason}.

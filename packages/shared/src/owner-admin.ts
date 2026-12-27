@@ -36,7 +36,7 @@ export const partnerChecklistSchema = z.object({
 
 /** Verifying records the inspection; when a checklist is sent it must cover every standard that applies. */
 export const partnerVerifySchema = z.object({
-  platformFeePct: z.coerce.number().min(0).max(50).default(10),
+  platformFeePct: z.coerce.number<number>().min(0).max(50).default(10),
   checklist: z.array(z.enum(PARTNER_STANDARD_IDS)).max(PARTNER_STANDARDS.length).optional(),
   note: z.string().trim().max(1000).optional(),
 });

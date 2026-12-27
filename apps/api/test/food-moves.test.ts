@@ -167,7 +167,7 @@ describe('moves', () => {
     const t = await newTenant();
     await activeSubscriber(t.token, hostel.id, room.id, 'full');
     setClock('2026-12-05T06:00:00Z');
-    expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-15' } })).status).toBe(201);
+    expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } })).status).toBe(201);
     const del = await call(`/owner/rooms/${dest.rooms[0].id}`, { token: ownerToken, method: 'DELETE' });
     expect(del.body.error).toBe('invalid_state');
   });
@@ -185,16 +185,16 @@ describe('moves', () => {
     expect((await call('/me/invoices', { token: t.token })).body[0].rentAmount).toBe(10000);
 
     expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-05' } })).body.error).toBe('move_not_allowed');
-    const move = await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-08' } });
+    const move = await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } });
     expect(move.status).toBe(201);
     expect(await roomBeds(ownerToken, dest.hostel.id, dest.rooms[0].id)).toBe(0);
     const bills = (await call('/me/invoices', { token: t.token })).body;
     expect(bills[0]).toMatchObject({ periodStart: '2026-12-09', rentAmount: 15000, hostelId: dest.hostel.id });
 
-    const second = await call('/me/moves', { token: t.token, body: { toRoomTypeId: room.id, moveDate: '2026-12-20' } });
+    const second = await call('/me/moves', { token: t.token, body: { toRoomTypeId: room.id, moveDate: '2027-01-09' } });
     expect(second.body.error).toBe('move_not_allowed');
 
-    setClock('2026-12-08T06:00:00Z');
+    setClock('2026-12-09T06:00:00Z');
     expect((await runJobs()).completedMoves).toBe(1);
     expect((await runJobs()).completedMoves).toBe(0);
     const me = await call('/me/subscription', { token: t.token });
@@ -216,12 +216,12 @@ describe('moves', () => {
     await activeSubscriber(t.token, hostel.id, room.id, 'full');
     setClock('2026-12-05T06:00:00Z');
     await runJobs();
-    const move = await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-15' } });
-    // A move inside a period changes that period's room only from the next bill.
-    expect((await call('/me/invoices', { token: t.token })).body[0].rentAmount).toBe(10000);
+    const move = await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } });
+    expect((await call('/me/invoices', { token: t.token })).body[0].rentAmount).toBe(15000);
     expect(await roomBeds(ownerToken, dest.hostel.id, dest.rooms[0].id)).toBe(1);
     const cancelled = await call(`/me/moves/${move.body.id}`, { token: t.token, method: 'DELETE' });
     expect(cancelled.body.status).toBe('cancelled');
+    expect((await call('/me/invoices', { token: t.token })).body[0].rentAmount).toBe(10000);
     expect(await roomBeds(ownerToken, dest.hostel.id, dest.rooms[0].id)).toBe(2);
     expect((await call(`/me/moves/${move.body.id}`, { token: t.token, method: 'DELETE' })).body.error).toBe('move_not_allowed');
   });
@@ -230,7 +230,7 @@ describe('moves', () => {
     const free = await liveHostel(ownerToken, adminToken);
     const t = await newTenant();
     await activeSubscriber(t.token, hostel.id, room.id, 'full');
-    const res = await call('/me/moves', { token: t.token, body: { toRoomTypeId: free.rooms[0].id, moveDate: '2026-11-20' } });
+    const res = await call('/me/moves', { token: t.token, body: { toRoomTypeId: free.rooms[0].id, moveDate: '2026-12-09' } });
     expect(res.body.error).toBe('not_verified');
   });
 
@@ -244,7 +244,7 @@ describe('moves', () => {
     await activeSubscriber(t.token, hostel.id, room.id, 'full');
     setClock('2026-12-05T06:00:00Z');
     await runJobs();
-    expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-08' } })).status).toBe(201);
+    expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } })).status).toBe(201);
 
     const menu = await call('/me/menu?days=7', { token: t.token });
     expect(menu.status).toBe(200);
@@ -258,7 +258,7 @@ describe('moves', () => {
       ['2026-12-05', 'origin', 'Origin first week', 'Origin first week thali'],
       ['2026-12-06', 'origin', 'Origin first week', 'Origin first week thali'],
       ['2026-12-07', 'origin', 'Origin second week', 'Origin second week thali'],
-      ['2026-12-08', 'destination', 'Destination', 'Destination thali'],
+      ['2026-12-08', 'origin', 'Origin second week', 'Origin second week thali'],
       ['2026-12-09', 'destination', 'Destination', null],
       ['2026-12-10', 'destination', 'Destination', null],
       ['2026-12-11', 'destination', 'Destination', 'Destination thali'],

@@ -14,6 +14,9 @@ Each item names what the owner supplies, where it lands in the repository or on 
       seven day refund promise the product already shows (`REFUND_WITHIN_DAYS`, `packages/shared/src/pricing.ts:38`).
 - [ ] **Approved legal text.** The owner, or counsel, reads and approves the privacy notice, the terms and the refunds
       page. Until then `apps/web/app/{privacy,terms,refunds}/page.tsx` render `LegalPending` and promise nothing.
+- [ ] **Money rules.** Read and confirm the rules residents will live by, as written in
+      `docs/superpowers/specs/2026-10-12-hostels-platform-design.md` ("Money rules" and "Cancel"): when a move starts and
+      which rent it is charged at, what happens while bills are unpaid, and how a changed rent reaches a resident.
 - [ ] **Commercial decisions.** The brands behind offers, ONDC buyer registration, and the licensed payment aggregator
       that collects rent. No partner, price or term appears in the product before it is decided.
 
@@ -72,6 +75,11 @@ secrets, never in the repository.
       API's readiness check.
 - [ ] **One live payment and its refund** through the live keys: recorded as live, refunded from the Razorpay
       dashboard and marked refunded in the admin screens.
+
+- [ ] **Error alerts.** A failed request or job is only written to the API's log today. Someone must be told: point a log
+      or uptime service at the container's output (lines from `[jobs] failed` and errors with a stack), or read it daily.
+- [ ] **Bill reminders.** Nothing outside the site and app tells a resident that a bill is made, due or overdue. Decide
+      who does it at launch: the hostel (it has reminders inside the app), or a mail, SMS or push channel still to build.
 
 ## 5. Limits that hold at launch
 

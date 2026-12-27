@@ -119,8 +119,8 @@ describe('a move after the next month was paid early at the current room', () =>
       const refused = await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0]!.id, moveDate } });
       expect(refused.body).toMatchObject({ error: 'move_not_allowed', message: "You've already paid for 9 Dec 2026 to 8 Jan 2027 here. Pick a move date after 8 Jan 2027." });
     }
-    // Inside the paid month itself the move is fine: that month stays with this hostel, the next bill is the new room's.
-    expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0]!.id, moveDate: '2026-12-20' } })).status).toBe(201);
+    // From the month after it is fine: the paid month stays with this hostel, the next bill is the new room's.
+    expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0]!.id, moveDate: '2027-01-09' } })).status).toBe(201);
     const bills = (await call('/me/invoices', { token: t.token })).body as { periodStart: string; status: string; hostelId: string }[];
     expect(bills.find((b) => b.periodStart === '2026-12-09')).toMatchObject({ status: 'paid', hostelId: origin.hostel.id });
   });

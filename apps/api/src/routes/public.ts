@@ -1,4 +1,4 @@
-import { searchSchema, suggestSchema } from '@hostels/shared';
+import { isValidDate, searchSchema, suggestSchema } from '@hostels/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
 import { clientIp } from '../lib/client-ip';
@@ -42,7 +42,7 @@ export const publicRoutes = new Hono<AppEnv>()
     return c.json(await hostelReviews(h.id, { page }));
   })
   .get('/hostels/:slug/menu', async (c) => {
-    const { date } = parseQuery(c, z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }));
+    const { date } = parseQuery(c, z.object({ date: z.string().refine(isValidDate, 'Use a YYYY-MM-DD date').optional() }));
     const h = await liveHostelRow(c.req.param('slug'));
     if (h.partnerStatus !== 'verified') return c.json(null);
     return c.json(await publicMenu(h.id, date));

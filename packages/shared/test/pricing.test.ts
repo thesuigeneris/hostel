@@ -3,13 +3,16 @@ import {
   billingPeriod,
   canChangeSkip,
   computeBill,
+  rentAfterNotice,
   computePayout,
   invoiceGenerationDate,
   isOverdue,
+  moveDates,
   periodContaining,
   planIncludesMeal,
   skipCutoff,
 } from '../src/pricing';
+import { rentChangeText } from '../src/format';
 
 describe('computeBill', () => {
   test('rent + food − credits', () => {
@@ -89,4 +92,38 @@ describe('payouts', () => {
     expect(computePayout(100_000, 10)).toEqual({ grossAmount: 100_000, platformFee: 10_000, netAmount: 90_000 });
     expect(computePayout(14_795, 12.5)).toEqual({ grossAmount: 14_795, platformFee: 1849, netAmount: 12_946 });
   });
+});
+
+describe('moveDates', () => {
+  const plan = { startDate: '2026-11-09', cancelAt: null };
+  test('the first days of the coming periods', () => {
+    expect(moveDates(plan, [], '2026-11-09')).toEqual(['2026-12-09', '2027-01-09', '2027-02-09']);
+    // On the first day of a period it is too late for that period.
+    expect(moveDates(plan, [], '2026-12-09', 1)).toEqual(['2027-01-09']);
+  });
+  test('without periods already paid, and none after the plan ends', () => {
+    const paid = [{ status: 'paid', periodStart: '2026-12-09' }, { status: 'due', periodStart: '2027-01-09' }];
+    expect(moveDates(plan, paid, '2026-12-05', 2)).toEqual(['2027-01-09', '2027-02-09']);
+    expect(moveDates({ ...plan, cancelAt: '2027-01-08' }, [], '2026-11-20')).toEqual(['2026-12-09']);
+    expect(moveDates({ ...plan, cancelAt: '2026-12-08' }, [], '2026-11-20')).toEqual([]);
+  });
+});
+
+describe('rentAfterNotice', () => {
+  test.each([
+    ['nothing changed lately', { listed: 10_000, agreed: 10_000, recent: [] }, 10_000],
+    ['a rise whose notice is over', { listed: 12_000, agreed: 10_000, recent: [] }, 12_000],
+    ['a rise still in its notice', { listed: 12_000, agreed: 10_000, recent: [10_000] }, 10_000],
+    ['a second rise in its notice, the first one over', { listed: 12_000, agreed: 10_000, recent: [11_000] }, 11_000],
+    ['a cut', { listed: 9_000, agreed: 10_000, recent: [10_000] }, 9_000],
+    ['a wrong price put right', { listed: 10_000, agreed: 10_000, recent: [10_000, 100] }, 10_000],
+    ['a rise, then part of it taken back', { listed: 11_000, agreed: 10_000, recent: [10_000, 12_000] }, 10_000],
+  ])('%s', (_, input, rent) => expect(rentAfterNotice(input)).toBe(rent));
+});
+
+test('rentChangeText says which room, the rents and the day', () => {
+  const c = { was: 10_000, rent: 12_000, from: '2027-01-09' };
+  expect(rentChangeText({ ...c, room: 'this' })).toBe("Your rent changes: you pay ₹12,000 /month from your bill of 9 Jan 2027, and ₹10,000 until then.");
+  expect(rentChangeText({ ...c, room: 'new' })).toBe('The rent of the room you are moving to changes from ₹10,000 to ₹12,000 /month. You pay the new rent there from your bill of 9 Jan 2027.');
+  expect(rentChangeText({ ...c, room: 'if_staying' })).toBe("If your move doesn't happen, your rent here is ₹12,000 /month from your bill of 9 Jan 2027, and ₹10,000 until then.");
 });

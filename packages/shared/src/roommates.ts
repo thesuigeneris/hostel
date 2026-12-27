@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isValidMonth } from './time';
 
 /**
  * Finding a roommate (PRP-16). Contact details stay hidden until both people accept; these rules decide who is shown
@@ -18,7 +19,7 @@ export const SMOKING_LABEL: Record<(typeof SMOKING_HABITS)[number], string> = { 
 export const SLEEP_LABEL: Record<(typeof SLEEP_HABITS)[number], string> = { early: 'Early sleeper', late: 'Late sleeper', flexible: 'Flexible hours' };
 export const OCCUPATION_LABEL: Record<(typeof OCCUPATIONS)[number], string> = { student: 'Student', working: 'Working', other: 'Other' };
 
-const monthField = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use YYYY-MM');
+const monthField = z.string().refine(isValidMonth, 'Use YYYY-MM');
 
 export const roommateProfileSchema = z.object({
   gender: z.enum(PERSON_GENDERS),

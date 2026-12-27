@@ -1,6 +1,6 @@
 import { REFUND_WITHIN_DAYS } from './pricing';
 import { istDate } from './time';
-import type { GenderType, NotCounted, PaymentException, PaymentExceptionReason, PaymentMode, SharingType } from './types';
+import type { GenderType, NotCounted, PaymentException, PaymentExceptionReason, PaymentMode, RentChangeNotice, SharingType } from './types';
 
 /** Display helpers shared by the website and the app. Dates are ISO `YYYY-MM-DD` strings in IST. */
 
@@ -116,4 +116,12 @@ export function addressLabel(h: { address: string; area: string; city: string })
 export function phoneLabel(phone: string | null | undefined): string {
   if (!phone) return 'No number';
   return phone.startsWith('deleted:') ? 'Deleted account' : `+91 ${phone}`;
+}
+
+/** The notice of a changed rent, as the website and the app show it. */
+export function rentChangeText(c: RentChangeNotice) {
+  const day = dateLabel(c.from);
+  if (c.room === 'new') return `The rent of the room you are moving to changes from ${rupees(c.was)} to ${rupees(c.rent)} /month. You pay the new rent there from your bill of ${day}.`;
+  if (c.room === 'if_staying') return `If your move doesn't happen, your rent here is ${rupees(c.rent)} /month from your bill of ${day}, and ${rupees(c.was)} until then.`;
+  return `Your rent changes: you pay ${rupees(c.rent)} /month from your bill of ${day}, and ${rupees(c.was)} until then.`;
 }

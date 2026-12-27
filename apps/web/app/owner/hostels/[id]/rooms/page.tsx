@@ -1,4 +1,4 @@
-import { newSaveId, SHARING_TYPES } from '@hostels/shared';
+import { newSaveId, RENT_NOTICE_DAYS, SHARING_TYPES } from '@hostels/shared';
 import { addRoomAction, deleteRoomAction, updateRoomAction } from '@/app/owner/actions';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Card, Field, Flash, Input, Select } from '@/components/ui';
@@ -18,6 +18,7 @@ export default async function RoomsPage({ params, searchParams }: Props) {
     <div className="space-y-6">
       <Flash error={q.error} ok={q.ok} />
       <p className="text-sm text-ink-soft">Update free beds whenever someone moves in or out. Your public page shows the count and when you last changed it.{h.isVerified && ' Partner hostels: beds also update on their own as tenants subscribe and leave.'}</p>
+      <p className="text-sm text-ink-soft">A new rent is the price for new residents at once. Residents with a plan see it in their account: a lower rent is on their next bill, a higher one on their first bill at least {RENT_NOTICE_DAYS} days later.</p>
       {h.roomTypes.map((r) => (
         <Card key={r.id}>
           <form action={updateRoomAction} className="grid items-end gap-3 sm:grid-cols-[1fr_repeat(4,120px)_auto]">

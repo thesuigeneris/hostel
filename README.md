@@ -28,12 +28,22 @@ Postgres (via Drizzle), MSG91 and Razorpay are wired in. Postgres is required. M
 
 ## Setup
 
+The same commands on **Windows** (in PowerShell), **Mac** and **Linux**, from the repository's folder:
+
 ```bash
 bun install
 cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env.local
 bun run db:up        # Postgres 16 on localhost:5432 (creates hostels + hostels_test)
 bun run db:seed      # migrates, then seeds Hyderabad demo data
 ```
+
+- **Bun:** install it the way [bun.sh](https://bun.sh) shows for your system, then check that `bun --version` says 1.4.4 or later.
+- **Windows:** start from a path with an upper case drive letter, such as `E:\hostel`.
+- **Without Docker:** install Postgres 16 with user `postgres` and password `postgres` on port 5432, create the databases
+  `hostels` and `hostels_test`, and leave out `bun run db:up`.
+
+These steps were last run on Linux without Docker (2026-12-26). Windows, Mac and the Docker step were not tried then.
 
 `bun run db:reset` wipes and reseeds.
 

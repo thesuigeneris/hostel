@@ -29,7 +29,11 @@ export const SKIP_CUTOFFS: Record<Meal, { dayOffset: number; hour: number; minut
 export const DEFAULT_PLATFORM_FEE_PCT = 10;
 export const INVOICE_LEAD_DAYS = 5;
 export const OVERDUE_GRACE_DAYS = 7;
+/** With this many monthly bills overdue the hostel may end the plan (India's Model Tenancy Act 2021, section 21(2)(b): two months of arrears). */
+export const OVERDUE_BILLS_TO_END_PLAN = 2;
 export const PENDING_SUBSCRIPTION_TTL_MINUTES = 30;
+/** A resident with a plan pays a higher rent only on a bill that starts at least this many days after the owner raised it. */
+export const RENT_NOTICE_DAYS = 30;
 /**
  * What a payer is told when a payment arrives too late to use (the bed hold expired and the bed went, the bill was
  * waived): the refund reaches them within this many days. Not in the specs; confirm with the owner (open question in
@@ -72,6 +76,16 @@ export function computeBill(input: { rent: number; mealPlan: MealPlan; skipCredi
   };
 }
 
+/**
+ * The rent on a resident's next bill when the owner changed the room's price. `listed` is the price now, `agreed` what
+ * they last paid here, `recent` the prices replaced within the notice period. A price that went down applies at once.
+ * One that went up waits its notice: until then they pay the lowest price of that time, but not less than before, so a
+ * wrong price corrected a minute later changes nothing.
+ */
+export function rentAfterNotice({ listed, agreed, recent }: { listed: number; agreed: number; recent: number[] }): number {
+  return Math.max(Math.min(agreed, listed), Math.min(listed, ...recent));
+}
+
 export type BillingPeriod = { index: number; start: ISODate; end: ISODate };
 
 /** Period n runs from start + n months to the day before start + (n+1) months. */
@@ -88,6 +102,26 @@ export function periodContaining(subscriptionStart: ISODate, date: ISODate): Bil
   let index = 0;
   while (billingPeriod(subscriptionStart, index + 1).start <= date) index++;
   return billingPeriod(subscriptionStart, index);
+}
+
+/**
+ * The days a move can start on: the first day of each coming period, so every whole-month bill is for the room the
+ * person lives in. Left out: periods already paid for the present room, and what comes after the plan ends.
+ */
+export function moveDates(
+  plan: { startDate: ISODate; cancelAt: ISODate | null },
+  invoices: { status: string; periodStart: ISODate }[],
+  today: ISODate,
+  count = 3,
+): ISODate[] {
+  const paid = invoices.filter((i) => i.status === 'paid').map((i) => i.periodStart);
+  const dates: ISODate[] = [];
+  for (let n = periodContaining(plan.startDate, today).index + 1; dates.length < count; n++) {
+    const { start } = billingPeriod(plan.startDate, n);
+    if (plan.cancelAt && start > plan.cancelAt) break;
+    if (!paid.some((p) => p >= start)) dates.push(start);
+  }
+  return dates;
 }
 
 /** The bill for a period is generated this many days before it starts. Period 0 is billed at subscribe time. */

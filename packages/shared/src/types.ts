@@ -277,6 +277,8 @@ export type Subscription = {
   status: SubscriptionStatus;
   startDate: ISODate;
   cancelAt: ISODate | null;
+  /** Set when the hostel ended the plan for unpaid bills. Paying them before `cancelAt` keeps the plan. */
+  endReason: 'unpaid' | null;
   createdAt: string;
 };
 
@@ -539,6 +541,10 @@ export type MySubscription = {
   subscription: Subscription;
   hostel: { id: string; slug: string; name: string; area: string };
   roomType: RoomType;
+  /** What this plan pays in rent this month. The room's own price can be higher already: a rise waits its notice. */
+  rent: number;
+  /** Coming bills with another rent, in this room and in the one they move to, so a rise is known before it is charged. */
+  rentChanges: RentChangeNotice[];
   currentPeriod: { index: number; start: ISODate; end: ISODate };
   invoices: Invoice[];
   scheduledMove: MoveView | null;
@@ -546,6 +552,15 @@ export type MySubscription = {
   cancelledMove: MoveView | null;
   /** A food plan or diet change waiting for its first bill. */
   scheduledFoodChange: FoodPlanChange | null;
+};
+
+export type RentChangeNotice = {
+  /** The rent before it: of the bill before, or, in the room of a planned move, the one it was agreed at. */
+  was: number;
+  rent: number;
+  from: ISODate;
+  /** `new` is the room of a planned move, `if_staying` this room from the day of that move on. */
+  room: 'this' | 'new' | 'if_staying';
 };
 
 export type FoodPlanChange = {
@@ -710,6 +725,8 @@ export type Subscriber = {
   subscription: Subscription;
   user: { id: string; name: string; phone: string };
   sharing: SharingType;
+  /** Bills more than a week past their due date; null when there are none. */
+  overdue: { bills: number; amount: number; since: ISODate } | null;
 };
 export type PayoutView = Payout & { hostelName: string };
 export type OwnerPayouts = {

@@ -4,7 +4,7 @@ Rewritten 2026-11-13 after verifying the live repository, GitHub and the test su
 
 ## 0. Start here: where everything is
 
-All work is on GitHub (`thesuigeneris/hostel`) and **merged into `main`**. All 15 PRs (#1–#15) are merged; none are open.
+All work is in this repository on GitHub and **merged into `main`**. All 15 PRs (#1–#15) are merged; none are open.
 
 | Branch | Commit | Note |
 |---|---|---|
@@ -33,7 +33,6 @@ Specs (the personas addendum wins on conflicts): `docs/superpowers/specs/2026-10
 ## 2. Repository and Git state (verified 2026-11-13)
 
 - `main` = `b58a0e9` (production); `dev` = `main` + docs/test commits. Migrations `0000`–`0016` on `dev` (`0014`–`0016`: the three product gaps).
-- `mudgala5540/Hostel` (the owner's other account) is an **empty repo**: no commits, branches or PRs. Pushing there was refused by the permission classifier; ask the owner if it is wanted.
 - `CLAUDE.md` says no merges/PRs/deployments without the owner's approval; the owner has approved merging to `main` and pushing to `dev` for this body of work. For anything new, ask first.
 - Commit trailers: follow the attribution instruction given in the session (earlier commits carry `Co-Authored-By` and `Claude-Session` lines).
 

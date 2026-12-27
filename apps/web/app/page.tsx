@@ -46,7 +46,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Can I move to another hostel?',
-    a: 'Yes, between partner hostels. The new room’s rent applies from your next bill. There’s no fee.',
+    a: 'Yes, between partner hostels. You move on the first day of one of your billing months, and that month’s bill is for the new room. There’s no fee.',
   },
   {
     q: 'How do I cancel?',
