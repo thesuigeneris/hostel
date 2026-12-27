@@ -73,7 +73,14 @@ export async function verifyPaymentAction(invoiceId: string, payment: { razorpay
 }
 
 export async function updateProfileAction(form: FormData) {
-  await run('/account', async () => (await api()).me.update({ name: str(form, 'name'), email: str(form, 'email') || null }), { ok: 'Profile saved' });
+  const input = {
+    name: str(form, 'name'),
+    email: str(form, 'email') || null,
+    // An unticked box is not sent at all, so absent means off.
+    emailReminders: form.get('emailReminders') === 'on',
+    smsReminders: form.get('smsReminders') === 'on',
+  };
+  await run('/account', async () => (await api()).me.update(input), { ok: 'Profile saved' });
 }
 
 /** Passwords are used exactly as typed (never trimmed). */

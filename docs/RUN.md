@@ -144,6 +144,65 @@ they change):
 4. **Self-hosted tiles** (e.g. an OpenStreetMap extract for Telangana served by your own tile server): no per-request
    cost, but a server to run.
 
+## Notifications (email and text messages, ₹0 by default)
+
+Residents are told outside the app when something changes what they pay or where they live. Each event is written to
+the `notifications` outbox in the same transaction as the change (a change that fails tells nobody), once per event and
+channel, and the background jobs send what is queued every 15 minutes (`apps/api/src/services/notifications.ts`).
+
+| Event | When | Who | Can be turned off |
+|---|---|---|---|
+| New bill | the monthly job makes it (5 days before it starts), with amount and due date | the resident | yes, per channel |
+| Overdue bill | the day it is 8 days past due (looks back a week, so old bills are never a backlog) | the resident | yes, per channel |
+| Rent rise | the owner raises a room's rent: the old and new rent and the first bill it reaches | each resident with a plan there | no |
+| Plan ended for unpaid bills | the owner ends it: the last day and the amount that keeps the plan | the resident | no |
+| Move cancelled | we cancel a scheduled move (the destination closed, or the plan was ended), with the reason | the resident | no |
+| Money owed back | a payment could not be used (not for simulated payments) | the payer (resident or owner) | no |
+
+Who gets what: email only to an address on the account; a text only to a phone proved with a sign-in code; never to
+seeded demo people or deleted accounts; nothing at all on a demo instance (`APP_MODE=demo`). The address is read when the
+message is sent and never stored in the outbox. Residents turn bill reminders off on their account page (`emailReminders`,
+`smsReminders` on `PATCH /me`). A failed send is tried 5 times (after 1 min, 5 min, 30 min and 2 h), then marked
+`failed`; errors are stored with addresses and long numbers masked. Finished rows are deleted after 180 days, with the
+account when it is deleted, and are in the person's data export.
+
+**Drivers.** `NOTIFY_EMAIL_DRIVER` is `log`, `off` or `smtp`; `NOTIFY_SMS_DRIVER` is `log`, `off` or `msg91`. Unset
+means `log` in development and tests (the message is recorded and a masked line printed; nothing is sent) and `off` in
+production (rows are marked `skipped`). With `NODE_ENV=production` the API refuses to start on the `log` driver, an
+unknown driver, a chosen driver missing its settings, or SMTP/MSG91 template settings without their driver.
+
+**Email by SMTP.** Any provider with an SMTP endpoint works (a transactional mail service's free tier, or your own
+server). Set `NOTIFY_EMAIL_DRIVER=smtp`, `SMTP_HOST`, `SMTP_FROM` (`bills@hostels.example` or
+`Hostels <bills@hostels.example>`, on a domain whose SPF and DKIM the provider has verified, or mail lands in spam),
+`SMTP_USER` and `SMTP_PASS` together, and `SMTP_PORT` (default 587, STARTTLS required; or `SMTP_SECURE=1` and 465 for
+TLS from the start; production refuses `SMTP_SECURE=1` on 587 and 465 without it, which can never connect). To try it
+locally without sending, point it at a local test inbox on `localhost`: only a relay on this machine may take the login
+without TLS.
+
+**Texts by MSG91.** Indian operators deliver business texts only when they match a template registered on a DLT
+platform under your registered entity and sender ID. Register one template per message, create a matching MSG91 flow
+template, and set its id in the setting below. Use variables named `var1`, `var2`, … in this order (each at most 30
+characters; longer values are cut). Set `NOTIFY_SMS_DRIVER=msg91` and `MSG91_AUTH_KEY` (with `MSG91_TEMPLATE_ID`, which
+also turns on code login: the two are checked as a pair). The API sends `POST https://control.msg91.com/api/v5/flow`.
+
+| Setting | Variables | Suggested text |
+|---|---|---|
+| `MSG91_NOTIFY_TEMPLATE_BILL_ISSUED` | amount, hostel, due date | Hostels: your bill of ##var1## at ##var2## is due on ##var3##. Pay it in the Hostels app. |
+| `MSG91_NOTIFY_TEMPLATE_BILL_OVERDUE` | amount, due date, hostel | Hostels: your bill of ##var1## due ##var2## at ##var3## is overdue. Please pay it in the Hostels app. |
+| `MSG91_NOTIFY_TEMPLATE_RENT_RISE` | hostel, old rent, new rent, first bill | Hostels: rent for your room at ##var1## goes from ##var2## to ##var3## a month from your bill of ##var4##. |
+| `MSG91_NOTIFY_TEMPLATE_PLAN_ENDED_UNPAID` | hostel, last day, amount overdue | Hostels: your plan at ##var1## ends on ##var2## for unpaid bills. Pay ##var3## overdue by then to keep it. |
+| `MSG91_NOTIFY_TEMPLATE_MOVE_CANCELLED` | destination hostel, move date | Hostels: your move to ##var1## on ##var2## was cancelled. You stay where you are; see the app for why. |
+| `MSG91_NOTIFY_TEMPLATE_REFUND_DUE` | amount | Hostels: ##var1## you paid could not be used and will be refunded to the account you paid from. See the app for details. |
+
+A rent rise that reaches a resident only if their booked move falls through goes by email alone: the template above
+states the rise as certain. Rent-rise messages wait 45 minutes before they go, and every message is checked again just
+before it goes (bill still due, plan still ending, refund still owed, move still cancelled, rise still standing); one
+that is no longer true is kept as `skipped` with the reason.
+
+Check the variable names and length limits against MSG91's and your DLT operator's current rules before registering;
+they have not been tried against a live MSG91 account here. Texts cost money per message: get the owner's approval
+before turning on `msg91` in production.
+
 ## 6. Going live
 
 To run it on a server with Docker (images, HTTPS, backups, upgrades and rollback), follow [DEPLOY.md](DEPLOY.md). The rest of this section is the settings checklist both paths need.
@@ -164,6 +223,7 @@ Before real users, set these in `apps/api/.env` (the API refuses stub OTP and st
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`, with the webhook pointed at `https://<api-host>/webhooks/razorpay`. Every bill records how it was paid: only payments taken with live keys (`rzp_live_…`) count as money in payouts and revenue; `rzp_test_…` keys are recorded as test mode and simulated payments as simulated. The API logs the mode at start (`payments: …`) and reports it as `payments` at `/`. Use different webhook secrets for Razorpay test and live mode. Payments that arrive after their bill closed are listed under **Payments to refund** on the admin billing page: refund them in the Razorpay dashboard, then mark them refunded there.
 - `OTP_PEPPER` and `UPLOAD_SIGNING_SECRET` to two different long random values (at least 32 characters each, e.g. `openssl rand -hex 32`), and `ADMIN_PHONES` to your team's numbers. `UPLOAD_SIGNING_SECRET` signs private photo links and upload receipts, so changing it breaks links already handed out (they last at most 90 minutes) and photos uploaded but not yet attached; changing `OTP_PEPPER` voids codes already sent and restarts every shared rate limit window.
 - `STORAGE=s3` and the five `S3_*` settings to run more than one API instance: photos then live in one shared bucket instead of each machine's `UPLOAD_DIR`. Rate limits for sign-up, login, OTP, writes and uploads, the page view count and the scheduled jobs are already shared through the database, so instances need nothing else in common.
+- `NOTIFY_EMAIL_DRIVER`/`SMTP_*` and `NOTIFY_SMS_DRIVER`/`MSG91_NOTIFY_TEMPLATE_*` to email and text residents (optional: without them, notices stay in the app). See "Notifications" above; a half-set provider stops the API from starting.
 - `TRUST_PROXY=1` when the API sits behind Caddy (the production compose file sets it) or another proxy you run that puts the client's address last in `X-Forwarded-For`. Rate limits (sign-up, login, OTP, writes, uploads, search, page views) count per signed-in person, or per address for people who are signed out; without this every visitor would share the proxy's address. Don't set it on an API reachable directly from the internet. Limits can be tuned with `RATE_LIMITS` (see the README); a `RATE_LIMIT_FACTOR` above 1 is refused in production.
 - `API_PUBLIC_URL`, `WEB_URL` and `CORS_ORIGINS` to the real hostnames, all on HTTPS. `API_PUBLIC_URL` is where browsers and the app load photos from. Photo links are built for each response, so changing it needs no data change (set it to your computer's LAN address to load photos in the app on a phone). The website also reads it when it is built, for the images its Content Security Policy allows, so rebuild the website after changing it.
 

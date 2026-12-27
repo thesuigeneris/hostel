@@ -23,7 +23,7 @@ import {
   updateProfileAction,
 } from '@/app/account/actions';
 import { SubmitButton } from '@/components/SubmitButton';
-import { Back, Badge, Card, Empty, Field, Flash, Input, LinkButton, PageHeader, StatusBadge, Table, Td } from '@/components/ui';
+import { Back, Badge, Card, Checkbox, Empty, Field, Flash, Input, LinkButton, PageHeader, StatusBadge, Table, Td } from '@/components/ui';
 import { api, requireUser } from '@/lib/api';
 import { dateLabel, planLabel, rupees, SHARING_LABEL, titleCase, weekday } from '@/lib/format';
 
@@ -286,6 +286,12 @@ export default async function AccountPage({ searchParams }: Props) {
             <form action={updateProfileAction} className="mt-3 space-y-3">
               <Field label="Name"><Input name="name" defaultValue={user.name} required maxLength={80} /></Field>
               <Field label="Email" hint="Optional."><Input type="email" name="email" defaultValue={user.email ?? ''} /></Field>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-medium">Bill reminders</legend>
+                <Checkbox name="emailReminders" label="By email" defaultChecked={user.emailReminders} />
+                <Checkbox name="smsReminders" label="By text message" defaultChecked={user.smsReminders} />
+                <p className="text-xs text-ink-soft">Rent rises, a plan ending and refunds are always sent.</p>
+              </fieldset>
               <SubmitButton variant="secondary" className="w-full">Save</SubmitButton>
             </form>
           </Card>

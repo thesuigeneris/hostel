@@ -33,6 +33,7 @@ import { isBookable, ownedHostel, planFor, teamRoleAt } from './access';
 import { plansEatingAt } from './food-plan-state';
 import { toHostel, toPhoto, toRoomType } from './mappers';
 import { recordMaterialEdit } from './listing-changes';
+import { notifyRentRise } from './notification-events';
 import { closeApplication, openApplication } from './partners';
 import { switchPlan } from './plan-switch';
 
@@ -184,8 +185,9 @@ export async function updateRoomType(user: User, roomTypeId: string, patch: Room
     const rentChange = patch.monthlyRent !== undefined && patch.monthlyRent !== locked!.monthlyRent ? { rentBefore: locked!.monthlyRent, rentAfter: patch.monthlyRent } : null;
     if (dTotal === 0 && dFree === 0) {
       if (!Object.keys(fields).length) return toRoomType(locked!);
-      if (rentChange) await recordRentChange(tx, room.id, rentChange);
       const [row] = await tx.update(rt).set(fields).where(eq(rt.id, room.id)).returning();
+      // After the update: residents are told the rent their bills will show, read from the room as it now is.
+      if (rentChange) await recordRentChange(tx, room.id, rentChange);
       return toRoomType(row!);
     }
     if (patch.saveId && locked!.lastSaveId === patch.saveId) return toRoomType(locked!);
@@ -206,9 +208,15 @@ export async function updateRoomType(user: User, roomTypeId: string, patch: Room
   });
 }
 
-/** Kept so residents with a plan get notice of a rise (services/plan-rent.ts). Written while the room's row is held. */
+/**
+ * Kept so residents with a plan get notice of a rise (services/plan-rent.ts). Written while the room's row is held, after
+ * the room's new rent is saved.
+ */
 async function recordRentChange(tx: Tx, roomTypeId: string, change: { rentBefore: number; rentAfter: number }) {
-  await tx.insert(schema.rentChanges).values({ id: newId('rch'), roomTypeId, ...change, changedOn: clock.today(), createdAt: clock.now() });
+  const id = newId('rch');
+  await tx.insert(schema.rentChanges).values({ id, roomTypeId, ...change, changedOn: clock.today(), createdAt: clock.now() });
+  // Residents there hear of a rise outside the app too, with the bill it first reaches.
+  await notifyRentRise(tx, { id, roomTypeId, ...change });
 }
 
 function bedChangeRefused(total: number, free: number, held: number, freeNow: number) {

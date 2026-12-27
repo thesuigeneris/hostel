@@ -8,6 +8,9 @@ import { autoCloseResolvedIssues } from './community';
 import { applyDueFoodChanges } from './food-plan';
 import { completeDueMoves } from './moves';
 import { applyPendingPlanChanges, generateOwnerInvoices, refreshSuspensions } from './plans';
+import { enqueueOverdueNotices } from './notification-events';
+import { dispatchNotifications } from './notification-dispatch';
+import { pruneNotifications } from './notifications';
 import { endDueResidencies } from './residents';
 
 export const JOB_INTERVAL_MS = 15 * 60 * 1000;
@@ -22,7 +25,7 @@ async function pruneCredentials(now: Date) {
 }
 
 /** Every job is idempotent (unique constraints and status guards), so running them twice is harmless. */
-export async function runJobs() {
+async function runStateJobs() {
   const today = clock.today();
   const now = clock.now();
   const expiredSubscriptions = await expirePendingSubscriptions(now);
@@ -44,26 +47,54 @@ export async function runJobs() {
     // Wall-clock time, the same clock sign-in judges these by, so a pinned app clock never prunes a live session.
     prunedCredentials: await pruneCredentials(new Date()),
     prunedRateLimits: await pruneRateLimits(now),
+    overdueNotices: await enqueueOverdueNotices(today),
   };
+}
+
+/**
+ * Sends queued messages and prunes old ones. Safe alongside any other run (rows are leased per dispatcher), so it runs
+ * outside the jobs lock: a slow mail or text provider must not hold up the jobs of another instance, like bed holds
+ * running out.
+ */
+async function runNotificationJobs() {
+  const sent = await dispatchNotifications();
+  return {
+    notificationsSent: sent.sent,
+    notificationsRetried: sent.retried,
+    notificationsFailed: sent.failed,
+    notificationsSkipped: sent.skipped,
+    prunedNotifications: await pruneNotifications(clock.now()),
+  };
+}
+
+/** Every job, then the messages, last, so what this run found goes out in the same run. */
+export async function runJobs() {
+  const result = await runStateJobs();
+  return { ...result, ...(await runNotificationJobs()) };
 }
 
 /** Advisory lock key that lets one API instance at a time run the scheduled jobs. */
 export const JOBS_LOCK_KEY = 7_341_002;
 
-/** Runs the jobs while holding the cluster-wide jobs lock, or returns null when another instance holds it. */
+/**
+ * Runs the jobs while holding the cluster-wide jobs lock, or returns null when another instance holds it. Messages are
+ * sent after the lock is given back.
+ */
 export async function runScheduledJobs(): Promise<Awaited<ReturnType<typeof runJobs>> | null> {
+  let result: Awaited<ReturnType<typeof runStateJobs>>;
   const conn = await getDb().$client.reserve();
   try {
     const [row] = await conn<{ locked: boolean }[]>`select pg_try_advisory_lock(${JOBS_LOCK_KEY}) as locked`;
     if (!row?.locked) return null;
     try {
-      return await runJobs();
+      result = await runStateJobs();
     } finally {
       await conn`select pg_advisory_unlock(${JOBS_LOCK_KEY})`;
     }
   } finally {
     conn.release();
   }
+  return { ...result, ...(await runNotificationJobs()) };
 }
 
 let timer: ReturnType<typeof setInterval> | null = null;

@@ -91,8 +91,24 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
       person who entered them as owner, and an admin's entries go to whoever owns the hostel now, cut only at the new
       owner's sign-up and at the previous owner's last entry: an admin's entry from the previous owner's time after
       that would still reach the new owner. Recording ownership periods closes this too.
-- [ ] **Email and SMS notifications:** none exist. SMS is used only for sign-in codes (MSG91); rent rises, unpaid bills
-      and plan endings are shown in the app only. Sending needs a provider account and its cost approved.
+- [x] **Email and SMS notifications** (2026-12-27, branch `feat/notifications`): an outbox written with each change, sent
+      by the jobs through a `log`, SMTP or MSG91 driver; new bill, overdue bill, rent rise, plan ended for unpaid bills,
+      move cancelled, money owed back. ₹0 by default: nothing is sent until a provider is configured. Ledger NOTIFY-*.
+- [ ] **Notifications, still open:** a real SMTP and MSG91 account (owner's accounts and approval of the text cost; the
+      MSG91 flow variable names are untried); the app has no switch for bill reminders yet (the website and `PATCH /me`
+      do); email addresses are not proved before mail is sent to them; owners get no notices of their own platform bills.
+- [x] **Notifications review (reviewer E) fixed** (2026-12-27): batch cap real (materialised CTE), loop within a 2-minute
+      budget, hold re-asserted before each send, tries counted at send start, sends outside the jobs lock; rent rise to
+      people moving into the room and conditional wording (email only) for a rise that applies only if a move falls
+      through; rent rises held 45 minutes and re-checked; every kind re-checked at send time; overdue notices for told
+      bills found however late; no rows for deleted accounts; impossible SMTP TLS/port pairs refused. Ledger NOTIFY-*.
+- [ ] **Notifications, left open after review:**
+      a bill made again for the same month (`regenerateUnpaidFrom` after a move we cancelled, or a food change) is not
+      announced again with its new amount; the old notice, if still queued, is skipped (the bill was replaced) (F7);
+      when a booked move falls through, a rise that applied only if they stayed is not sent again as a plain notice (the
+      email told it conditionally; the app shows it); a send that times out (2 minutes) is tried again and may arrive
+      twice if the provider did deliver it; `pruneNotifications` scans without an index on `updated_at` (fine at
+      current scale); SMTP sends open a new connection each (no pooling).
 
 ## 3. Admin per-screen audit (the gap in `audit-admin.md`)
 

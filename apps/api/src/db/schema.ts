@@ -63,6 +63,9 @@ import {
   HOSTEL_EXPENSE_CATEGORIES,
   HOSTEL_TEAM_ROLES,
   INVITE_KINDS,
+  NOTIFICATION_CHANNELS,
+  NOTIFICATION_KINDS,
+  NOTIFICATION_STATUSES,
   VISIT_OUTCOMES,
   VISIT_STATUSES,
 } from '@hostels/shared';
@@ -109,6 +112,9 @@ export const users = pgTable('users', {
    * any other admin holds it only while their phone is in ADMIN_PHONES.
    */
   adminGrantedAt: timestamp('admin_granted_at', { withTimezone: true }),
+  /** Bill reminders outside the app, per channel. Notices that change what they pay are sent regardless. */
+  emailReminders: boolean('email_reminders').notNull().default(true),
+  smsReminders: boolean('sms_reminders').notNull().default(true),
 });
 
 /** Failed password logins per phone (known or not), so lockouts don't reveal which phones have accounts. */
@@ -1511,3 +1517,49 @@ export const flatReports = pgTable(
   ],
 );
 
+
+// --- notifications -----------------------------------------------------------
+
+export const notificationChannelEnum = pgEnum('notification_channel', NOTIFICATION_CHANNELS);
+export const notificationKindEnum = pgEnum('notification_kind', NOTIFICATION_KINDS);
+export const notificationStatusEnum = pgEnum('notification_status', NOTIFICATION_STATUSES);
+
+/**
+ * The outbox of email and text messages (services/notifications.ts). A row is written in the transaction of the change it
+ * tells about, so a change that rolls back tells nobody, and `dedupe_key` + `channel` is unique, so one event is told once
+ * per channel however often the code that finds it runs. The address is read when it is sent, never stored here.
+ */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    channel: notificationChannelEnum('channel').notNull(),
+    kind: notificationKindEnum('kind').notNull(),
+    /** The event, e.g. `bill_issued:inv_…`. */
+    dedupeKey: text('dedupe_key').notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    /** The values a registered (DLT) text template takes, in order. */
+    smsVars: jsonb('sms_vars').$type<string[]>().notNull().default([]),
+    status: notificationStatusEnum('status').notNull().default('queued'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Set while one dispatcher is sending the row; only that dispatcher may record how it went. */
+    claimId: text('claim_id'),
+    claimedUntil: timestamp('claimed_until', { withTimezone: true }),
+    /** Why the last try failed or why it was skipped, with addresses and long numbers masked. */
+    lastError: text('last_error'),
+    createdAt: createdAt(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('notifications_dedupe').on(t.dedupeKey, t.channel),
+    index('notifications_queued_idx').on(t.nextAttemptAt).where(sql`${t.status} = 'queued'`),
+    index('notifications_user_idx').on(t.userId, t.createdAt),
+    check('notifications_sent_at', sql`(${t.status} = 'sent') = (${t.sentAt} is not null)`),
+  ],
+);

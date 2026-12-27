@@ -26,6 +26,7 @@ import { AppError, notFound } from '../lib/errors';
 import { isBookable, planFor } from './access';
 import { cancelFoodChangesAfter, planOn, scheduledFoodChange, toFoodPlanChange } from './food-plan-state';
 import { toRoomType } from './mappers';
+import { notifyBillIssued, notifyMoveCancelled, notifyPlanEndedUnpaid } from './notification-events';
 import { placeOn, rentOn, rentOutlook } from './plan-rent';
 
 type SubRow = typeof schema.subscriptions.$inferSelect;
@@ -212,7 +213,9 @@ export async function endUnpaidPlan(hostelId: string, subscriptionId: string) {
     if ((overdue?.bills ?? 0) < OVERDUE_BILLS_TO_END_PLAN) {
       throw new AppError('invalid_state', `A plan can be ended for unpaid bills once ${OVERDUE_BILLS_TO_END_PLAN} of them are overdue.`, 409);
     }
-    return toSubscription(await endWithPeriod(tx, sub, 'unpaid'));
+    const ended = await endWithPeriod(tx, sub, 'unpaid');
+    await notifyPlanEndedUnpaid(tx, ended, overdue!);
+    return toSubscription(ended);
   });
 }
 
@@ -437,7 +440,11 @@ async function cancelScheduledMoves(tx: Tx, subscriptionId: string, after?: stri
       ),
     )
     .returning();
-  for (const m of moves) await releaseBed(tx, m.toRoomTypeId);
+  for (const m of moves) {
+    await releaseBed(tx, m.toRoomTypeId);
+    // Moves we cancel for a reason (the plan was ended) are told; one the resident cancels with their plan is not.
+    await notifyMoveCancelled(tx, m);
+  }
 }
 
 /**
@@ -568,7 +575,9 @@ export async function generateUpcomingInvoices(today = clock.today()) {
         const [now] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, sub.id)).for('no key update');
         // Cancelled or ended a moment ago: no bill for a month after its last day.
         if (now?.status !== 'active' || (now.cancelAt && period.start > now.cancelAt)) return null;
-        return createInvoiceForPeriod(tx, now, period);
+        const bill = await createInvoiceForPeriod(tx, now, period);
+        if (bill) await notifyBillIssued(tx, bill);
+        return bill;
       });
       if (row) created++;
     }
