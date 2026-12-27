@@ -173,7 +173,9 @@ unknown driver, a chosen driver missing its settings, or SMTP/MSG91 template set
 server). Set `NOTIFY_EMAIL_DRIVER=smtp`, `SMTP_HOST`, `SMTP_FROM` (`bills@hostels.example` or
 `Hostels <bills@hostels.example>`, on a domain whose SPF and DKIM the provider has verified, or mail lands in spam),
 `SMTP_USER` and `SMTP_PASS` together, and `SMTP_PORT` (default 587, STARTTLS required; or `SMTP_SECURE=1` and 465 for
-TLS from the start). To try it locally without sending, point it at a local test inbox on `localhost`.
+TLS from the start; production refuses `SMTP_SECURE=1` on 587 and 465 without it, which can never connect). To try it
+locally without sending, point it at a local test inbox on `localhost`: only a relay on this machine may take the login
+without TLS.
 
 **Texts by MSG91.** Indian operators deliver business texts only when they match a template registered on a DLT
 platform under your registered entity and sender ID. Register one template per message, create a matching MSG91 flow
@@ -189,6 +191,11 @@ also turns on code login: the two are checked as a pair). The API sends `POST ht
 | `MSG91_NOTIFY_TEMPLATE_PLAN_ENDED_UNPAID` | hostel, last day, amount overdue | Hostels: your plan at ##var1## ends on ##var2## for unpaid bills. Pay ##var3## overdue by then to keep it. |
 | `MSG91_NOTIFY_TEMPLATE_MOVE_CANCELLED` | destination hostel, move date | Hostels: your move to ##var1## on ##var2## was cancelled. You stay where you are; see the app for why. |
 | `MSG91_NOTIFY_TEMPLATE_REFUND_DUE` | amount | Hostels: ##var1## you paid could not be used and will be refunded to the account you paid from. See the app for details. |
+
+A rent rise that reaches a resident only if their booked move falls through goes by email alone: the template above
+states the rise as certain. Rent-rise messages wait 45 minutes before they go, and every message is checked again just
+before it goes (bill still due, plan still ending, refund still owed, move still cancelled, rise still standing); one
+that is no longer true is kept as `skipped` with the reason.
 
 Check the variable names and length limits against MSG91's and your DLT operator's current rules before registering;
 they have not been tried against a live MSG91 account here. Texts cost money per message: get the owner's approval
