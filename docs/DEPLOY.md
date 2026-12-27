@@ -63,6 +63,8 @@ or paid accounts are marked.
    docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod --profile tls up -d
    ```
    Use your `TAG` instead of `latest` if you set one, and the same `API_PUBLIC_URL` and `WEB_URL` as in `deploy/.env.prod`.
+   If you set a map tile provider, add `--build-arg MAP_TILE_URL=… --build-arg MAP_ATTRIBUTION=…` to the website build,
+   as `deploy/compose.prod.yml` does.
 4. **First admin.** Sign up on the website with your phone and a password, then on the server:
    ```bash
    docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod exec api bun run src/scripts/grant-admin.ts <phone>

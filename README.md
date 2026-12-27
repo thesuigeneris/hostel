@@ -69,7 +69,7 @@ The website reads `API_URL` (default `http://localhost:4000`) and `NEXT_PUBLIC_S
 
 Stop each one with Ctrl+C in its terminal.
 
-Ports 4000 or 3000 taken? Set `PORT` in `apps/api/.env` and the same address in `API_URL` in `apps/web/.env.local`, and start the website from its folder on another port: `cd apps/web` then `bunx next dev -p 3300` (`dev:web` always uses 3000).
+Ports 4000 or 3000 taken? For the API, set `PORT` and `API_PUBLIC_URL` (photo links are built from it) in `apps/api/.env`, and the same address in `API_URL` in `apps/web/.env.local`. For the website, set `WEB_URL` (and `CORS_ORIGINS` if you use the app preview) in `apps/api/.env` and `NEXT_PUBLIC_SITE_URL` in `apps/web/.env.local`, then start it from its folder on the new port: `cd apps/web` then `bunx next dev -p 3300` (`dev:web` always uses 3000).
 
 On a physical phone with Expo Go, point the app at your laptop's LAN address for both the API and the website (the website handles bill payment): `EXPO_PUBLIC_API_URL=http://192.168.1.10:4000 EXPO_PUBLIC_WEB_URL=http://192.168.1.10:3000 bun run dev:mobile` on Mac and Linux; in PowerShell, `$env:EXPO_PUBLIC_API_URL="http://192.168.1.10:4000"; $env:EXPO_PUBLIC_WEB_URL="http://192.168.1.10:3000"; bun run dev:mobile`. Expo Go must be on SDK 58. Maps use Leaflet with free OpenStreetMap tiles on the website and in the app (a WebView): no API key anywhere; see `docs/RUN.md`, "Maps". The web preview (`bun --filter @hostels/mobile web`) is for quick checks only; it shows a link instead of the map.
 
@@ -140,7 +140,7 @@ createdb -h localhost -U postgres hostels_test
 bun run db:seed
 ```
 
-Without `-h localhost -U postgres`, `createdb` connects as your own login name, which fails with `role "<you>" does not exist` on Linux and Mac. On Windows, `createdb` is in Postgres's `bin` folder (such as `C:\Program Files\PostgreSQL\16\bin`), which the installer doesn't add to `PATH`: run it by its full path or add that folder. Tests use `hostels_test`, or the database in `TEST_DATABASE_URL`.
+Without `-h localhost -U postgres`, `createdb` connects as your own login name, which fails with `role "<you>" does not exist` unless your login is also a Postgres role (it was not on the Linux machine tried; a Homebrew Postgres on a Mac usually makes one). On Windows, `createdb` is in Postgres's `bin` folder (such as `C:\Program Files\PostgreSQL\16\bin`), which the installer doesn't add to `PATH`: run it by its full path or add that folder. Tests use `hostels_test`, or the database in `TEST_DATABASE_URL`.
 
 After you change the schema, generate a migration and apply it:
 
@@ -201,7 +201,7 @@ bun --filter @hostels/web e2e   # Playwright golden path + persona flows (see do
 bun --filter @hostels/web e2e:fresh   # same, on a freshly reset hostels_e2e database
 ```
 
-The browser tests need Chromium once: `cd apps/web` then `bunx playwright install chromium`. `e2e` uses the API on port 4000 and the website on 3000 (it starts them if they aren't running); `e2e:fresh` needs `createdb -h localhost -U postgres hostels_e2e` once and uses ports 4200 and 3200.
+The browser tests need Chromium once: `cd apps/web` then `bunx playwright install chromium`. `e2e` uses the API on port 4000 and the website on 3000 (it starts them if they aren't running); `e2e:fresh` needs `createdb -h localhost -U postgres hostels_e2e` once (with only Docker: `docker compose exec postgres createdb -U postgres hostels_e2e`) and uses ports 4200 and 3200.
 
 ## Project structure
 

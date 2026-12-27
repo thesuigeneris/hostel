@@ -169,7 +169,7 @@ docker compose exec postgres createdb -U postgres hostels_scale    # once
 Browser tests (about 5 minutes; they build the website and use their own database and ports, so your data is safe):
 
 ```bash
-(cd apps/web && ./node_modules/.bin/playwright install chromium)   # once; the pinned Playwright, not bunx
+(cd apps/web && ./node_modules/.bin/playwright install chromium)   # once; the pinned Playwright (from apps/web, `bunx playwright install chromium` runs the same one)
 docker compose exec postgres createdb -U postgres hostels_e2e     # once (or: createdb -h localhost -U postgres hostels_e2e)
 (cd apps/web && bun run e2e:fresh)
 ```
