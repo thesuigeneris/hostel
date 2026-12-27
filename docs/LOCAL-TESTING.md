@@ -34,7 +34,9 @@ The example settings are ready for local use: OTP texts and payments are simulat
 logins are on.
 
 **Without Docker:** install Postgres 16 with user `postgres` / password `postgres` on port 5432, then
-`createdb hostels` and `createdb hostels_test`, and skip `bun run db:up`.
+`createdb -h localhost -U postgres hostels` and `createdb -h localhost -U postgres hostels_test` (password `postgres`;
+on Windows `createdb` is in Postgres's `bin` folder), and skip `bun run db:up`. A bare `createdb hostels` connects as
+your own login name and fails with `role "<you>" does not exist`.
 
 ## 3. Start it
 
@@ -51,6 +53,8 @@ For the app on a phone, use your laptop's LAN address (find it with `ipconfig ge
 ```bash
 EXPO_PUBLIC_API_URL=http://192.168.1.10:4000 EXPO_PUBLIC_WEB_URL=http://192.168.1.10:3000 bun run dev:mobile
 ```
+
+In PowerShell, set each variable first: `$env:EXPO_PUBLIC_API_URL="http://192.168.1.10:4000"`, the same for `EXPO_PUBLIC_WEB_URL`, then `bun run dev:mobile`.
 
 ## 4. Log in
 
@@ -166,7 +170,7 @@ Browser tests (about 5 minutes; they build the website and use their own databas
 
 ```bash
 (cd apps/web && ./node_modules/.bin/playwright install chromium)   # once; the pinned Playwright, not bunx
-docker compose exec postgres createdb -U postgres hostels_e2e     # once (or: createdb hostels_e2e)
+docker compose exec postgres createdb -U postgres hostels_e2e     # once (or: createdb -h localhost -U postgres hostels_e2e)
 (cd apps/web && bun run e2e:fresh)
 ```
 

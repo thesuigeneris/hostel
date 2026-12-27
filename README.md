@@ -41,13 +41,19 @@ bun run db:seed      # migrates, then seeds Hyderabad demo data
 - **Bun:** install it the way [bun.sh](https://bun.sh) shows for your system, then check that `bun --version` says 1.4.4 or later.
 - **Windows:** start from a path with an upper case drive letter, such as `E:\hostel`.
 - **Without Docker:** install Postgres 16 with user `postgres` and password `postgres` on port 5432, create the databases
-  `hostels` and `hostels_test`, and leave out `bun run db:up`.
+  `hostels` and `hostels_test` (see [Postgres + Drizzle](#postgres--drizzle) for the commands), and leave out `bun run db:up`.
+- **"Blocked 1 postinstall"** after `bun install` is expected: Bun skips the Biome package's install script, and
+  `bun run lint` works without it.
 
-These steps were last run on Linux without Docker (2026-12-26). Windows, Mac and the Docker step were not tried then.
+These steps were last run on 2026-12-27, from a fresh clone of `dev` on Linux (Ubuntu 24.04, Bun 1.4.5, local
+Postgres 16): install, both `.env` copies, `createdb`, `db:seed`, the API and the website, typecheck, lint and all unit
+tests passed. `bun run db:up` was checked with Docker on another host port (5432 was taken by the local Postgres). The
+browser tests (`e2e`) were not run: Chromium could not be downloaded in that environment. Windows and Mac were not
+tried; their steps were only read through.
 
 `bun run db:reset` wipes and reseeds.
 
-Demo logins (OTP `123456`): admin `9000000001`, owner `9000000002` (six partner hostels), tenant `9000000003` (three weeks into a plan, with issues and posts at Sunrise Residency). More tenants: `9000000100` to `9000000113`.
+Demo logins (OTP `123456`): admin `9000000001`, staff `9000000006`, owner `9000000002` (six partner hostels), tenant `9000000003` (three weeks into a plan, with issues and posts at Sunrise Residency). More tenants: `9000000100` to `9000000113`.
 
 Background jobs (expire unpaid plans, generate bills, complete moves, end cancelled plans, owner bills, plan changes, auto-close issues) run inside the API on startup and every 15 minutes. Set `JOBS=off` to disable them; admins can also trigger them with `POST /admin/jobs/run`. Uploaded photos are stored under `apps/api/uploads` (override with `UPLOAD_DIR`).
 
@@ -61,7 +67,11 @@ bun run dev:mobile   # Expo
 
 The website reads `API_URL` (default `http://localhost:4000`) and `NEXT_PUBLIC_SITE_URL` (default `http://localhost:3000`); see `apps/web/.env.example`. It keeps the session token in an httpOnly cookie and talks to the API only from the server, so the API needs no CORS entry for it. Log in with a demo phone above; each role lands on its own home (`/account`, `/owner`, `/admin`).
 
-On a physical phone with Expo Go, point the app at your laptop's LAN address for both the API and the website (the website handles bill payment): `EXPO_PUBLIC_API_URL=http://192.168.1.10:4000 EXPO_PUBLIC_WEB_URL=http://192.168.1.10:3000 bun run dev:mobile`. Expo Go must be on SDK 58. Maps use Leaflet with free OpenStreetMap tiles on the website and in the app (a WebView): no API key anywhere; see `docs/RUN.md`, "Maps". The web preview (`bun --filter @hostels/mobile web`) is for quick checks only; it shows a link instead of the map.
+Stop each one with Ctrl+C in its terminal.
+
+Ports 4000 or 3000 taken? Set `PORT` in `apps/api/.env` and the same address in `API_URL` in `apps/web/.env.local`, and start the website from its folder on another port: `cd apps/web` then `bunx next dev -p 3300` (`dev:web` always uses 3000).
+
+On a physical phone with Expo Go, point the app at your laptop's LAN address for both the API and the website (the website handles bill payment): `EXPO_PUBLIC_API_URL=http://192.168.1.10:4000 EXPO_PUBLIC_WEB_URL=http://192.168.1.10:3000 bun run dev:mobile` on Mac and Linux; in PowerShell, `$env:EXPO_PUBLIC_API_URL="http://192.168.1.10:4000"; $env:EXPO_PUBLIC_WEB_URL="http://192.168.1.10:3000"; bun run dev:mobile`. Expo Go must be on SDK 58. Maps use Leaflet with free OpenStreetMap tiles on the website and in the app (a WebView): no API key anywhere; see `docs/RUN.md`, "Maps". The web preview (`bun --filter @hostels/mobile web`) is for quick checks only; it shows a link instead of the map.
 
 ## Configuration
 
@@ -70,8 +80,10 @@ This section is the reference for every setting. For the step-by-step run and th
 To see what is live, check the API's startup lines or `GET /`:
 
 ```json
-{ "db": "up", "razorpay": "stub", "msg91": "stub", "devMode": true }
+{ "ok": true, "service": "hostels-api", "version": "0.2.0", "db": "up", "razorpay": "stub", "payments": "simulated", "msg91": "stub", "devMode": true }
 ```
+
+`msg91` is `off` in production without MSG91 keys (password login only). Without Razorpay keys, `payments` reads `simulated` and `devMode` reads `true` even in production, although a production standard instance refuses simulated payments.
 
 ### Environment variables
 
@@ -95,6 +107,8 @@ To see what is live, check the API's startup lines or `GET /`:
 | `RATE_LIMITS` | none | Per-rule overrides of the request limits in `apps/api/src/lib/rate-limit.ts`, as `rule=requests/seconds` (e.g. `login=30/600`). Rules: `signup`, `login`, `otp`, `write`, `upload`, `search`, `suggest`, `view`. |
 | `RATE_LIMIT_FACTOR` | `1` | Multiplies every limit. The API and browser tests raise it because all their traffic comes from one machine; production refuses a value above 1. |
 | `UPLOAD_DIR` | `apps/api/uploads` | Where uploaded photos are stored. |
+| `STORAGE` | `local` | `s3` keeps photos in an S3 compatible bucket shared by every API instance instead of `UPLOAD_DIR`. |
+| `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | empty | All five are required with `STORAGE=s3`; production refuses to start without them. See [docs/RUN.md](docs/RUN.md#production-settings). |
 | `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` | empty | Set both to send real OTP texts. See [MSG91](#msg91-otp-texts). |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | empty | Set both for real Razorpay orders and Checkout. See [Razorpay](#razorpay-payments). |
 | `RAZORPAY_WEBHOOK_SECRET` | empty | Verifies `POST /webhooks/razorpay`. Without it every webhook is rejected. |
@@ -121,10 +135,12 @@ Postgres is required. The v0 in-memory store is gone. The schema is in `apps/api
 No Docker? Any local Postgres 16 works. Create the two databases, point `DATABASE_URL` at the first one, then seed:
 
 ```bash
-createdb hostels
-createdb hostels_test
+createdb -h localhost -U postgres hostels        # asks for the password: postgres
+createdb -h localhost -U postgres hostels_test
 bun run db:seed
 ```
+
+Without `-h localhost -U postgres`, `createdb` connects as your own login name, which fails with `role "<you>" does not exist` on Linux and Mac. On Windows, `createdb` is in Postgres's `bin` folder (such as `C:\Program Files\PostgreSQL\16\bin`), which the installer doesn't add to `PATH`: run it by its full path or add that folder. Tests use `hostels_test`, or the database in `TEST_DATABASE_URL`.
 
 After you change the schema, generate a migration and apply it:
 
@@ -181,9 +197,11 @@ In stub mode (no keys), orders get `order_stub_…` ids and the key id `rzp_test
 bun run typecheck
 bun run lint
 bun run test         # API tests run against the hostels_test database
-bun --filter @hostels/web e2e   # Playwright golden path + persona flows (see docs/RUN.md)
+bun --filter @hostels/web e2e   # Playwright golden path + persona flows (see docs/RUN.md; needs Chromium, below)
 bun --filter @hostels/web e2e:fresh   # same, on a freshly reset hostels_e2e database
 ```
+
+The browser tests need Chromium once: `cd apps/web` then `bunx playwright install chromium`. `e2e` uses the API on port 4000 and the website on 3000 (it starts them if they aren't running); `e2e:fresh` needs `createdb -h localhost -U postgres hostels_e2e` once and uses ports 4200 and 3200.
 
 ## Project structure
 
