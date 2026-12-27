@@ -1332,3 +1332,17 @@ plan with food after food was turned off (FOOD-OFF-REVIVE). It found no lock-ord
 | FOOD-OFF | Food can be turned off only when no open plan at the hostel has food or a scheduled change to food, and no plan is moving in with food; turning it on is never refused | `listings.ts` `updateHostel`; `food-plan-state.ts` `plansEatingAt` | `food-off.test.ts` (5). Red: three failed on `dev` (the save returned 200) | verified |
 | FOOD-OFF-RACE | A new plan, food change or move with food and food being turned off can't both win | the hostel row read `FOR SHARE` in `billing.ts` `subscribe`, `food-plan.ts` `scheduleFoodChange`, `moves.ts` `scheduleMove`; `FOR UPDATE` in `updateHostel` | `food-off.test.ts` › a new plan with food and food turned off at the same moment (2). Red: the "food off first" case failed with the subscribe read unlocked | verified; `food-off-races.test.ts` races the move and the food change in both orders, and a stress run of food changes, moves and food-off saves at once ends with no error |
 | FOOD-OFF-REVIVE | A payment after a plan's bed hold expired brings back no plan with food at a hostel that no longer serves it; the payment becomes a refund due | `payments.ts` `reviveExpiredPlan` (hostel read `FOR SHARE`, refuses a food plan where food is off) | `food-off-revive.test.ts`. Red: failed before the fix (the plan came back with ₹6,000 of food on its bills) | verified |
+
+## Owner export scope and the listing form's refused saves (2026-12-27, `fix/owner-export-and-edit-form`)
+
+From the 2026-12-27 review (`docs/reviews/2026-12-27-all-together.md`, note 8) and a report on the website's listing
+form. No code changes a hostel's owner today; the export test simulates a handover by moving `hostels.owner_id`.
+The mobile listing screen already kept its draft on a refused save (`components/owner/HostelForm.tsx` holds the draft
+in state; `useAction.run` catches the error), so it is unchanged.
+Gates at `d55b55e`: typecheck 4/4, lint 588 files, shared 131, web unit 32, mobile 80, API 565/565
+(`TEST_DATABASE_URL=…/hostels_test_owner`). Browser suites not run.
+
+| Id | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| OWNER-EXPORT-SCOPE | An owner's export carries the payouts, owner bills, expenses and listing edits that are theirs, picked by the person (`owner_id`, `created_by`, `changed_by`), so a new owner never sees a previous owner's; the hostel's plan and partner record go to its current owner (who owned it when is not recorded: open in `TODO.md`) | `services/privacy.ts` `exportMyData` | `account-deletion.test.ts` › after a hostel changes hands. Red: failed before the fix (the new owner's export listed the old owner's payout) | verified @d83d478 |
+| WEB-LISTING-KEEP | A save of the website's listing form that the API refuses (409 food still eaten, field problems) shows the reason and keeps every submitted value, on create and edit | `lib/actions.ts` `runKeeping`; `app/owner/actions.ts` `createHostelAction`, `updateHostelAction`; `components/HostelForm.tsx` (`useActionState`) | `apps/web/test/hostel-form.test.ts` (3). Red: with the old actions two failed (redirect to `?error=`, nothing kept) | verified @d55b55e for the actions; the form showing the kept values in a browser is unverified (no browser run on this branch) |
