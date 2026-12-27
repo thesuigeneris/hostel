@@ -1,41 +1,49 @@
 'use client';
 
 import { AREAS, GENDER_TYPES, type Hostel } from '@hostels/shared';
-import { useState } from 'react';
+import { useActionState, useState } from 'react';
+import type { HostelFormState } from '@/app/owner/actions';
 import { ClientPinPicker } from './MapLoader';
 import { SubmitButton } from './SubmitButton';
-import { Field, Input, Select, Textarea } from './ui';
+import { Field, Flash, Input, Select, Textarea } from './ui';
 
 const COMMON_AMENITIES = ['WiFi', 'AC', 'Hot water', 'Laundry', 'Housekeeping', 'Power backup', 'CCTV', 'Parking', 'Gym', 'Study room', 'RO water', 'Lift'];
 const GENDER_LABEL: Record<string, string> = { boys: 'Boys', girls: 'Girls', coliving: 'Co-living' };
 const HYDERABAD = { lat: 17.4435, lng: 78.3772 };
 
-/** Create and edit form for a listing. The map pin fills the hidden lat/lng fields. */
-export function HostelForm({ action, hostel, submitLabel }: { action: (form: FormData) => Promise<void>; hostel?: Hostel; submitLabel: string }) {
+type Action = (prev: HostelFormState, form: FormData) => Promise<HostelFormState>;
+
+/**
+ * Create and edit form for a listing. The map pin fills the hidden lat/lng fields. A refused save hands back what was
+ * sent, and the fields show that rather than the stored listing, so one refused change never undoes the others.
+ */
+export function HostelForm({ action, hostel, submitLabel }: { action: Action; hostel?: Hostel; submitLabel: string }) {
+  const [state, formAction] = useActionState(action, null);
+  const v = state?.values ?? hostel;
   const [pos, setPos] = useState({ lat: hostel?.lat ?? HYDERABAD.lat, lng: hostel?.lng ?? HYDERABAD.lng });
-  const custom = (hostel?.amenities ?? []).filter((a) => !COMMON_AMENITIES.includes(a));
+  const custom = (v?.amenities ?? []).filter((a) => !COMMON_AMENITIES.includes(a));
 
   return (
-    <form action={action} className="space-y-6">
+    <form action={formAction} className="space-y-6">
       {hostel && <input type="hidden" name="hostelId" value={hostel.id} />}
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Hostel name"><Input name="name" required minLength={3} maxLength={80} defaultValue={hostel?.name} placeholder="Sri Sai Comforts" /></Field>
+        <Field label="Hostel name"><Input name="name" required minLength={3} maxLength={80} defaultValue={v?.name} placeholder="Sri Sai Comforts" /></Field>
         <Field label="Who it's for">
-          <Select name="genderType" defaultValue={hostel?.genderType ?? 'boys'}>
+          <Select name="genderType" defaultValue={v?.genderType ?? 'boys'}>
             {GENDER_TYPES.map((g) => <option key={g} value={g}>{GENDER_LABEL[g]}</option>)}
           </Select>
         </Field>
         <Field label="Area">
-          <Input name="area" required list="areas" defaultValue={hostel?.area} placeholder="Gachibowli" />
+          <Input name="area" required list="areas" defaultValue={v?.area} placeholder="Gachibowli" />
           <datalist id="areas">{AREAS.map((a) => <option key={a} value={a} />)}</datalist>
         </Field>
-        <Field label="Street address"><Input name="address" maxLength={300} defaultValue={hostel?.address} placeholder="Plot 12, near DLF gate 2" /></Field>
-        <Field label="Contact phone"><Input name="contactPhone" required inputMode="tel" defaultValue={hostel?.contactPhone} placeholder="98765 43210" /></Field>
-        <Field label="WhatsApp number" hint="Leave empty if it's the same."><Input name="whatsappPhone" inputMode="tel" defaultValue={hostel?.whatsappPhone ?? ''} /></Field>
+        <Field label="Street address"><Input name="address" maxLength={300} defaultValue={v?.address} placeholder="Plot 12, near DLF gate 2" /></Field>
+        <Field label="Contact phone"><Input name="contactPhone" required inputMode="tel" defaultValue={v?.contactPhone} placeholder="98765 43210" /></Field>
+        <Field label="WhatsApp number" hint="Leave empty if it's the same."><Input name="whatsappPhone" inputMode="tel" defaultValue={v?.whatsappPhone ?? ''} /></Field>
       </div>
 
       <Field label="Description" hint="What makes your place good to live in?">
-        <Textarea name="description" maxLength={2000} defaultValue={hostel?.description} />
+        <Textarea name="description" maxLength={2000} defaultValue={v?.description} />
       </Field>
 
       <div>
@@ -52,7 +60,7 @@ export function HostelForm({ action, hostel, submitLabel }: { action: (form: For
         <div className="flex flex-wrap gap-2">
           {COMMON_AMENITIES.map((a) => (
             <label key={a} className="flex cursor-pointer items-center gap-2 rounded-full border border-line bg-surface px-3 py-1.5 text-sm has-[:checked]:border-brand has-[:checked]:bg-brand-soft">
-              <input type="checkbox" name="amenities" value={a} defaultChecked={hostel?.amenities.includes(a)} className="accent-brand" />
+              <input type="checkbox" name="amenities" value={a} defaultChecked={v?.amenities?.includes(a)} className="accent-brand" />
               {a}
             </label>
           ))}
@@ -61,14 +69,15 @@ export function HostelForm({ action, hostel, submitLabel }: { action: (form: For
       </fieldset>
 
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" name="foodAvailable" defaultChecked={hostel?.foodAvailable ?? true} className="accent-brand" />
+        <input type="checkbox" name="foodAvailable" defaultChecked={v?.foodAvailable ?? true} className="accent-brand" />
         We serve food
       </label>
 
       <Field label="House rules" hint="One per line.">
-        <Textarea name="rules" defaultValue={hostel?.rules.join('\n')} placeholder={'Gate closes at 11 pm\nNo smoking inside'} />
+        <Textarea name="rules" defaultValue={v?.rules?.join('\n')} placeholder={'Gate closes at 11 pm\nNo smoking inside'} />
       </Field>
 
+      <Flash error={state?.error} />
       <SubmitButton size="lg" pendingText="Saving…">{submitLabel}</SubmitButton>
     </form>
   );

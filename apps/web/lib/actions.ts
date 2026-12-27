@@ -15,18 +15,29 @@ export function withParam(path: string, key: string, value: string) {
   return `${base}?${params.toString()}`;
 }
 
+type RunOpts<T> = { ok?: string; to?: string | ((result: T) => string) };
+
 /**
  * Runs an API call for a form post. Errors come back to the page as `?error=`, success as `?ok=`
  * (or a redirect to `to`), so forms work without client JavaScript.
  */
-export async function run<T>(back: string, fn: () => Promise<T>, opts: { ok?: string; to?: string | ((result: T) => string) } = {}): Promise<never> {
+export async function run<T>(back: string, fn: () => Promise<T>, opts: RunOpts<T> = {}): Promise<never> {
+  const failed = await runKeeping(back, fn, opts);
+  redirect(withParam(back, 'error', failed.error));
+}
+
+/**
+ * `run` for a long form driven by `useActionState`: a refused call returns its words instead of reloading the page,
+ * so the action can hand the submitted values back and the owner's other edits survive. Success redirects as `run`.
+ */
+export async function runKeeping<T>(back: string, fn: () => Promise<T>, opts: RunOpts<T> = {}): Promise<{ error: string }> {
   let result: T;
   try {
     result = await fn();
   } catch (e) {
     // API answers and an unreachable API come back as plain words on the page; anything else is a real bug.
     const detail = errorText(e);
-    if (detail) redirect(withParam(back, 'error', detail));
+    if (detail) return { error: detail };
     throw e;
   }
   revalidatePath(back.split('?')[0]!);
