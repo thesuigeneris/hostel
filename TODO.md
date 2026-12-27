@@ -81,8 +81,16 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
 - [ ] **Open question for the owner:** when a kitchen closes for good, should the owner be able to move every resident
       to the plan without food from their next bill (with notice), instead of waiting for each resident to change it?
 - [ ] **Open from the 2026-12-27 review** (`docs/reviews/2026-12-27-all-together.md`): free text naming a person stays
-      after deletion in rent reminders, rent records and deposit notes; the owner export picks payouts by hostel, not
-      owner; `billing.ts` is over 600 lines.
+      after deletion in rent reminders, rent records and deposit notes; `billing.ts` is over 600 lines. (The owner
+      export now picks payouts, bills, expenses and listing edits by the person, ledger OWNER-EXPORT-SCOPE.)
+- [ ] **Before building a hostel handover:** who owned a hostel when is not recorded. The export gives the hostel's
+      plan (`owner_plans`, one row per hostel) and partner record (`partner_applications`) to whoever owns it now, so
+      after a handover the new owner would see the plan's start and trial dates and the inspector's notes from before.
+      The handover should either start a new plan row and close open applications, or record ownership periods so the
+      export can cut there. Payouts and owner bills already follow the person. Expenses and listing edits go to the
+      person who entered them as owner, and an admin's entries go to whoever owns the hostel now, cut only at the new
+      owner's sign-up and at the previous owner's last entry: an admin's entry from the previous owner's time after
+      that would still reach the new owner. Recording ownership periods closes this too.
 - [ ] **Email and SMS notifications:** none exist. SMS is used only for sign-in codes (MSG91); rent rises, unpaid bills
       and plan endings are shown in the app only. Sending needs a provider account and its cost approved.
 

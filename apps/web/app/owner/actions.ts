@@ -17,7 +17,7 @@ import {
   type VisitOutcome,
   type VisitStatus,
 } from '@hostels/shared';
-import { num, optional, run, safePath, str, withParam } from '@/lib/actions';
+import { num, optional, run, runKeeping, safePath, str, withParam } from '@/lib/actions';
 import { api } from '@/lib/api';
 import { uploadPhoto } from '@/lib/upload';
 
@@ -41,15 +41,22 @@ function hostelInput(form: FormData): HostelInput {
   };
 }
 
-export async function createHostelAction(form: FormData) {
-  await run('/owner/hostels/new', async () => (await api()).owner.create(hostelInput(form)), {
+/** What the listing form shows after a refused save: the reason, and what the owner sent, so no edit is lost. */
+export type HostelFormState = { error: string; values: HostelInput } | null;
+
+export async function createHostelAction(_prev: HostelFormState, form: FormData): Promise<HostelFormState> {
+  const values = hostelInput(form);
+  const failed = await runKeeping('/owner/hostels/new', async () => (await api()).owner.create(values), {
     to: (h) => `/owner/hostels/${h.id}/rooms?ok=${encodeURIComponent('Listing created. Add your rooms next.')}`,
   });
+  return { ...failed, values };
 }
 
-export async function updateHostelAction(form: FormData) {
+export async function updateHostelAction(_prev: HostelFormState, form: FormData): Promise<HostelFormState> {
   const id = str(form, 'hostelId');
-  await run(`/owner/hostels/${id}`, async () => (await api()).owner.update(id, hostelInput(form)), { ok: 'Saved' });
+  const values = hostelInput(form);
+  const failed = await runKeeping(`/owner/hostels/${id}`, async () => (await api()).owner.update(id, values), { ok: 'Saved' });
+  return { ...failed, values };
 }
 
 export async function submitHostelAction(form: FormData) {
