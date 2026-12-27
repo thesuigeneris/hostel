@@ -5,7 +5,8 @@ import { clock, setClock } from '../src/lib/clock';
 import { type Driver, type EmailMessage, loggedMessages, type SmsMessage, useDriverForTests } from '../src/lib/notify-drivers';
 import { runJobs } from '../src/services/jobs';
 import { notifyBillIssued, notifyRentRise } from '../src/services/notification-events';
-import { dispatchNotifications, enqueue, MAX_ATTEMPTS } from '../src/services/notifications';
+import { dispatchNotifications, MAX_ATTEMPTS } from '../src/services/notification-dispatch';
+import { enqueue } from '../src/services/notifications';
 import { activeSubscriber, admin, liveHostel, liveSubscriber, newOwner, newTenant, payByCheckout, withRazorpay } from './fixtures';
 import { call, resetDb } from './helpers';
 
@@ -241,8 +242,9 @@ describe('their data', () => {
     await getDb().transaction((tx) => enqueue(tx, { userId: me.id, kind: 'refund_due', event: 'refund_due:pay_export', message }));
     await dispatchNotifications();
     const exported = (await call('/me/export', { token: t.token })).body;
+    // No such payment is owed back, so the send-time check skips both; skipped rows are theirs to see all the same.
     expect(exported.messages.map((m: Record<string, unknown>) => [m.channel, m.kind, m.status, m.subject])).toEqual(
-      expect.arrayContaining([['email', 'refund_due', 'skipped', message.subject], ['sms', 'refund_due', 'sent', message.subject]]),
+      expect.arrayContaining([['email', 'refund_due', 'skipped', message.subject], ['sms', 'refund_due', 'skipped', message.subject]]),
     );
     expect(exported.messages[0]).not.toHaveProperty('claimId');
     await call('/auth/otp', { body: { phone: t.phone } });

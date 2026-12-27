@@ -60,6 +60,9 @@ function notificationProblems(e: Env): (string | null)[] {
     else if (!EMAIL_ADDRESS.test(address)) problems.push(`SMTP_FROM is not an email address: "${from}".`);
     problems.push(pairProblem('SMTP_USER', 'SMTP_PASS', e));
     if (isSet(e.SMTP_SECURE) && e.SMTP_SECURE !== '0' && e.SMTP_SECURE !== '1') problems.push(`SMTP_SECURE must be 1 (TLS from the start, port 465) or 0 (got "${e.SMTP_SECURE}").`);
+    // TLS from the start on 587, or STARTTLS on 465, never gets past the first exchange: every message would fail.
+    else if (e.SMTP_SECURE === '1' && port === 587) problems.push('SMTP_SECURE is 1 (TLS from the start) but SMTP_PORT is 587, which expects STARTTLS. Use port 465, or SMTP_SECURE=0.');
+    else if (e.SMTP_SECURE !== '1' && port === 465) problems.push('SMTP_PORT is 465, which expects TLS from the start, but SMTP_SECURE is not 1. Set SMTP_SECURE=1, or use port 587.');
   } else {
     const stray = SMTP_SETTINGS.filter((name) => isSet(e[name]));
     if (stray.length) problems.push(`${are(stray)} set but NOTIFY_EMAIL_DRIVER is not smtp, so no email would be sent.`);

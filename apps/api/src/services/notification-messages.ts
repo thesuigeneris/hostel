@@ -67,22 +67,54 @@ export function billOverdue(b: BillFacts): Message {
   };
 }
 
-export function rentRise(r: { name: string; hostelName: string; was: number; rent: number; from: string }): Message {
+export type RiseFacts = {
+  name: string;
+  hostelName: string;
+  was: number;
+  rent: number;
+  from: string;
+  /** `this`: the room they are in; `new`: the room they are booked to move into; `if_staying`: theirs, only if that move falls through. */
+  room: 'this' | 'new' | 'if_staying';
+  move?: { moveDate: string; toHostelName: string };
+};
+
+export function rentRise(r: RiseFacts): Message {
+  const tail = 'You can see this under your stay in the app, and change or cancel your plan there before then if you wish.';
+  const notice = `Residents get at least ${RENT_NOTICE_DAYS} days' notice of a rise`;
+  const smsPart = sms(
+    [r.hostelName, rupees(r.was), rupees(r.rent), dateLabel(r.from)],
+    `rent for your room at ${r.hostelName} goes from ${rupees(r.was)} to ${rupees(r.rent)} a month from your bill of ${dateLabel(r.from)}.`,
+  );
+  if (r.room === 'if_staying') {
+    const move = r.move ? `your move to ${r.move.toHostelName} on ${dateLabel(r.move.moveDate)}` : 'your booked move';
+    return {
+      subject: `Rent notice: if you stay at ${r.hostelName}, your rent goes up to ${rupees(r.rent)} from ${dateLabel(r.from)}`,
+      text: email(
+        r.name,
+        [
+          `${r.hostelName} has raised the rent for your present room from ${rupees(r.was)} to ${rupees(r.rent)} a month.`,
+          `This reaches you only if you stay: if ${move} goes ahead, nothing changes for you. If it does not, the new rent is on your bill from ${dateLabel(r.from)}.`,
+          tail,
+        ],
+        false,
+      ),
+      ...smsPart,
+    };
+  }
+  const where = r.room === 'new' ? 'the room you are moving into' : 'your room';
+  const until = r.room === 'new' ? `the ${rupees(r.was)} you agreed holds until then` : `you keep paying ${rupees(r.was)} until then`;
   return {
     subject: `Rent notice: your rent at ${r.hostelName} goes up to ${rupees(r.rent)} from ${dateLabel(r.from)}`,
     text: email(
       r.name,
       [
-        `${r.hostelName} has raised the rent for your room from ${rupees(r.was)} to ${rupees(r.rent)} a month.`,
-        `Residents get at least ${RENT_NOTICE_DAYS} days' notice of a rise, so you keep paying ${rupees(r.was)} until then. The new rent is on your bill from ${dateLabel(r.from)}.`,
-        'You can see this under your stay in the app, and change or cancel your plan there before then if you wish.',
+        `${r.hostelName} has raised the rent for ${where} from ${rupees(r.was)} to ${rupees(r.rent)} a month.`,
+        `${notice}, so ${until}. The new rent is on your bill from ${dateLabel(r.from)}.`,
+        tail,
       ],
       false,
     ),
-    ...sms(
-      [r.hostelName, rupees(r.was), rupees(r.rent), dateLabel(r.from)],
-      `rent for your room at ${r.hostelName} goes from ${rupees(r.was)} to ${rupees(r.rent)} a month from your bill of ${dateLabel(r.from)}.`,
-    ),
+    ...smsPart,
   };
 }
 

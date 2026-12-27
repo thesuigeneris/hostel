@@ -1,5 +1,5 @@
-import { addDays, OVERDUE_GRACE_DAYS } from '@hostels/shared';
-import { and, eq, gt, gte, lte } from 'drizzle-orm';
+import { addDays, OVERDUE_GRACE_DAYS, type RentChangeNotice } from '@hostels/shared';
+import { and, desc, eq, exists, gt, gte, inArray, lte, notExists, or, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import * as say from './notification-messages';
@@ -13,6 +13,10 @@ type InvoiceRow = typeof schema.invoices.$inferSelect;
 type SubRow = typeof schema.subscriptions.$inferSelect;
 type MoveRow = typeof schema.moveRequests.$inferSelect;
 type ExceptionRow = typeof schema.paymentExceptions.$inferSelect;
+type RentChangeRow = Pick<typeof schema.rentChanges.$inferSelect, 'id' | 'roomTypeId' | 'rentAfter'>;
+
+/** A rent rise is held this long before it goes, so a mistyped rent put right soon after is never told (staleRise). */
+export const RENT_RISE_HOLD_MS = 45 * 60_000;
 
 async function nameOf(tx: Tx, userId: string) {
   const [u] = await tx.select({ name: schema.users.name }).from(schema.users).where(eq(schema.users.id, userId));
@@ -28,21 +32,30 @@ async function billFacts(tx: Tx, bill: InvoiceRow): Promise<say.BillFacts> {
   return { name: await nameOf(tx, bill.userId), hostelName: await hostelName(tx, bill.hostelId), ...bill };
 }
 
-/** A monthly bill was made by the jobs. Keyed by the plan and month, so a bill made again for the same month tells nothing new. */
+/**
+ * A monthly bill was made by the jobs. Keyed by the bill, which is what the send re-checks (still due) and what the
+ * overdue notice looks for.
+ */
 export async function notifyBillIssued(tx: Tx, bill: InvoiceRow) {
   if (bill.totalAmount <= 0) return 0;
-  return enqueue(tx, { userId: bill.userId, kind: 'bill_issued', event: `bill_issued:${bill.subscriptionId}:${bill.periodStart}`, message: say.billIssued(await billFacts(tx, bill)) });
+  return enqueue(tx, { userId: bill.userId, kind: 'bill_issued', event: `bill_issued:${bill.id}`, message: say.billIssued(await billFacts(tx, bill)) });
 }
 
 /**
- * Bills that turned overdue lately. A bill is overdue from the day after its grace days; the look-back of a week lets a
- * few days without jobs miss nothing, and stops the first run on an old database from sending a backlog of reminders.
+ * Bills that are overdue and not yet told. A bill whose issue was told is told overdue however late the jobs find it
+ * (they may have been down for days); any other (from before notices began, or made again after a change) only within
+ * a week of turning overdue, so the first run on an old database sends no backlog of reminders.
  */
 export async function enqueueOverdueNotices(today = clock.today()) {
   const db = getDb();
   const i = schema.invoices;
+  const n = schema.notifications;
   const newest = addDays(today, -(OVERDUE_GRACE_DAYS + 1));
-  const bills = await db.select().from(i).where(and(eq(i.status, 'due'), gt(i.totalAmount, 0), lte(i.dueDate, newest), gte(i.dueDate, addDays(newest, -7))));
+  const told = (kind: 'bill_issued' | 'bill_overdue') => db.select({ one: sql`1` }).from(n).where(eq(n.dedupeKey, sql`${kind} || ':' || ${i.id}`));
+  const bills = await db
+    .select()
+    .from(i)
+    .where(and(eq(i.status, 'due'), gt(i.totalAmount, 0), lte(i.dueDate, newest), or(gte(i.dueDate, addDays(newest, -7)), exists(told('bill_issued'))), notExists(told('bill_overdue'))));
   let queued = 0;
   for (const bill of bills) {
     queued += await enqueue(db, { userId: bill.userId, kind: 'bill_overdue', event: `bill_overdue:${bill.id}`, message: say.billOverdue(await billFacts(db, bill)) });
@@ -50,24 +63,79 @@ export async function enqueueOverdueNotices(today = clock.today()) {
   return queued;
 }
 
+type Rise = { rise: RentChangeNotice; move: { moveDate: string; toHostelId: string } | undefined };
+
 /**
- * The owner raised a room's rent (written in the same transaction as the change). Each resident with a plan there is
- * told the rise and the first bill it is on, as their own outlook has it; a resident whose plan ends first hears nothing.
- * People about to move into the room agreed to the rent of the day they chose it, so they are not told.
+ * What a rent change means for one plan, as its own outlook has it: a rise in the room it is in (now, or if a booked
+ * move falls through) or in the room it is booked to move into. Null when this change raises nothing for it.
  */
-export async function notifyRentRise(tx: Tx, change: { id: string; roomTypeId: string; rentBefore: number; rentAfter: number }) {
-  if (change.rentAfter <= change.rentBefore) return 0;
+async function riseFor(tx: Tx, sub: SubRow, change: RentChangeRow): Promise<Rise | null> {
+  const m = schema.moveRequests;
+  const [move] = await tx.select({ moveDate: m.moveDate, toHostelId: m.toHostelId, toRoomTypeId: m.toRoomTypeId }).from(m).where(and(eq(m.subscriptionId, sub.id), eq(m.status, 'scheduled')));
+  const rooms: RentChangeNotice['room'][] = [];
+  if (sub.roomTypeId === change.roomTypeId) rooms.push('this', 'if_staying');
+  if (move?.toRoomTypeId === change.roomTypeId) rooms.push('new');
+  if (!rooms.length) return null;
+  const { changes } = await rentOutlook(tx, sub);
+  const rise = changes.filter((c) => rooms.includes(c.room) && c.rent > c.was).pop();
+  if (!rise || rise.rent !== change.rentAfter) return null;
+  return { rise, move };
+}
+
+/** The event key carries what the notice says, so the send can check it still holds. */
+const riseEvent = (changeId: string, subId: string, r: RentChangeNotice) => `rent_rise:${changeId}:${subId}:${r.room}:${r.from}:${r.was}`;
+
+/**
+ * The owner changed a room's rent (written in the same transaction as the change). Each resident with a plan in the
+ * room, or booked to move into it, whose outlook now has a rise to this rent is told it and the first bill it is on; a
+ * resident whose plan ends first hears nothing, and a cut that leaves no rise tells nobody. A cut that still leaves a
+ * smaller rise (12,000 put back to 11,000 against 10,000 paid) tells the smaller one, and the earlier notice, if not
+ * yet sent, is dropped as superseded. Notices are held RENT_RISE_HOLD_MS so a mistyped rent put right is never sent.
+ */
+export async function notifyRentRise(tx: Tx, change: RentChangeRow) {
   const s = schema.subscriptions;
-  const subs = await tx.select().from(s).where(and(eq(s.roomTypeId, change.roomTypeId), eq(s.status, 'active')));
+  const m = schema.moveRequests;
+  const [room] = await tx.select({ hostelId: schema.roomTypes.hostelId }).from(schema.roomTypes).where(eq(schema.roomTypes.id, change.roomTypeId));
+  if (!room) return 0;
+  const movingIn = tx.select({ id: m.subscriptionId }).from(m).where(and(eq(m.toRoomTypeId, change.roomTypeId), eq(m.status, 'scheduled')));
+  const subs = await tx.select().from(s).where(and(eq(s.status, 'active'), or(eq(s.roomTypeId, change.roomTypeId), inArray(s.id, movingIn))));
+  const hostel = await hostelName(tx, room.hostelId);
+  const notBefore = new Date(clock.now().getTime() + RENT_RISE_HOLD_MS);
   let queued = 0;
   for (const sub of subs) {
-    const { changes } = await rentOutlook(tx, sub);
-    const rise = changes.filter((c) => c.room !== 'new' && c.rent > c.was).pop();
-    if (!rise || rise.rent !== change.rentAfter) continue;
-    const message = say.rentRise({ name: await nameOf(tx, sub.userId), hostelName: await hostelName(tx, sub.hostelId), ...rise });
-    queued += await enqueue(tx, { userId: sub.userId, kind: 'rent_rise', event: `rent_rise:${change.id}:${sub.id}`, message });
+    const found = await riseFor(tx, sub, change);
+    if (!found) continue;
+    const { rise, move } = found;
+    const moving = move && { moveDate: move.moveDate, toHostelName: await hostelName(tx, move.toHostelId) };
+    const message = say.rentRise({ name: await nameOf(tx, sub.userId), hostelName: hostel, ...rise, move: moving });
+    queued += await enqueue(tx, {
+      userId: sub.userId,
+      kind: 'rent_rise',
+      event: riseEvent(change.id, sub.id, rise),
+      message,
+      // The registered text template states the rise as certain; one that holds only if a move falls through goes by email.
+      channels: rise.room === 'if_staying' ? ['email'] : undefined,
+      notBefore,
+    });
   }
   return queued;
+}
+
+/**
+ * Why a held rent-rise notice must not go (it is no longer what this plan faces), or null when it still holds: the
+ * change is still the room's latest, and the plan's outlook still has the same rise, in the same room, from the same bill.
+ */
+export async function staleRise(db: Tx, event: string): Promise<string | null> {
+  const [, changeId, subId, room, from, was] = event.split(':');
+  const c = schema.rentChanges;
+  const [change] = await db.select().from(c).where(eq(c.id, changeId ?? ''));
+  const [sub] = await db.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, subId ?? ''));
+  if (!change || !sub || sub.status !== 'active') return 'the plan or the rent change is gone';
+  const [latest] = await db.select({ id: c.id }).from(c).where(eq(c.roomTypeId, change.roomTypeId)).orderBy(desc(c.createdAt), desc(c.id)).limit(1);
+  if (latest?.id !== change.id) return 'superseded by a later rent change';
+  const found = await riseFor(db, sub, change);
+  if (!found || found.rise.room !== room || found.rise.from !== from || String(found.rise.was) !== was) return 'the rise no longer applies as told';
+  return null;
 }
 
 /** The hostel ended a plan for unpaid bills: the last day, and that paying what is overdue by then keeps it. */
