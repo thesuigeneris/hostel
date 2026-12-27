@@ -1,8 +1,9 @@
 # Deploying Hostels
 
 How to run the platform for real users on one Linux server with Docker, keep it backed up, upgrade it and roll back.
-Everything here was run end to end on 2026-11-02 and again on 2026-11-13 (see "What was tested"); the parts that need a real domain or paid
-accounts are marked.
+Everything here was run end to end on 2026-11-02 and again on 2026-11-13, and the stack without the `tls` profile,
+the first admin and the backup scripts again on 2026-12-27 (see "What was tested"); the parts that need a real domain
+or paid accounts are marked.
 
 ## What runs
 
@@ -43,8 +44,27 @@ accounts are marked.
    docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod --profile tls up -d --build
    ```
    The database starts, `migrate` applies migrations and exits, then the API (it must pass its health check), then the
-   website, then Caddy. Check with `docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod ps`:
-   every service `healthy`, `migrate` exited 0. `curl https://api.example.in/` should report `"db":"up"`.
+   website, then Caddy. Check with `docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod ps -a`:
+   every service `healthy`, `migrate` exited 0 (`ps` without `-a` hides it once it has exited).
+   `curl https://api.example.in/` should report `"db":"up"`. Without Razorpay keys it also reads `"payments":"simulated"`
+   and `"devMode":true`: that is the status label only, and a production standard instance still refuses simulated
+   payments. Without MSG91 keys it reads `"msg91":"off"` (password login only).
+
+   The API and website ports are published on `127.0.0.1` only, as 4000 and 3000; set `API_HOST_PORT` and
+   `WEB_HOST_PORT` in `deploy/.env.prod` if those are taken.
+
+   **Behind a TLS-inspecting proxy** (a company network or a sandbox), `--build` fails at `bun install` with
+   `SELF_SIGNED_CERT_IN_CHAIN`, because compose doesn't pass the proxy's CA. Build the two images yourself with the CA
+   as a build secret (never stored in the image), tagged as compose expects, then start without `--build`:
+   ```bash
+   docker build --secret id=build_ca,src=/path/to/ca.crt -f deploy/api.Dockerfile -t hostels-api:latest .
+   docker build --secret id=build_ca,src=/path/to/ca.crt -f deploy/web.Dockerfile \
+     --build-arg API_PUBLIC_URL=https://api.example.in --build-arg SITE_URL=https://example.in -t hostels-web:latest .
+   docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod --profile tls up -d
+   ```
+   Use your `TAG` instead of `latest` if you set one, and the same `API_PUBLIC_URL` and `WEB_URL` as in `deploy/.env.prod`.
+   If you set a map tile provider, add `--build-arg MAP_TILE_URL=… --build-arg MAP_ATTRIBUTION=…` to the website build,
+   as `deploy/compose.prod.yml` does.
 4. **First admin.** Sign up on the website with your phone and a password, then on the server:
    ```bash
    docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod exec api bun run src/scripts/grant-admin.ts <phone>
@@ -111,6 +131,22 @@ can't run on, restore the backup taken just before the upgrade instead.
 - **Refunds:** payments that arrived after their bill closed are listed under Payments to refund on the admin billing
   page; refund them in the Razorpay dashboard, then mark them refunded.
 - **Disk:** watch the `pgdata` and `uploads` volumes and `deploy/backups/`.
+
+## What was tested (2026-12-27, fresh clone of `dev`, Linux with Docker 29 and compose v5)
+
+- Settings from `deploy/.env.prod.example` with secrets from `openssl rand -hex 32`, `localhost` addresses on ports
+  4300 and 3300 (`API_HOST_PORT`, `WEB_HOST_PORT`), standard mode, no MSG91 or Razorpay keys, no `tls` profile.
+- `up -d --build` failed behind this environment's TLS-inspecting proxy (`SELF_SIGNED_CERT_IN_CHAIN` in the web
+  image's `bun install`). Both images then built with `docker build --secret id=build_ca,...` and `up -d` without
+  `--build` brought the stack up in order: database healthy → `migrate` exit 0 (38 migrations) → API healthy →
+  website healthy. `GET /` reported `"db":"up"`, `/ready` 200; the website answered 200 on `/`, `/hostels`, `/login`.
+- Without settings the production API image exits listing six problems.
+- First admin: a phone + password sign-up (through the API, as no browser was available), then `grant-admin.ts` in the
+  API container; the next login had the admin role. Text-message login answered 403 `method_disabled`.
+- Backups: `backup.sh` → `restore.sh --check` (loaded into a scratch database); an unconfirmed `restore.sh` was
+  refused; after a new account and a new file in the uploads volume, `RESTORE_CONFIRM=hostels restore.sh` removed both
+  and the stack came back healthy. Then `down -v` and the images were removed.
+- Not tested this time: the `tls` profile, a browser check against the containers, seeding a demo instance.
 
 ## What was tested (2026-11-13, on `dev` after the three product gaps and the admin fixes)
 
