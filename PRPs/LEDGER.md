@@ -1315,3 +1315,17 @@ Gates on `fix/council-findings`: typecheck 4/4, lint 584 files, shared 131, web 
 | UNPAID-LEAVE | A resident whose plan the hostel ended for unpaid bills can choose to leave anyway; paying what is owed then settles it and no longer brings the plan back | `billing.ts` `cancelSubscription` (clears `end_reason`, keeps the last day, ends later food changes); "Leave anyway" on the account page (web) and the stay tab (app) | `review-findings.test.ts` › the resident can choose to leave anyway…. Red: failed on `fix/all-together` (a February bill was made) | verified; screens by type check and build only |
 | UNPAID-LATE | Paying after the last day, before the job closes the plan, settles the bills and keeps no plan; paying on the last day still keeps it | `billing.ts` `keepPlanWhenPaidUp` (`cancel_at >= today`) | `review-findings.test.ts` › paying after the last day…; › paying on the last day still keeps the plan. Red: the first failed on `fix/all-together` | verified |
 | EXPORT-REISSUED-PHONE | A data export found by a proved phone carries only open team places that nobody claimed, never ones removed before the number changed hands | `privacy.ts` `exportMyData` (`removed_at IS NULL` on the phone branch) | `review-findings.test.ts` › by a proved phone leaves out team places that were removed…. Red: failed on `fix/all-together` | verified |
+
+## A hostel stops serving food only when nobody there eats on their plan (2026-12-27)
+
+Found in the review of `fix/all-together` (reviewer A, note 6) and proved before the fix: an owner could turn food off
+with a resident on the full plan, and the next bill still charged ₹6,000 for food. Turning food off is now refused,
+with the count of plans that still eat, until every such plan is without food. That is the safe default: no bill
+changes on its own. Whether an owner may close the kitchen and move residents to the plan without food is an open
+product question (see `TODO.md`).
+Gates: typecheck 4/4, lint 585 files, shared 131, web unit 29, mobile 80, API 558/558. Browser suites not run.
+
+| Id | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| FOOD-OFF | Food can be turned off only when no open plan at the hostel has food or a scheduled change to food, and no plan is moving in with food; turning it on is never refused | `listings.ts` `updateHostel`; `food-plan-state.ts` `plansEatingAt` | `food-off.test.ts` (5). Red: three failed on `dev` (the save returned 200) | verified |
+| FOOD-OFF-RACE | A new plan, food change or move with food and food being turned off can't both win | the hostel row read `FOR SHARE` in `billing.ts` `subscribe`, `food-plan.ts` `scheduleFoodChange`, `moves.ts` `scheduleMove`; `FOR UPDATE` in `updateHostel` | `food-off.test.ts` › a new plan with food and food turned off at the same moment (2). Red: the "food off first" case failed with the subscribe read unlocked | verified for subscribe; food change and move by the same lock, not raced in a test |

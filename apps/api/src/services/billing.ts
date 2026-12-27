@@ -240,7 +240,8 @@ export async function subscribe(user: User, hostelId: string, input: z.output<ty
   const today = clock.today();
   try {
     return await db.transaction(async (tx) => {
-      const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, hostelId));
+      // Read shared: an owner turning food off waits for this plan, and then counts it (listings.ts updateHostel).
+      const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, hostelId)).for('share');
       if (!hostel || hostel.status !== 'live') throw notFound('Hostel');
       // Anyone signed in may take a plan (owners and admins live in hostels too), but never at their own hostel:
       // they would be billing themselves, and their rent records and reviews would count as a resident's.

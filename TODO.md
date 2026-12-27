@@ -76,6 +76,16 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
       on any recurrence; `bun apps/web/scripts/hunt-hydration.mjs [laps]` against the dev servers prints React's full
       message. Ledger "Browser watch items".
 
+- [x] **Food billed after a hostel stops serving it** (review 2026-12-27): turning food off is refused while any plan
+      there eats, now or after a move or plan change. Ledger FOOD-OFF.
+- [ ] **Open question for the owner:** when a kitchen closes for good, should the owner be able to move every resident
+      to the plan without food from their next bill (with notice), instead of waiting for each resident to change it?
+- [ ] **Open from the 2026-12-27 review** (`docs/reviews/2026-12-27-all-together.md`): free text naming a person stays
+      after deletion in rent reminders, rent records and deposit notes; the owner export picks payouts by hostel, not
+      owner; `billing.ts` is over 600 lines.
+- [ ] **Email and SMS notifications:** none exist. SMS is used only for sign-in codes (MSG91); rent rises, unpaid bills
+      and plan endings are shown in the app only. Sending needs a provider account and its cost approved.
+
 ## 3. Admin per-screen audit (the gap in `audit-admin.md`)
 
 - [x] Loading, empty, error and success states of every admin page; error codes in plain words (`audit-admin.md`).

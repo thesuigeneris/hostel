@@ -125,7 +125,8 @@ export async function scheduleMove(user: User, input: { toRoomTypeId: string; mo
       }
       const [room] = await tx.select().from(schema.roomTypes).where(eq(schema.roomTypes.id, input.toRoomTypeId));
       if (!room) throw notFound('Room type');
-      const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, room.hostelId));
+      // Read shared, so the destination can't turn food off between this check and the move being recorded.
+      const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, room.hostelId)).for('share');
       if (!hostel || !isBookable(hostel, await planFor(hostel.id, tx))) {
         throw new AppError('not_verified', 'You can only move to a verified partner hostel');
       }
