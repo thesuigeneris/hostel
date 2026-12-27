@@ -8,6 +8,8 @@ import { autoCloseResolvedIssues } from './community';
 import { applyDueFoodChanges } from './food-plan';
 import { completeDueMoves } from './moves';
 import { applyPendingPlanChanges, generateOwnerInvoices, refreshSuspensions } from './plans';
+import { enqueueOverdueNotices } from './notification-events';
+import { dispatchNotifications, pruneNotifications } from './notifications';
 import { endDueResidencies } from './residents';
 
 export const JOB_INTERVAL_MS = 15 * 60 * 1000;
@@ -27,7 +29,7 @@ export async function runJobs() {
   const now = clock.now();
   const expiredSubscriptions = await expirePendingSubscriptions(now);
   const moves = await completeDueMoves(today);
-  return {
+  const result = {
     expiredSubscriptions,
     completedMoves: moves.completed,
     // Moves into a hostel that stopped taking residents, cancelled on their day.
@@ -44,6 +46,17 @@ export async function runJobs() {
     // Wall-clock time, the same clock sign-in judges these by, so a pinned app clock never prunes a live session.
     prunedCredentials: await pruneCredentials(new Date()),
     prunedRateLimits: await pruneRateLimits(now),
+    overdueNotices: await enqueueOverdueNotices(today),
+  };
+  // Last, so what this run found goes out in the same run.
+  const sent = await dispatchNotifications(now);
+  return {
+    ...result,
+    notificationsSent: sent.sent,
+    notificationsRetried: sent.retried,
+    notificationsFailed: sent.failed,
+    notificationsSkipped: sent.skipped,
+    prunedNotifications: await pruneNotifications(now),
   };
 }
 

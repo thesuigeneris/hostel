@@ -42,6 +42,7 @@ export async function exportMyData(user: User) {
     flags,
     reports,
     upvotes,
+    messages,
   ] = await Promise.all([
     db.select().from(s.invoices).where(eq(s.invoices.userId, user.id)),
     subIds.length ? db.select().from(s.mealSkips).where(inArray(s.mealSkips.subscriptionId, subIds)) : [],
@@ -59,6 +60,7 @@ export async function exportMyData(user: User) {
     db.select().from(s.reviewFlags).where(eq(s.reviewFlags.userId, user.id)),
     db.select().from(s.contentReports).where(eq(s.contentReports.userId, user.id)),
     db.select().from(s.issueUpvotes).where(eq(s.issueUpvotes.userId, user.id)),
+    db.select().from(s.notifications).where(eq(s.notifications.userId, user.id)),
   ]);
   // Shared homes (PRP-15): my memberships, what I paid, my shares, and payments I'm part of.
   const memberships = await db.select().from(s.householdMembers).where(eq(s.householdMembers.userId, user.id));
@@ -158,6 +160,8 @@ export async function exportMyData(user: User) {
     refunds: refunds.map(({ razorpayOrderId: _o, ...r }) => r),
     reviewFlags: flags,
     contentReports: reports,
+    // Email and text messages written to them (kept 180 days); which dispatcher held one is internal.
+    messages: messages.map(({ claimId: _c, claimedUntil: _u, ...r }) => r),
     households: homes.map((h) => ({ ...h, membership: memberships.find((x) => x.householdId === h.id) })),
     householdExpensesPaid: homePaid,
     householdShares: homeShares,
@@ -318,6 +322,8 @@ export async function deleteMyAccount(user: User, input: { confirm: string; pass
         .set({ status: 'withdrawn', liveUntil: null, address: '', lat: null, lng: null, photos: [], description: '', rules: '' })
         .where(eq(fl.listerId, user.id));
     }
+    // Messages written to them, sent or waiting, go: they name their hostel and what they owed.
+    await tx.delete(s.notifications).where(eq(s.notifications.userId, user.id));
     // Signed out everywhere; login codes and throttles for the phone go too.
     await tx.delete(s.sessions).where(eq(s.sessions.userId, user.id));
     await tx.delete(s.loginHandoffs).where(eq(s.loginHandoffs.userId, user.id));

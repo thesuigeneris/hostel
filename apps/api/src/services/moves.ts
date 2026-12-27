@@ -9,6 +9,7 @@ import type { ReceivedMode } from '../lib/razorpay';
 import { isBookable, type PlanState, planFor } from './access';
 import { openSubscription, refuseWhileOverdue, regenerateUnpaidFrom, releaseBed, reserveBed } from './billing';
 import { dropSkipsOutside, scheduledFoodChange } from './food-plan-state';
+import { notifyMoveCancelled } from './notification-events';
 import { placeOn, rentOn } from './plan-rent';
 import { recordPaymentException } from './refunds';
 
@@ -251,6 +252,7 @@ export async function completeDueMoves(today = clock.today()) {
           .returning();
         if (!row) return;
         await releaseBed(tx, m.toRoomTypeId);
+        await notifyMoveCancelled(tx, row);
         const [sub] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, m.subscriptionId));
         // A food plan chosen for the new hostel goes too when this one serves none.
         const [home] = await tx.select({ foodAvailable: schema.hostels.foodAvailable }).from(schema.hostels).where(eq(schema.hostels.id, m.fromHostelId));
