@@ -95,13 +95,21 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
       by the jobs through a `log`, SMTP or MSG91 driver; new bill, overdue bill, rent rise, plan ended for unpaid bills,
       move cancelled, money owed back. ₹0 by default: nothing is sent until a provider is configured. Ledger NOTIFY-*.
 - [ ] **Notifications, still open:** a real SMTP and MSG91 account (owner's accounts and approval of the text cost; the
-      MSG91 flow variable names are untried); the app has no switch for bill reminders yet (the website and `PATCH /me`
-      do); email addresses are not proved before mail is sent to them; owners get no notices of their own platform bills.
+      MSG91 flow variable names are untried); email addresses are not proved before mail is sent to them; owners get no
+      notices of their own platform bills.
 - [x] **Notifications review (reviewer E) fixed** (2026-12-27): batch cap real (materialised CTE), loop within a 2-minute
       budget, hold re-asserted before each send, tries counted at send start, sends outside the jobs lock; rent rise to
       people moving into the room and conditional wording (email only) for a rise that applies only if a move falls
       through; rent rises held 45 minutes and re-checked; every kind re-checked at send time; overdue notices for told
       bills found however late; no rows for deleted accounts; impossible SMTP TLS/port pairs refused. Ledger NOTIFY-*.
+- [x] **App switch for bill reminders** (2026-12-28): email and text switches on the profile screen, saved through
+      `PATCH /me`. Ledger NOTIFY-OPTOUT-APP. Screen not run on a device.
+- [x] **Health report on production without Razorpay keys** (2026-12-28): reported `payments: simulated` and
+      `devMode: true` though production refuses simulated payments; now `off` and `false`. Ledger HEALTH-TRUTH.
+- [x] **MSG91 notices forced code login on** (2026-12-28): the key-pair check needed `MSG91_TEMPLATE_ID` for notices;
+      decoupled, with the production check still refusing half-set settings. Ledger MSG91-DECOUPLE.
+- [ ] **Pay page on an instance without Razorpay keys** (found 2026-12-28): offers "Pay (simulated)", which production
+      refuses, and no other way to pay. Needs the owner's choice of wording (`docs/security-review.md`, "Still open").
 - [ ] **Notifications, left open after review:**
       a bill made again for the same month (`regenerateUnpaidFrom` after a move we cancelled, or a food change) is not
       announced again with its new amount; the old notice, if still queued, is skipped (the bill was replaced) (F7);
