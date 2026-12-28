@@ -1,6 +1,8 @@
 # Deploying Hostels
 
 How to run the platform for real users on one Linux server with Docker, keep it backed up, upgrade it and roll back.
+To start for ₹0 on free-tier hosting instead (Render, Netlify, Supabase, Cloudflare R2), with its limits, see
+[DEPLOY-FREE.md](DEPLOY-FREE.md).
 Everything here was run end to end on 2026-11-02 and again on 2026-11-13, and the stack without the `tls` profile,
 the first admin and the backup scripts again on 2026-12-27 (see "What was tested"); the parts that need a real domain
 or paid accounts are marked.
