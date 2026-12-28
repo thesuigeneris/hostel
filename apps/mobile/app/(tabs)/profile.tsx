@@ -2,6 +2,7 @@ import { dateLabel, istDate, type MyVisit, titleCase, VISIT_STATUS_LABEL, visitN
 import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, Share, Text } from 'react-native';
+import { BillReminders } from '@/components/BillReminders';
 import { InviteCodeCard } from '@/components/InviteCodeCard';
 import { LegalLinks } from '@/components/LegalLinks';
 import { Badge, Button, Card, Empty, ErrorText, Field, H2, Loading, Notice, P, Row, Screen } from '@/components/ui';
@@ -108,6 +109,7 @@ export default function Profile() {
         <Notice>{ok}</Notice>
         <Button title="Save" variant="secondary" onPress={save} busy={busy} disabled={!name.trim()} />
       </Card>
+      <BillReminders user={user} onSaved={refreshUser} />
 
       {user.role !== 'staff' && user.role !== 'admin' && <InviteCodeCard />}
       <Card tone="brand">
