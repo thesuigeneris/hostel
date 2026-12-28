@@ -13,6 +13,8 @@ describe('the visitor the website speaks for', () => {
     const incoming = new Headers({ 'x-nf-client-connection-ip': '198.51.100.4', 'x-forwarded-for': '1.2.3.4' });
     expect(pickVisitorAddress(incoming, { visitorHeader: 'x-nf-client-connection-ip' })).toBe('198.51.100.4');
     expect(pickVisitorAddress(new Headers({ 'x-forwarded-for': '1.2.3.4' }), { visitorHeader: 'x-nf-client-connection-ip' })).toBeNull();
+    // Should the host's header ever hold a list, only the entry the host wrote (the last) is believed.
+    expect(pickVisitorAddress(new Headers({ 'x-nf-client-connection-ip': '6.6.6.6, 198.51.100.4' }), { visitorHeader: 'x-nf-client-connection-ip' })).toBe('198.51.100.4');
   });
 
   test('the shared secret and the visitor go to the API only when a secret is set', () => {

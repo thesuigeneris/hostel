@@ -106,8 +106,10 @@ export const env = {
 
 /** Header names a client can append to, so never a source of the client's address on their own. */
 export const LIST_HEADERS = ['x-forwarded-for', 'forwarded'] as const;
+/** The website's own headers to the API: believed only with WEB_FORWARD_SECRET, so never as CLIENT_IP_HEADER. */
+const WEBSITE_HEADERS = ['x-hostels-visitor', 'x-hostels-web-secret'] as const;
 
 /** A plain header name (RFC 9110 token) that is not one of the list headers. */
 export function clientIpHeaderAllowed(name: string): boolean {
-  return /^[a-z0-9!#$%&'*+.^_`|~-]+$/.test(name) && !(LIST_HEADERS as readonly string[]).includes(name);
+  return /^[a-z0-9!#$%&'*+.^_`|~-]+$/.test(name) && !([...LIST_HEADERS, ...WEBSITE_HEADERS] as readonly string[]).includes(name);
 }

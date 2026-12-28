@@ -1471,3 +1471,18 @@ dump refused. Not run: macOS itself, browser suites, anything on the free-tier h
 | FREE-TIER-HOSTS | The free-tier hosts are listed for the legal pages apart from the providers the code calls, with purpose, data and location | `packages/shared/src/legal.ts` `FREE_TIER_HOSTS`; `docs/legal/drafts/privacy-notice.md` section 3 (as an operator option); `docs/legal/README.md` | web `legal.test.ts` › the free-tier hosts are the services docs/DEPLOY-FREE.md sets up… | verified |
 | BACKUP-PORTABLE | `backup-remote.sh` needs no python3 and falls back to `shasum`, so it runs on stock macOS; the doc asks for client tools of at least the server's version | `deploy/free-tier/backup-remote.sh` `sha256`, `with_database`; `docs/DEPLOY-FREE.md` step 10 | run by hand (above) | verified on Linux; macOS `unverified` |
 | LAUNCH-DOCS | DEPLOY-FREE health output as the code reports it; Netlify's function request limit (6 MB buffered, about 4.5 MB of file) stated with its source and its effect on photo uploads; backup cron time zone; legal drafts and security review brought up to proved email and owner bill notices | `docs/DEPLOY-FREE.md`, `TODO.md` (direct-upload fix described, not built), `docs/legal/`, `docs/security-review.md`, `README.md` and `apps/web/.env.example` (website free-tier settings) | documentation only | done (no code) |
+
+## The last sign-in gap and small security points from the re-check (2026-12-28, `fix/launch-sec-2`)
+
+Reviewer J re-checked `fix/launch-sec` and found one gap still open, closed here with tests that failed before.
+
+| Id | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| SEC-HANDOFF-TAKEBACK | Proving a phone by OTP takes the account back from whoever set a password on it first, including any hand-off code they minted | `auth.ts` `findOrCreateUser` (deletes `login_handoffs` with the sessions and email codes) | `launch-security.test.ts` › a hand-off code the squatter minted before the takeover… Red: the code still opened the account | verified |
+| SEC-HEADER-WEBSITE | `CLIENT_IP_HEADER` can't name the website's own headers, which count only with `WEB_FORWARD_SECRET` | `env.ts` `clientIpHeaderAllowed` | `launch-security.test.ts` › CLIENT_IP_HEADER can never name the website's own headers…. Red: accepted | verified |
+| SEC-VISITOR-LAST | The website believes only the last entry should a host's own visitor header hold a list | `apps/web/lib/visitor.ts` `pickVisitorAddress` | `visitor.test.ts` | verified |
+| SEC-BACKUP-URL | The backup script splits the password at the authority's last `@`, so an `@` in the path or query leaves the host and password right | `deploy/free-tier/backup-remote.sh` `without_password` | `scripts/backup-remote-urls.test.ts` › an @ in the query string…. Red: wrong host | verified |
+
+Left open, by choice: plus-addressing reaches one inbox past the per-inbox code cap (the account cap still holds); a
+stranger can use up an inbox's 5 codes an hour (the holder waits an hour); a keyword=value database string in the
+backup script keeps its password on the command line (use a URL, as the docs say).

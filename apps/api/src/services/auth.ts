@@ -142,7 +142,7 @@ async function findOrCreateUser(
     const role = resolveRole(phone, existing.role, true, requested, !!existing.adminGrantedAt);
     if (role === existing.role && existing.phoneVerifiedAt) return toUser(existing);
     // A password set before the phone was proven belongs to whoever typed it, not to the phone's holder. Proving the
-    // number by OTP takes the account back: that password, its sessions, and any email address it saved or proved go,
+    // number by OTP takes the account back: that password, its sessions and hand-off codes, and any email address it saved or proved go,
     // since bill notices would otherwise reach the squatter's inbox (NOTIFY-EMAIL-PROOF).
     const unprovenPassword = !existing.phoneVerifiedAt && existing.passwordHash !== null;
     const takenBack = unprovenPassword ? { passwordHash: null, email: null, emailVerifiedAt: null } : {};
@@ -155,6 +155,8 @@ async function findOrCreateUser(
       if (unprovenPassword) {
         await tx.delete(schema.sessions).where(eq(schema.sessions.userId, existing.id));
         await tx.delete(schema.emailCodes).where(eq(schema.emailCodes.userId, existing.id));
+        // A hand-off code minted before the takeover would open the account again for whoever minted it.
+        await tx.delete(schema.loginHandoffs).where(eq(schema.loginHandoffs.userId, existing.id));
       }
       return row!;
     });

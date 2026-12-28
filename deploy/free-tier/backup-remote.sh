@@ -20,12 +20,14 @@ KEEP_DAYS="${KEEP_DAYS:-30}"
 # password then never sits on a command line, where any local user could read it (ps, /proc). A URL with no password
 # is printed as it is (libpq then uses PGPASSWORD or ~/.pgpass as usual).
 without_password() {
-  local re='^([A-Za-z][A-Za-z0-9+.-]*://)([^:@/?#]*):(.*)@([^@]*)$'
+  # The password is everything between the first ':' and the last '@' of the authority (before any / ? #), so an '@'
+  # in the path or query never moves the split.
+  local re='^([A-Za-z][A-Za-z0-9+.-]*://)([^:@/?#]*):([^/?#]*)@([^@/?#]*)(.*)$'
   if [[ "$1" =~ $re ]]; then
     local encoded="${BASH_REMATCH[3]//\\/\\\\}" # backslashes doubled first, so %b decodes only %XX
     PGPASSWORD="$(printf '%b' "${encoded//%/\\x}")"
     export PGPASSWORD
-    printf '%s%s@%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}"
+    printf '%s%s@%s%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}" "${BASH_REMATCH[5]}"
   else
     printf '%s\n' "$1"
   fi

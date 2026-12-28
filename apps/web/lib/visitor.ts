@@ -25,8 +25,9 @@ const settingsFromEnv = (): Settings => ({
 /** The visitor's address from the request that reached this server, or null when there is none to name. */
 export function pickVisitorAddress(incoming: Headers, settings: Settings = settingsFromEnv()): string | null {
   if (settings.visitorHeader) {
-    // A host's own client header holds one address; take the first should it ever hold a list.
-    return incoming.get(settings.visitorHeader)?.split(',')[0]?.trim() || null;
+    // A host's own client header holds one address. Should it ever hold a list, the last entry is the one the host
+    // wrote; anything before it could have come from the visitor.
+    return incoming.get(settings.visitorHeader)?.split(',').map((s) => s.trim()).filter(Boolean).pop() ?? null;
   }
   return incoming.get('x-forwarded-for')?.split(',').map((s) => s.trim()).filter(Boolean).pop() ?? null;
 }
