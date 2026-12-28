@@ -199,8 +199,9 @@ without TLS.
 **Texts by MSG91.** Indian operators deliver business texts only when they match a template registered on a DLT
 platform under your registered entity and sender ID. Register one template per message, create a matching MSG91 flow
 template, and set its id in the setting below. Use variables named `var1`, `var2`, … in this order (each at most 30
-characters; longer values are cut). Set `NOTIFY_SMS_DRIVER=msg91` and `MSG91_AUTH_KEY` (with `MSG91_TEMPLATE_ID`, which
-also turns on code login: the two are checked as a pair). The API sends `POST https://control.msg91.com/api/v5/flow`.
+characters; longer values are cut). Set `NOTIFY_SMS_DRIVER=msg91` and `MSG91_AUTH_KEY`. Notices do not need `MSG91_TEMPLATE_ID`, the
+OTP template: leave it empty to keep code login off, or set it as well to turn code login on. Production refuses
+`MSG91_TEMPLATE_ID` without the key, a template id that is not one, and a key that neither uses. The API sends `POST https://control.msg91.com/api/v5/flow`.
 
 | Setting | Variables | Suggested text |
 |---|---|---|

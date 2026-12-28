@@ -77,6 +77,6 @@ Goal: follow `README.md` as a newcomer would, on a fresh clone, then the product
 
 ## Worth a code follow-up (not changed here)
 
-- `GET /` and the startup line say `payments: simulated` and `devMode: true` on a production standard instance without
+- (Fixed 2026-12-28: both now report `payments: off` and `devMode: false` there.) `GET /` and the startup line said `payments: simulated` and `devMode: true` on a production standard instance without
   Razorpay keys, where simulation is refused. A status of `off` (as `msg91` already does) would be clearer to operators.
 - `dev:web` hard-codes port 3000; reading `PORT` would make other ports simpler.

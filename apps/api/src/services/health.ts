@@ -1,7 +1,7 @@
 import type { Health } from '@hostels/shared';
 import { pingDb } from '../db';
 import { otpMode } from '../lib/msg91';
-import { instancePaymentMode, isRazorpayConfigured } from '../lib/razorpay';
+import { isRazorpayConfigured, paymentsStatus } from '../lib/razorpay';
 
 export const API_VERSION = '0.2.0';
 
@@ -13,8 +13,10 @@ export async function readiness() {
 
 /** What this instance runs with, for the status page and deploy checks. */
 export async function health(): Promise<Health> {
-  const razorpay = isRazorpayConfigured() ? 'live' : 'stub';
-  // `off` (production without SMS) is not dev mode: people log in with a password and no fixed code works.
+  // `off` is not dev mode: a production standard instance without keys refuses simulated payments and the fixed code,
+  // so neither may be reported as available (people log in with a password; nothing can be paid until keys are set).
+  const payments = paymentsStatus();
+  const razorpay = isRazorpayConfigured() ? 'live' : payments === 'off' ? 'off' : 'stub';
   const msg91 = otpMode();
   const db = (await pingDb()) ? 'up' : 'down';
   return {
@@ -23,7 +25,7 @@ export async function health(): Promise<Health> {
     version: API_VERSION,
     db,
     razorpay,
-    payments: instancePaymentMode(),
+    payments,
     msg91,
     devMode: razorpay === 'stub' || msg91 === 'stub',
   };

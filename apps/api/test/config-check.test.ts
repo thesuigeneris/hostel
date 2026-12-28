@@ -16,6 +16,8 @@ const good = {
   ADMIN_PHONES: '9876543210, +91 98765 43211',
 };
 
+const OTP_TEMPLATE = '64a1b2c3d4e5f6a7b8c9d0ff';
+
 const problems = (overrides: Record<string, string | undefined>) => productionConfigProblems({ ...good, ...overrides });
 
 describe('production configuration check', () => {
@@ -56,8 +58,20 @@ describe('production configuration check', () => {
 
   test('keys that come in pairs are set together', () => {
     expect(problems({ RAZORPAY_KEY_ID: 'rzp_live_x' })).toEqual([expect.stringContaining('RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET')]);
-    expect(problems({ MSG91_TEMPLATE_ID: 't' })).toEqual([expect.stringContaining('MSG91_AUTH_KEY and MSG91_TEMPLATE_ID')]);
-    expect(problems({ MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: 't' })).toEqual([]);
+  });
+
+  test('code login by MSG91 needs the key and a real template id', () => {
+    expect(problems({ MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: OTP_TEMPLATE })).toEqual([]);
+    expect(problems({ MSG91_TEMPLATE_ID: OTP_TEMPLATE })).toEqual([
+      'MSG91_TEMPLATE_ID is set (code login) but MSG91_AUTH_KEY is not, so no code could be sent.',
+    ]);
+    expect(problems({ MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: 'my otp template' })).toEqual(['MSG91_TEMPLATE_ID is not a template id: "my otp template".']);
+  });
+
+  test('an MSG91 key that nothing uses is refused: the operator believes texts go out and none do', () => {
+    expect(problems({ MSG91_AUTH_KEY: 'k' })).toEqual([
+      'MSG91_AUTH_KEY is set but nothing uses it. Set MSG91_TEMPLATE_ID to turn on code login, or NOTIFY_SMS_DRIVER=msg91 to send notices.',
+    ]);
   });
 
   test('real payments need the webhook secret; a demo instance ignores payment keys, so it needs none', () => {

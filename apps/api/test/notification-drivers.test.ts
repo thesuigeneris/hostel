@@ -3,6 +3,7 @@ import { NOTIFICATION_KINDS } from '@hostels/shared';
 import nodemailer from 'nodemailer';
 import { productionConfigProblems } from '../src/lib/config-check';
 import { maskEmail, maskPhone, redactProviderError } from '../src/lib/log-redact';
+import { otpMode } from '../src/lib/msg91';
 import { emailDriver, emailDriverName, msg91Driver, msg91TemplateSetting, smsDriver, smsDriverName, smtpDriver } from '../src/lib/notify-drivers';
 
 /** No real provider is ever reached here: SMTP goes to nodemailer's in-memory stream, MSG91 to a fake fetch. */
@@ -20,7 +21,8 @@ const good = {
 const problems = (overrides: Record<string, string | undefined>) => productionConfigProblems({ ...good, ...overrides });
 const templates = Object.fromEntries(NOTIFICATION_KINDS.map((k, i) => [msg91TemplateSetting(k), `64a1b2c3d4e5f6a7b8c9d0e${i}`]));
 const smtp = { NOTIFY_EMAIL_DRIVER: 'smtp', SMTP_HOST: 'smtp.mail.example', SMTP_PORT: '587', SMTP_FROM: 'Hostels <bills@hostels.example>', SMTP_USER: 'bills', SMTP_PASS: 'app-password' };
-const msg91 = { NOTIFY_SMS_DRIVER: 'msg91', MSG91_AUTH_KEY: 'k', MSG91_TEMPLATE_ID: 't', ...templates };
+// Notices only: no MSG91_TEMPLATE_ID, so code login stays off.
+const msg91 = { NOTIFY_SMS_DRIVER: 'msg91', MSG91_AUTH_KEY: 'k', ...templates };
 
 describe('which driver runs', () => {
   test('unset: log in development and tests (records, never sends), off in production', () => {
@@ -60,7 +62,9 @@ describe('production refuses half-set notification settings', () => {
 
   test('MSG91: the auth key and one DLT template id per message', () => {
     expect(problems(msg91)).toEqual([]);
-    expect(problems({ ...msg91, MSG91_AUTH_KEY: undefined, MSG91_TEMPLATE_ID: undefined })).toEqual(['NOTIFY_SMS_DRIVER is msg91 but MSG91_AUTH_KEY is not set.']);
+    expect(problems({ ...msg91, MSG91_AUTH_KEY: undefined })).toEqual(['NOTIFY_SMS_DRIVER is msg91 but MSG91_AUTH_KEY is not set.']);
+    // Code login can be added with its own template, and is never required for notices.
+    expect(problems({ ...msg91, MSG91_TEMPLATE_ID: '64a1b2c3d4e5f6a7b8c9d0ff' })).toEqual([]);
     expect(problems({ ...msg91, MSG91_NOTIFY_TEMPLATE_REFUND_DUE: '' })).toEqual([
       'NOTIFY_SMS_DRIVER is msg91 but MSG91_NOTIFY_TEMPLATE_REFUND_DUE is not set (one DLT template per message).',
     ]);
@@ -71,6 +75,25 @@ describe('production refuses half-set notification settings', () => {
       'MSG91_NOTIFY_TEMPLATE_BILL_ISSUED is set but NOTIFY_SMS_DRIVER is not msg91, so no text would be sent.',
     ]);
     expect(problems({ NOTIFY_SMS_DRIVER: 'twilio' })).toEqual(['NOTIFY_SMS_DRIVER must be off, log or msg91 (got "twilio").']);
+  });
+
+  test('MSG91 for notices alone leaves code login off; its own template turns it on', () => {
+    const vars: Record<string, string | undefined> = { NODE_ENV: 'production', APP_MODE: undefined, ...msg91, MSG91_TEMPLATE_ID: undefined };
+    const saved = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+    const put = (v: Record<string, string | undefined>) => {
+      for (const [k, x] of Object.entries(v)) {
+        if (x === undefined) delete process.env[k];
+        else process.env[k] = x;
+      }
+    };
+    try {
+      put(vars);
+      expect(otpMode()).toBe('off');
+      put({ MSG91_TEMPLATE_ID: '64a1b2c3d4e5f6a7b8c9d0ff' });
+      expect(otpMode()).toBe('live');
+    } finally {
+      put(saved);
+    }
   });
 
   test('a demo instance never sends, so its notification settings are not checked', () => {

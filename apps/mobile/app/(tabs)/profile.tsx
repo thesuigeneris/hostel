@@ -3,6 +3,7 @@ import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, Share, Text } from 'react-native';
 import { EmailProof } from '@/components/EmailProof';
+import { BillReminders } from '@/components/BillReminders';
 import { InviteCodeCard } from '@/components/InviteCodeCard';
 import { LegalLinks } from '@/components/LegalLinks';
 import { Badge, Button, Card, Empty, ErrorText, Field, H2, Loading, Notice, P, Row, Screen } from '@/components/ui';
@@ -110,6 +111,7 @@ export default function Profile() {
         <Button title="Save" variant="secondary" onPress={save} busy={busy} disabled={!name.trim()} />
         <EmailProof user={user} onProved={refreshUser} />
       </Card>
+      <BillReminders user={user} onSaved={refreshUser} />
 
       {user.role !== 'staff' && user.role !== 'admin' && <InviteCodeCard />}
       <Card tone="brand">
