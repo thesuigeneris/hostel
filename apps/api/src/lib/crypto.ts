@@ -23,3 +23,8 @@ export function randomToken(bytes = 32): string {
 export function randomOtp(): string {
   return crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
 }
+
+/** A short, one-way stand-in for an email address, for keys that must name the address without holding it. */
+export function emailFingerprint(email: string): string {
+  return sha256Hex(`email:${email}`).slice(0, 16);
+}

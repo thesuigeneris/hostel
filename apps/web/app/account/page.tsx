@@ -1,4 +1,5 @@
 import {
+  emailProofStatus,
   istDate,
   MEAL_LABEL,
   NO_CREDIT_REASON,
@@ -18,6 +19,8 @@ import {
   cancelVisitAction,
   changePasswordAction,
   sendCodeAction,
+  sendEmailCodeAction,
+  verifyEmailAction,
   releaseHoldAction,
   skipMealAction,
   updateProfileAction,
@@ -29,7 +32,7 @@ import { dateLabel, planLabel, rupees, SHARING_LABEL, titleCase, weekday } from 
 
 export const metadata: Metadata = { title: 'My plan', robots: { index: false } };
 
-type Props = { searchParams: Promise<{ error?: string; ok?: string; sent?: string; dev?: string }> };
+type Props = { searchParams: Promise<{ error?: string; ok?: string; sent?: string; dev?: string; emailSent?: string; emailDev?: string }> };
 
 export default async function AccountPage({ searchParams }: Props) {
   const q = await searchParams;
@@ -285,7 +288,7 @@ export default async function AccountPage({ searchParams }: Props) {
             <h2 className="font-semibold">Profile</h2>
             <form action={updateProfileAction} className="mt-3 space-y-3">
               <Field label="Name"><Input name="name" defaultValue={user.name} required maxLength={80} /></Field>
-              <Field label="Email" hint="Optional."><Input type="email" name="email" defaultValue={user.email ?? ''} /></Field>
+              <Field label="Email" hint="Optional. A new address gets mail only once you confirm it."><Input type="email" name="email" defaultValue={user.email ?? ''} /></Field>
               <fieldset className="space-y-2">
                 <legend className="text-sm font-medium">Bill reminders</legend>
                 <Checkbox name="emailReminders" label="By email" defaultChecked={user.emailReminders} />
@@ -294,6 +297,7 @@ export default async function AccountPage({ searchParams }: Props) {
               </fieldset>
               <SubmitButton variant="secondary" className="w-full">Save</SubmitButton>
             </form>
+            <EmailProof user={user} sent={!!q.emailSent} devCode={q.emailDev} />
           </Card>
           {!user.isDemo && (
             <Card>
@@ -349,6 +353,41 @@ export default async function AccountPage({ searchParams }: Props) {
           <p className="px-1 text-xs text-ink-muted">Signed in as {titleCase(user.role)}.</p>
         </aside>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Whether mail can go to the saved address, and the way to confirm it: a code mailed there, entered here. Separate
+ * forms from the profile form, so sending a code never saves half-typed profile changes.
+ */
+function EmailProof({ user, sent, devCode }: { user: { email: string | null; emailVerified: boolean; isDemo: boolean }; sent: boolean; devCode?: string }) {
+  const status = emailProofStatus(user);
+  return (
+    <div id="email" className="mt-4 border-t border-line pt-3 text-sm">
+      <p className="flex items-center gap-2">
+        <span className="font-medium">Email</span>
+        <Badge tone={status.state === 'proved' ? 'green' : status.state === 'unproved' ? 'food' : 'gray'}>{status.label}</Badge>
+      </p>
+      <p className="mt-1 text-ink-soft">{status.hint}</p>
+      {status.canSendCode && !user.isDemo && (
+        <>
+          <form action={sendEmailCodeAction} className="mt-2">
+            {sent && (
+              <output className="mb-1 block font-medium">
+                Code sent to {user.email}. It works for 15 minutes.{devCode ? ` Dev code: ${devCode}` : ''}
+              </output>
+            )}
+            <SubmitButton variant="ghost" size="sm" pendingText="Sending…">{sent ? 'Send a new code' : 'Send code'}</SubmitButton>
+          </form>
+          <form action={verifyEmailAction} className="mt-2 flex items-end gap-2">
+            <Field label="Code from the email">
+              <Input name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" required maxLength={6} />
+            </Field>
+            <SubmitButton variant="secondary" size="sm" pendingText="Checking…">Confirm</SubmitButton>
+          </form>
+        </>
+      )}
     </div>
   );
 }

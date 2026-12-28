@@ -43,6 +43,8 @@ export const LIMITED: [method: 'GET' | 'POST' | 'PUT', path: string, rule: RateL
   ['POST', '/auth/handoff/redeem', 'login', 'ip'],
   ['POST', '/me/password', 'login', 'person'],
   ['POST', '/auth/otp', 'otp', 'ip'],
+  ['POST', '/me/email/code', 'otp', 'person'],
+  ['POST', '/me/email/verify', 'login', 'person'],
   ['GET', '/hostels', 'search', 'person'],
   ['GET', '/suggest', 'suggest', 'person'],
   ['POST', '/hostels/:slug/view', 'view', 'ip'],

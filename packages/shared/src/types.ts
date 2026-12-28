@@ -123,6 +123,8 @@ export type User = {
   createdAt: string;
   /** True once an OTP to this phone was verified. Invites and admin-by-phone need it. */
   phoneVerified: boolean;
+  /** True once the person entered the code mailed to `email`. Mail is sent only to a proved address. */
+  emailVerified: boolean;
   hasPassword: boolean;
   isDemo: boolean;
   /** Bill reminders by email and by text (new bill, overdue bill). Notices that change what they pay are always sent. */
@@ -363,6 +365,8 @@ export type Payout = {
 export type AuthSession = { user: User; token: string; expiresAt: string };
 
 export type OtpSent = { ok: true; expiresInSeconds: number; devOtp?: string };
+/** A code was mailed to the account's address. `devCode` only where mail is recorded, not sent (development, tests). */
+export type EmailCodeSent = { ok: true; expiresInSeconds: number; devCode?: string };
 
 export type Health = {
   /** True only when the database answers; `/ready` turns the same check into a 503 for deploy checks. */

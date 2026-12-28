@@ -10,7 +10,7 @@ import { runJobs } from '../src/services/jobs';
 import { BATCH, dispatchNotifications, MAX_ATTEMPTS } from '../src/services/notification-dispatch';
 import { RENT_RISE_HOLD_MS } from '../src/services/notification-events';
 import { enqueue } from '../src/services/notifications';
-import { activeSubscriber, admin, liveHostel, newOwner, newTenant } from './fixtures';
+import { activeSubscriber, admin, liveHostel, newOwner, newTenant, setEmail } from './fixtures';
 import { call, resetDb } from './helpers';
 
 /**
@@ -33,6 +33,8 @@ beforeEach(async () => {
   adminToken = await admin();
   home = await liveHostel(ownerToken, adminToken, { partner: true, name: 'Green Nest', rooms: [{ sharing: '2-sharing', monthlyRent: 10_000, totalBeds: 80, bedsAvailable: 79 }] });
   other = await liveHostel(ownerToken, adminToken, { partner: true, name: 'Blue Door', area: 'Madhapur', rooms: [{ sharing: '2-sharing', monthlyRent: 10_000, totalBeds: 10, bedsAvailable: 9 }] });
+  // The owner's own Partner bills are told too (owner-notices.test.ts); here they would only add to the counts.
+  await call('/me', { token: ownerToken, method: 'PATCH', body: { smsReminders: false } });
 });
 
 afterEach(() => {
@@ -43,7 +45,7 @@ afterEach(() => {
 
 async function resident(email = 'asha@hostels.example', name = 'Asha Rao') {
   const t = await newTenant(name);
-  await call('/me', { token: t.token, method: 'PATCH', body: { email } });
+  await setEmail(t.token, email);
   const me = (await call('/me', { token: t.token })).body as { id: string };
   const { subscription } = await activeSubscriber(t.token, home.hostel.id, home.rooms[0]!.id, 'none');
   return { ...t, userId: me.id, subscriptionId: subscription.id };
@@ -244,7 +246,8 @@ describe('a message that stopped being true is not sent', () => {
     await runJobs();
     down();
     setClock('2026-12-17T06:00:00Z');
-    expect((await runJobs()).overdueNotices).toBe(2);
+    // Two for the resident; the owner's two overdue Partner bills (one per hostel) add four.
+    expect((await runJobs()).overdueNotices).toBe(6);
     const bill = ((await call('/me/invoices', { token: r.token })).body as { id: string; status: string }[]).find((b) => b.status === 'due')!;
     expect((await call(`/payments/${bill.id}/simulate`, { token: r.token, method: 'POST' })).status).toBe(200);
     up();
@@ -284,7 +287,8 @@ describe('overdue bills found late', () => {
     setClock('2026-12-04T06:00:00Z');
     await runJobs(); // the 9 Dec bill is made and told
     setClock('2026-12-26T06:00:00Z'); // jobs down 4 Dec → 26 Dec; the bill turned overdue on 17 Dec
-    expect((await runJobs()).overdueNotices).toBe(2);
+    // Two for the resident; the owner's two overdue Partner bills (one per hostel) add four.
+    expect((await runJobs()).overdueNotices).toBe(6);
     expect((await ofKind('bill_overdue', r.userId)).map((x) => x.status)).toEqual(['sent', 'sent']);
     setClock('2026-12-27T06:00:00Z');
     expect((await runJobs()).overdueNotices).toBe(0);

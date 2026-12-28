@@ -57,7 +57,8 @@ export type IdPrefix =
   | 'htm'
   | 'inl'
   // Email and text messages (outbox rows).
-  | 'ntf';
+  | 'ntf'
+  | 'evc';
 
 const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 

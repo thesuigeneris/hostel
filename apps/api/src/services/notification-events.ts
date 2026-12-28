@@ -10,6 +10,7 @@ import { rentOutlook } from './plan-rent';
 // except the overdue notice, which the jobs find. Every event key is unique, so running any of them twice tells once.
 
 type InvoiceRow = typeof schema.invoices.$inferSelect;
+type OwnerInvoiceRow = typeof schema.ownerInvoices.$inferSelect;
 type SubRow = typeof schema.subscriptions.$inferSelect;
 type MoveRow = typeof schema.moveRequests.$inferSelect;
 type ExceptionRow = typeof schema.paymentExceptions.$inferSelect;
@@ -59,6 +60,37 @@ export async function enqueueOverdueNotices(today = clock.today()) {
   let queued = 0;
   for (const bill of bills) {
     queued += await enqueue(db, { userId: bill.userId, kind: 'bill_overdue', event: `bill_overdue:${bill.id}`, message: say.billOverdue(await billFacts(db, bill)) });
+  }
+  return queued + (await enqueueOwnerOverdueNotices(today));
+}
+
+async function ownerBillFacts(tx: Tx, bill: OwnerInvoiceRow): Promise<say.OwnerBillFacts> {
+  return { name: await nameOf(tx, bill.ownerId), hostelName: await hostelName(tx, bill.hostelId), ...bill };
+}
+
+/**
+ * A hostel owner's monthly platform bill was made by the jobs (`plans.ts` `generateOwnerInvoices`), told to the owner
+ * it bills. A bill made by the owner's own plan change, on screen, is not told.
+ */
+export async function notifyOwnerBillIssued(tx: Tx, bill: OwnerInvoiceRow) {
+  if (bill.amount <= 0) return 0;
+  return enqueue(tx, { userId: bill.ownerId, kind: 'owner_bill_issued', event: `owner_bill_issued:${bill.id}`, message: say.ownerBillIssued(await ownerBillFacts(tx, bill)) });
+}
+
+/** Owner bills overdue and not yet told, by the same rule as residents' (enqueueOverdueNotices). */
+async function enqueueOwnerOverdueNotices(today: string) {
+  const db = getDb();
+  const i = schema.ownerInvoices;
+  const n = schema.notifications;
+  const newest = addDays(today, -(OVERDUE_GRACE_DAYS + 1));
+  const told = (kind: 'owner_bill_issued' | 'owner_bill_overdue') => db.select({ one: sql`1` }).from(n).where(eq(n.dedupeKey, sql`${kind} || ':' || ${i.id}`));
+  const bills = await db
+    .select()
+    .from(i)
+    .where(and(eq(i.status, 'due'), gt(i.amount, 0), lte(i.dueDate, newest), or(gte(i.dueDate, addDays(newest, -7)), exists(told('owner_bill_issued'))), notExists(told('owner_bill_overdue'))));
+  let queued = 0;
+  for (const bill of bills) {
+    queued += await enqueue(db, { userId: bill.ownerId, kind: 'owner_bill_overdue', event: `owner_bill_overdue:${bill.id}`, message: say.ownerBillOverdue(await ownerBillFacts(db, bill)) });
   }
   return queued;
 }

@@ -81,6 +81,10 @@ export const updateMeSchema = z
   .partial();
 export type UpdateMeInput = z.input<typeof updateMeSchema>;
 
+/** The code mailed to the account's address, to prove it. */
+export const verifyEmailSchema = z.object({ code: otpSchema });
+export type VerifyEmailInput = z.input<typeof verifyEmailSchema>;
+
 export const handoffRedeemSchema = z.object({ code: z.string().trim().min(16).max(128) });
 
 // ---------------------------------------------------------------------------
