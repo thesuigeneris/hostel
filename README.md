@@ -48,6 +48,8 @@ stop both.
   never reloads it: a second run keeps everything. A database with any real (non-demo) account is refused and left
   untouched; give the demo its own, e.g. `DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_demo bun run start:demo`
   (PowerShell: `$env:DATABASE_URL="postgres://postgres:postgres@localhost:5432/hostels_demo"; bun run start:demo`).
+  It only uses a Postgres on this computer (`localhost`, `127.0.0.1`, `::1`, or the Docker Compose `postgres`), and it
+  stops if `NODE_ENV=production` is set, so a live `DATABASE_URL` left in your shell is never seeded.
 - **Ports taken?** `PORT=4100 WEB_PORT=3100 bun run start:demo` (PowerShell: `$env:PORT="4100"; $env:WEB_PORT="3100"; bun run start:demo`).
   Every address the two servers use follows the ports you pick.
 - **Checked on 2026-12-28 on Linux** from a fresh clone (local Postgres 16, Bun 1.4.5): first run created and seeded the

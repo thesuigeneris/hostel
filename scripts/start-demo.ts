@@ -6,7 +6,7 @@
 import { copyFileSync, constants, existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { DEFAULT_DATABASE_URL, databaseName, maintenanceUrl, maskUrl, otherDatabaseHint, servedByComposePostgres, withDatabase } from './quickstart/database-url';
+import { DEFAULT_DATABASE_URL, databaseName, demoDatabaseRefusal, demoNodeEnvRefusal, maintenanceUrl, maskUrl, otherDatabaseHint, servedByComposePostgres, withDatabase } from './quickstart/database-url';
 import { decideDatabase, MARKER_CREATED, MARKER_SEEDED, readMarker, SEED_PHONE_PATTERN } from './quickstart/demo-data';
 import { ENV_COPIES, parseDotenv, planEnvCopies } from './quickstart/env-files';
 import { portFree } from './quickstart/net';
@@ -149,7 +149,7 @@ const INSTALL_POSTGRES = [
   '    Start it, then run this again; Postgres starts by itself.',
   '  - PostgreSQL 16 installed directly: https://www.postgresql.org/download/',
   '    with user postgres, password postgres, on port 5432.',
-  'Or point DATABASE_URL in apps/api/.env at a Postgres 16 server you already have.',
+  'Or point DATABASE_URL in apps/api/.env at a Postgres 16 server you already run on this computer.',
 ];
 
 async function reachPostgres(db: Db, url: string) {
@@ -163,7 +163,7 @@ async function reachPostgres(db: Db, url: string) {
     if (docker === 'stopped') fail('Postgres is not running and Docker is installed but not started.', 'Start Docker Desktop (or the Docker service), wait until it says it is running, then run this again.');
     say('Postgres is not running: starting it with Docker (docker compose up -d --wait postgres)…');
     const up = await step('docker', ['compose', 'up', '-d', '--wait', 'postgres'], ROOT, {}, 'docker');
-    if (up !== 0) fail('Docker could not start Postgres (see the lines above).', 'If port 5432 is taken by another program, stop it or set DATABASE_URL in apps/api/.env to your own Postgres.');
+    if (up !== 0) fail('Docker could not start Postgres (see the lines above).', 'If port 5432 is taken by another program, stop it or set DATABASE_URL in apps/api/.env to your own Postgres on this computer.');
     for (let i = 0; i < 30; i++) {
       p = await db.probe(url);
       if (p.ok || p.reason !== 'unreachable') break;
@@ -308,6 +308,10 @@ async function main() {
 
   const apiFile = parseDotenv(readFileSync(join(API_DIR, '.env'), 'utf8'));
   const url = process.env.DATABASE_URL || apiFile.DATABASE_URL || DEFAULT_DATABASE_URL;
+  // Before any database step: never a database off this computer, and never a shell set to production (the seed's own
+  // production refusal would otherwise be sidestepped by the development settings the children get).
+  const refusal = demoNodeEnvRefusal(process.env.NODE_ENV) ?? demoDatabaseRefusal(url);
+  if (refusal) fail(...refusal.split('\n'));
   let ports: Ports;
   try {
     ports = resolvePorts(process.env, apiFile);
