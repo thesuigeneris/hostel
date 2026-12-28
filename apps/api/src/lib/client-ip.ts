@@ -32,12 +32,13 @@ function secretMatches(given: string | undefined, secret: string): boolean {
  *
  * 1. With `WEB_FORWARD_SECRET` set, a request that carries that secret comes from our website on another host, and the
  *    visitor address it names is used. Without the secret nobody can name an address this way.
- * 2. With `TRUST_PROXY=1` (production behind Caddy, and the website forwarding its visitors) it is the rightmost
- *    `X-Forwarded-For` entry: the one our own proxy wrote. Entries further left come from the client and are ignored,
- *    so a made-up header can't buy a fresh limit. With `TRUST_PROXY=first` it is the leftmost entry, for a platform
- *    whose edge writes the real client there (Render, docs/DEPLOY-FREE.md).
- * 3. Otherwise the header is ignored entirely and the connection's address is used, so on a directly exposed API
- *    nobody can claim to be someone else.
+ * 2. With `CLIENT_IP_HEADER` set, the header the platform in front of the API writes itself (and overwrites when a
+ *    client sends it), such as `cf-connecting-ip`.
+ * 3. With `TRUST_PROXY=<n>`, the n-th `X-Forwarded-For` entry from the right: the one the outermost of our n proxies
+ *    wrote (n=1 behind Caddy). Every proxy appends, so the entries further left come from the client and are ignored,
+ *    and a made-up header can't buy a fresh limit. A header with fewer than n entries didn't come the expected way and
+ *    is ignored too. The leftmost entry is never believed: whenever an edge appends, the client wrote it.
+ * 4. Otherwise the connection's address, so on a directly exposed API nobody can claim to be someone else.
  */
 export function clientAddress(c: Context): { address: string; source: AddressSource } {
   const secret = env.webForwardSecret;
@@ -45,14 +46,42 @@ export function clientAddress(c: Context): { address: string; source: AddressSou
     const visitor = stripPort(c.req.header(WEB_FORWARD_HEADERS.visitor)?.trim() ?? '');
     if (isIP(visitor)) return { address: normalizeIp(visitor), source: 'website' };
   }
-  const mode = env.trustProxyMode;
-  if (mode !== 'off') {
-    const entries = c.req.header('x-forwarded-for')?.split(',').map((s) => s.trim()).filter(Boolean) ?? [];
-    const picked = mode === 'first' ? entries[0] : entries.at(-1);
-    if (picked && isIP(stripPort(picked))) return { address: normalizeIp(stripPort(picked)), source: 'forwarded' };
+  const named = env.clientIpHeader;
+  if (named) {
+    const value = stripPort(c.req.header(named)?.trim() ?? '');
+    if (isIP(value)) return { address: normalizeIp(value), source: 'forwarded' };
+  }
+  const hops = env.trustedProxyHops;
+  if (hops > 0) {
+    const entries = forwardedFor(c);
+    const picked = entries.length >= hops ? stripPort(entries[entries.length - hops]!) : '';
+    if (isIP(picked)) return { address: normalizeIp(picked), source: 'forwarded' };
   }
   const socket = socketAddress(c);
   return { address: socket ? normalizeIp(socket) : 'unknown', source: 'connection' };
+}
+
+function forwardedFor(c: Context): string[] {
+  return c.req.header('x-forwarded-for')?.split(',').map((s) => s.trim()).filter(Boolean) ?? [];
+}
+
+/** Headers that proxies use to name a client; the deploy check says which arrived, never what they claimed. */
+const FORWARDING_HEADERS = ['x-forwarded-for', 'forwarded', 'x-real-ip', 'true-client-ip', 'cf-connecting-ip', 'fly-client-ip', 'x-client-ip'] as const;
+
+/**
+ * For the deploy check (`GET /client-address`): what the API resolved, which forwarding headers came in and how many
+ * X-Forwarded-For entries, so the operator can tell an edge that replaces the header from one that appends to it and
+ * set `TRUST_PROXY` to the right count. The header values are not echoed.
+ */
+export function clientAddressReport(c: Context) {
+  const named = env.clientIpHeader;
+  const names = new Set<string>(FORWARDING_HEADERS);
+  if (named) names.add(named);
+  return {
+    ...clientAddress(c),
+    forwardedHeaders: [...names].filter((h) => c.req.header(h) !== undefined).sort(),
+    forwardedForEntries: forwardedFor(c).length,
+  };
 }
 
 export function clientIp(c: Context): string {

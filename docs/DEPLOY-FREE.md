@@ -118,8 +118,8 @@ Generate nothing by hand except where a step says so: Render makes the four secr
    | `ADMIN_PHONES` | leave empty unless you have MSG91 (step 6 explains) |
    | `RAZORPAY_*`, `MSG91_*` | leave empty for now (step 8, and `docs/GO-LIVE.md`) |
 
-3. Deploy. The log should show `migrations complete`, then `hostels-api listening`, `clients: first X-Forwarded-For
-   entry` and `jobs: … outside trigger on`. If a setting is unsafe, the API lists every problem and exits instead.
+3. Deploy. The log should show `migrations complete`, then `hostels-api listening`, `clients: X-Forwarded-For entry 1
+   from the right` and `jobs: … outside trigger on`. If a setting is unsafe, the API lists every problem and exits instead.
 4. Open `https://hostels-api.onrender.com/`: it should report `"db":"up"`. Without Razorpay keys it also says
    `"payments":"simulated"` and `"devMode":true`; that is the label only, and a standard production instance still
    refuses simulated payments.
@@ -159,11 +159,12 @@ request carrying the shared secret. The secret stays on the website's server; br
    - Header `Authorization: Bearer <JOBS_TRIGGER_SECRET>`.
    - Notifications: on failure, after 3 failures in a row (one failure after a restart is normal, see the limits).
 2. Save and run it once. A good answer is HTTP 200 with `{"ran":true,"changed":{…}}`, or `{"ran":false}` when the
-   API's own timer was running the jobs at that moment. A 401 means the secret doesn't match; a 429 means too many
-   calls from that address.
+   API's own timer was running the jobs at that moment. A 401 means the secret doesn't match (the same answer when the API
+   has no secret set: its start-up log says which); a 429 means too many wrong secrets from that address.
 
-The trigger refuses without the secret in every mode, compares it in constant time, is limited to 20 calls per address
-in 10 minutes, and shares the jobs lock with the API's timer, so the two never run the jobs at once. A failing job
+The trigger refuses without the secret in every mode and compares it in constant time. It checks the secret first and
+counts only wrong ones, 20 per address in 10 minutes, so other people's guesses from cron-job.org's shared addresses
+can't lock the real job out. It shares the jobs lock with the API's timer, so the two never run the jobs at once. A failing job
 answers 500, which cron-job.org reports by email: that is also the cheapest error alert `docs/GO-LIVE.md` asks for.
 
 ### 6. First admin
@@ -183,22 +184,51 @@ Render's free services have no shell, so grant admin from your own computer, whi
 
 Your computer then holds the database password in its shell history: clear it, or type it into a prompt instead.
 
-### 7. Check the client address
+### 7. Check the client address, and that nobody can forge it
 
-Rate limits for people who are signed out count per network address, so this check decides whether one person can lock
-everyone else out. Do it once after the first deploy, and again after changing hosts or proxy settings.
+Rate limits for people who are signed out count per network address. This check decides whether one person can lock
+everyone else out, and whether anyone can dodge the sign-in, sign-up and OTP limits by claiming another address. Do it
+once after the first deploy, and again after changing hosts or proxy settings. **Don't launch until both parts of
+step 1 pass.**
 
-1. **Direct to the API** (the mobile app's path): open `https://hostels-api.onrender.com/client-address` in a browser.
-   It should show `"source":"forwarded"` and your own public address (compare with what your router or any "what is my
-   IP" page shows). If it shows an address that isn't yours, try `TRUST_PROXY=1` in Render (the last entry instead of
-   the first) and check again. If neither shows your address, don't launch on this layout: every visitor would share
-   the same limits. Use the fallback below instead.
+`GET /client-address` answers only an admin's session or the job trigger secret, so it is no help to a stranger testing
+a forged header. It reports the address the API counts you as, how it found it, which forwarding headers arrived
+(names only) and how many `X-Forwarded-For` entries.
+
+1. **Direct to the API** (the mobile app's path). In a terminal, with the `JOBS_TRIGGER_SECRET` from step 3 typed at the
+   prompt so it stays out of your shell history:
+   ```bash
+   read -rs T    # paste the secret, then Enter
+   curl -s -H "Authorization: Bearer $T" https://hostels-api.onrender.com/client-address
+   curl -s -H "Authorization: Bearer $T" -H 'X-Forwarded-For: 203.0.113.9' https://hostels-api.onrender.com/client-address
+   ```
+   In PowerShell: `$T = Read-Host -MaskInput 'secret'`, then the same lines with `curl.exe` in place of `curl` (and
+   `"X-Forwarded-For: 203.0.113.9"` in double quotes).
+   - **Honest request** (the first answer): `"source":"forwarded"` and your own public address (compare with what your
+     router or any "what is my IP" page shows).
+   - **Spoof probe** (the second answer): the **same** address as the first. `forwardedForEntries` should be one more
+     than in the first answer, which shows the edge kept your forged entry and the API ignored it. **If the second
+     answer shows `203.0.113.9`, anyone can choose their own address: don't launch.** Lower `TRUST_PROXY` and repeat.
+   - If the first answer shows an address that isn't yours (for example a `10.x` address of Render's own proxy), raise
+     `TRUST_PROXY` in Render by one (`2`, then `3`) and repeat both requests. Keep the smallest value at which the first
+     answer shows your address: one higher would believe the entry you forged.
+   - If your platform documents a header that its edge writes itself and overwrites when a client sends one (Cloudflare
+     in front of your own domain: `cf-connecting-ip`; Fly.io: `fly-client-ip`), you can set `CLIENT_IP_HEADER` to it
+     instead. `forwardedHeaders` in the answer lists what arrived. Probe it the same way, forging that header as well
+     (for example `-H 'CF-Connecting-IP: 203.0.113.9'`).
+   - If no setting passes both requests, don't launch on this layout: every visitor would either share the same limits
+     or be able to choose them. Use the fallback below instead.
 2. **Through the website**: sign in as admin and open `/admin`. The **Connection check** card should say
    *named by this website* and show the same address. *From the proxy in front of the API* there means the secret or
-   the header name in step 4 doesn't match; fix that before launch.
+   the header name in step 4 doesn't match; fix that before launch. (Netlify's `x-nf-client-connection-ip` has not been
+   checked against a forged value: this repository has no Netlify account to try it on.)
 
-Render's staff wrote that its edge puts the real client first in `X-Forwarded-For`; that is a post on its feedback
-board, not a documented guarantee, which is why this check exists.
+What Render says: its own article on DDoS handling tells you to read `x-forwarded-for` for the client address, but not
+which entry, nor whether a header the client sent is kept. A staff reply on its feedback board (2021) says the first
+entry is the real client; a later customer report on the same page says Render appends to a header the client sent,
+which would make the first entry the client's own text. Render's documentation doesn't settle it, so `render.yaml`
+starts at `TRUST_PROXY=1`, which can never believe a forged entry (at worst it shows Render's proxy, and the first
+request above tells you to raise it), and the probe decides. `TRUST_PROXY=first` is refused at start-up.
 
 ### 8. Payments (when the Razorpay account is approved)
 
@@ -284,9 +314,11 @@ free-host settings above are needed there.
 - Render Blueprint spec (`plan: free`, `generateValue`, `sync: false`, no `preDeployCommand` on free):
   https://render.com/docs/blueprint-spec
 - Render Docker (BuildKit, environment as build arguments): https://render.com/docs/docker
-- Render edge and `X-Forwarded-For` (staff reply: first entry is the real client):
-  https://feedback.render.com/features/p/send-the-correct-xforwardedfor and
-  https://render.com/articles/how-render-handles-ddos-attacks
+- Render edge and `X-Forwarded-For`: the article says to read `x-forwarded-for` but not which entry
+  (https://render.com/articles/how-render-handles-ddos-attacks); a 2021 staff reply says the first entry is the real
+  client and a later customer report on the same page says a client's own header is appended to
+  (https://feedback.render.com/features/p/send-the-correct-xforwardedfor); a community thread reports the same
+  appending (https://community.render.com/t/accessing-client-ips-in-a-node-express-app/36282). Read 2026-12-28.
 - Netlify credit plans (300 credits, credit prices): https://docs.netlify.com/manage/accounts-and-billing/billing/billing-for-credit-based-plans/credit-based-pricing-plans/
 - Netlify functions region (Ohio default, Pro to change): https://docs.netlify.com/build/functions/configuration/
 - Netlify monorepos (package directory, `netlify.toml` location): https://docs.netlify.com/build/configure-builds/monorepos/
@@ -314,19 +346,22 @@ free-host settings above are needed there.
 
 - **API code** for free hosting, in the API suite against a disposable database: the job trigger (off without the
   secret in standard and demo mode; refuses missing, wrong, partial, non-bearer secrets and session tokens; runs the
-  jobs and reports what changed; doesn't run while the jobs lock is held; rate limited per address), the client
-  address (`TRUST_PROXY=first` and `1`, the website's secret and visitor header, junk ignored, login limits following
-  the named visitor), and the production check of the settings in step 3 (`apps/api/test/free-host.test.ts`).
-- **Production start**: `bun run src/start.ts` with `NODE_ENV=production`, the step 3 settings (example values, R2-style
-  endpoint), `TRUST_PROXY=first` and a local database: migrations applied, the API listened, `/ready` 200,
+  jobs and reports what changed; doesn't run while the jobs lock is held; wrong secrets limited per address while the
+  right one is never limited), the client address (`TRUST_PROXY=<n>` counted from the right, `CLIENT_IP_HEADER`, the
+  old `first` ignored and refused in production, a forged entry behind an appending edge ignored, `/client-address`
+  only for an admin or the trigger secret, the website's secret and visitor header, junk ignored, login limits following
+  the named visitor), and the production check of the settings in step 3 (`apps/api/test/free-host.test.ts`,
+  `apps/api/test/client-address-spoofing.test.ts`).
+- **Production start** (before `TRUST_PROXY=first` was withdrawn; not repeated since): `bun run src/start.ts` with
+  `NODE_ENV=production`, the step 3 settings (example values, R2-style endpoint), `TRUST_PROXY=first` and a local database: migrations applied, the API listened, `/ready` 200,
   `/client-address` answered `forwarded` and `website` as expected, the trigger answered 401 without the secret and 200
   with it. With a short `JOBS_TRIGGER_SECRET` and no `STORAGE` it exited listing both problems before migrating.
 - **Website build** as Netlify runs it: a fresh `bun install --frozen-lockfile` at the root, then
   `cd apps/web && bun run build`, passed (a `--linker hoisted` install broke the type check, so it isn't used).
 - **Backups**: `backup-remote.sh` against a seeded local database, then `--check` into a scratch database (row counts
   printed, scratch dropped); a corrupted dump was refused by its checksum.
-- **Not tested**: anything on Render, Netlify, Supabase, R2 or cron-job.org; whether Render's edge really puts the
-  client first (step 7 checks it); Netlify's header `x-nf-client-connection-ip` (step 7 checks it); Netlify's request
+- **Not tested**: anything on Render, Netlify, Supabase, R2 or cron-job.org; which `TRUST_PROXY` count
+  Render's edge needs, and whether it keeps a forged header (step 7 checks both); Netlify's header `x-nf-client-connection-ip` (step 7 checks it); Netlify's request
   size limit for 5 MB photo uploads through the website (try one after deploying); the Docker image on Render (no
   Docker daemon here; the image itself is unchanged and was built in earlier tests, `docs/DEPLOY.md`); PostgreSQL
   versions other than 16; the Oracle fallback; Supabase Storage as the photo bucket

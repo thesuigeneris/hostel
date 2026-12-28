@@ -32,7 +32,8 @@ export const rateLimit = (rule: RateLimitRule, by: By) =>
 
 /**
  * Every limited endpoint, in one table (M4): sign-up, login and OTP per address; writes, uploads, search and
- * suggestions per person (or address when signed out); page views per address. Applied in `createApp`, so the
+ * suggestions per person (or address when signed out); page views per address. The job trigger counts only wrong
+ * secrets, in its own route (routes/internal.ts). Applied in `createApp`, so the
  * production server, the browser-test server and the API tests all run behind the same limits.
  */
 export const LIMITED: [method: 'GET' | 'POST' | 'PUT', path: string, rule: RateLimitRule, by: By][] = [
@@ -88,7 +89,6 @@ export const LIMITED: [method: 'GET' | 'POST' | 'PUT', path: string, rule: RateL
   ['POST', '/owner/hostels/:id/residents/:rid/invite-link', 'write', 'person'],
   ['POST', '/owner/hostels/:id/team/:mid/invite-link', 'write', 'person'],
   ['GET', '/uploads/:key', 'photo', 'ip'],
-  ['POST', '/internal/jobs/run', 'jobs', 'ip'],
   ['GET', '/client-address', 'view', 'ip'],
 ];
 
