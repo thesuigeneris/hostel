@@ -35,8 +35,10 @@ date, in place of `LegalPending`.
       sending address on the domain with SPF and DKIM verified by that provider, and `NOTIFY_EMAIL_DRIVER=smtp` with the
       `SMTP_*` settings (`docs/RUN.md`, "Notifications"). Without it, bills, rent rises and plan endings are told in the
       app only.
-- [ ] **Texts for notices (optional, costs per message).** The MSG91 account above, six notice templates registered on
-      the DLT platform and as MSG91 flow templates, and `NOTIFY_SMS_DRIVER=msg91` with `MSG91_NOTIFY_TEMPLATE_*`. Needs
+- [ ] **Texts for notices (optional, costs per message).** The MSG91 account above, eight notice templates registered on
+      the DLT platform and as MSG91 flow templates (six for residents: bill issued, bill overdue, rent rise, plan ended
+      unpaid, move cancelled, refund due; two for owners: plan bill issued, plan bill overdue), and
+      `NOTIFY_SMS_DRIVER=msg91` with every `MSG91_NOTIFY_TEMPLATE_*` setting `docs/RUN.md` lists. Needs
       the owner's approval of the per-text cost first.
 - [ ] **Domain and server.** A domain with two DNS records, the site and the API, and one Linux server with Docker
       (`docs/DEPLOY.md`, "First deploy"). Any spend needs the owner's approval first. To start for ₹0 instead, the

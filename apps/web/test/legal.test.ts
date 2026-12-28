@@ -1,11 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DEFAULT_MAP_TILES, hostCovered, LEAFLET_CDN, LEGAL_PAGES, LEGAL_PROVIDERS } from '@hostels/shared';
+import { DEFAULT_MAP_TILES, FREE_TIER_HOSTS, hostCovered, LEAFLET_CDN, LEGAL_PAGES, LEGAL_PROVIDERS } from '@hostels/shared';
 import { contentSecurityPolicy } from '../lib/csp';
 
 const WEB = join(import.meta.dir, '..');
 const API_SRC = join(WEB, '..', 'api', 'src');
+const ROOT = join(WEB, '..', '..');
 const API_ORIGIN = 'https://api.example.in';
 
 const hostOf = (url: string) => new URL(url.replace('{s}', 'a')).host;
@@ -57,6 +58,22 @@ describe('legal pages and the providers they name', () => {
       expect(p.data.trim().length).toBeGreaterThan(0);
       expect(p.hosts.length).toBeGreaterThan(0);
     }
+  });
+
+  test('the free-tier hosts are the services docs/DEPLOY-FREE.md sets up, each with its data and location', () => {
+    // Steps read "### 1. Database: Supabase" ... "### 5. Jobs: cron-job.org".
+    const doc = readFileSync(join(ROOT, 'docs', 'DEPLOY-FREE.md'), 'utf8');
+    const steps = [...doc.matchAll(/^### \d+\. [^:\n]+: (.+)$/gm)].map((m) => (m[1] as string).trim());
+    expect(FREE_TIER_HOSTS.map((h) => h.name).sort()).toEqual([...steps].sort());
+    for (const h of FREE_TIER_HOSTS) {
+      expect(h.purpose.trim().length).toBeGreaterThan(0);
+      expect(h.data.trim().length).toBeGreaterThan(0);
+      expect(h.where.trim().length).toBeGreaterThan(0);
+    }
+    // The region render.yaml picks is the one the list states.
+    const render = readFileSync(join(ROOT, 'render.yaml'), 'utf8');
+    expect(render).toMatch(/region: singapore/);
+    expect(FREE_TIER_HOSTS.find((h) => h.name === 'Render')?.where).toBe('Singapore');
   });
 
   test('each legal page exists and holds no unfilled placeholder', () => {

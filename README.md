@@ -155,8 +155,8 @@ That is development without keys. A production standard instance without keys re
 | `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` | empty | Set both to send real OTP texts (code login). `MSG91_AUTH_KEY` alone serves notices with `NOTIFY_SMS_DRIVER=msg91` and leaves code login off. See [MSG91](#msg91-otp-texts). |
 | `NOTIFY_EMAIL_DRIVER` | `log` outside production, `off` in production | How email to residents goes: `log` records and sends nothing, `off` drops it, `smtp` sends through `SMTP_*`. Production refuses `log`. See [Notifications](docs/RUN.md#notifications-email-and-text-messages-0-by-default). |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` | empty (port 587) | The SMTP relay for `NOTIFY_EMAIL_DRIVER=smtp`. `SMTP_USER` and `SMTP_PASS` go together; `SMTP_SECURE=1` means TLS from the start (465), otherwise STARTTLS is required. |
-| `NOTIFY_SMS_DRIVER` | `log` outside production, `off` in production | How texts to residents go: `log`, `off` or `msg91` (needs `MSG91_AUTH_KEY` and the six templates below, not `MSG91_TEMPLATE_ID`). Texts go only to phones proved with a sign-in code. |
-| `MSG91_NOTIFY_TEMPLATE_BILL_ISSUED`, `…_BILL_OVERDUE`, `…_RENT_RISE`, `…_PLAN_ENDED_UNPAID`, `…_MOVE_CANCELLED`, `…_REFUND_DUE` | empty | One DLT-registered MSG91 flow template id per message, for `NOTIFY_SMS_DRIVER=msg91`. |
+| `NOTIFY_SMS_DRIVER` | `log` outside production, `off` in production | How texts to residents and owners go: `log`, `off` or `msg91` (needs `MSG91_AUTH_KEY` and the eight templates below, not `MSG91_TEMPLATE_ID`). Texts go only to phones proved with a sign-in code. |
+| `MSG91_NOTIFY_TEMPLATE_BILL_ISSUED`, `…_BILL_OVERDUE`, `…_RENT_RISE`, `…_PLAN_ENDED_UNPAID`, `…_MOVE_CANCELLED`, `…_REFUND_DUE`, `…_OWNER_BILL_ISSUED`, `…_OWNER_BILL_OVERDUE` | empty | One DLT-registered MSG91 flow template id per message, for `NOTIFY_SMS_DRIVER=msg91`: six for residents, two for owners' plan bills. Production refuses to start with `msg91` while any is empty. Texts and variables: `docs/RUN.md`, "Notifications". | |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | empty | Set both for real Razorpay orders and Checkout. See [Razorpay](#razorpay-payments). |
 | `RAZORPAY_WEBHOOK_SECRET` | empty | Verifies `POST /webhooks/razorpay`. Without it every webhook is rejected. |
 
@@ -167,6 +167,8 @@ That is development without keys. A production standard instance without keys re
 | `API_URL` | `http://localhost:4000` | Where the Next.js server calls the API. Server side only. |
 | `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | Public site URL, used for canonical links, the sitemap and Open Graph. |
 | `API_PUBLIC_URL` | same as `API_URL` | Where browsers load uploaded photos from, if that differs from `API_URL`. |
+| `WEB_FORWARD_SECRET` | empty | Only when the website runs on another host than the API (the free-tier layout): the same value as the API's `WEB_FORWARD_SECRET`, sent with each call so the API believes which visitor it speaks for. Server side only. See [DEPLOY-FREE.md](docs/DEPLOY-FREE.md). |
+| `VISITOR_ADDRESS_HEADER` | empty (use the last `X-Forwarded-For` entry) | Only on a website host that names the client in its own header, for example `x-nf-client-connection-ip` on Netlify. Leave empty behind Caddy or locally. |
 
 **Mobile:** set these in your shell when you start Expo (see [Run](#run)).
 

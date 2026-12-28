@@ -119,6 +119,23 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
       decoupled, with the production check still refusing half-set settings. Ledger MSG91-DECOUPLE.
 - [ ] **Pay page on an instance without Razorpay keys** (found 2026-12-28): offers "Pay (simulated)", which production
       refuses, and no other way to pay. Needs the owner's choice of wording (`docs/security-review.md`, "Still open").
+- [ ] **Website photo uploads on the free-tier layout** (found 2026-12-28, launch review): the website sends each photo
+      browser → server action (`apps/web/lib/upload.ts`, `next.config.ts` `serverActions.bodySizeLimit: '6mb'`) → API
+      `/uploads` (5 MB, `MAX_UPLOAD_BYTES`). On Netlify the server action is a function with a 6 MB buffered request
+      limit, and binary uploads are Base64-encoded, so about 4.5 MB of file gets through
+      ([Netlify: functions configuration](https://docs.netlify.com/build/functions/configuration/)). Photos of about
+      4.5 to 5 MB, and flat-form batches over about 4.5 MB ("6 MB at a time"), fail there. The phone app is not affected
+      (it calls the API directly). Not a config-only fix, because the session token lives in an httpOnly cookie on the
+      website and never reaches the browser (`apps/web/lib/api.ts`), so the browser cannot call `/uploads` itself:
+      1. **Direct upload (the fix):** a server action asks the API for a short-lived upload ticket bound to the person,
+         the purpose (`listing`/`attachment`) and an expiry (signed like the photo links, `UPLOAD_SIGNING_SECRET`); the
+         browser posts the file with that ticket straight to `API_PUBLIC_URL/uploads`; the form then submits only the
+         receipt. Needs a new API route or auth mode for the ticket, its tests (expired, reused, wrong purpose, wrong
+         person, over 5 MB), `connect-src` in `apps/web/lib/csp.ts` widened to the API origin, and the forms changed
+         to upload before submit. CORS already allows the website origin. Uploads would then also skip Ohio.
+      2. **Interim, if (1) waits:** a website setting that lowers the server-action limit and the hints to 4 MB when
+         hosted on Netlify, and the flat form sending one photo per request. `docs/DEPLOY-FREE.md` ("Limits") tells
+         operators about the limit meanwhile.
 - [ ] **Notifications, left open after review:**
       a bill made again for the same month (`regenerateUnpaidFrom` after a move we cancelled, or a food change) is not
       announced again with its new amount; the old notice, if still queued, is skipped (the bill was replaced) (F7);
