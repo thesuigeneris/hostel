@@ -5,10 +5,11 @@ import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
-import { openSubscription, refuseWhileOverdue, regenerateUnpaidFrom } from './billing';
+import { openSubscription, regenerateUnpaidFrom } from './billing';
 import { dropSkipsOutside, scheduledFoodChange, toFoodPlanChange } from './food-plan-state';
-import { lockPlan } from './moves';
+import { lockPlan } from './plan-locks';
 import { placeOn } from './plan-rent';
+import { refuseWhileOverdue } from './unpaid-plans';
 
 /**
  * Changing the food plan or diet without cancelling (product gap 1a, spec

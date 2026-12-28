@@ -81,8 +81,11 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
 - [ ] **Open question for the owner:** when a kitchen closes for good, should the owner be able to move every resident
       to the plan without food from their next bill (with notice), instead of waiting for each resident to change it?
 - [ ] **Open from the 2026-12-27 review** (`docs/reviews/2026-12-27-all-together.md`): free text naming a person stays
-      after deletion in rent reminders, rent records and deposit notes; `billing.ts` is over 600 lines. (The owner
-      export now picks payouts, bills, expenses and listing edits by the person, ledger OWNER-EXPORT-SCOPE.)
+      after deletion in rent reminders, rent records and deposit notes. (The owner export now picks payouts, bills,
+      expenses and listing edits by the person, ledger OWNER-EXPORT-SCOPE.)
+- [x] **`billing.ts` over 600 lines** (review 2026-12-27, finding 5; branch `hardening/billing-split`): split with no
+      behaviour change into `billing.ts`, `subscriptions.ts`, `subscription-end.ts`, `unpaid-plans.ts`,
+      `billing-jobs.ts` and `plan-locks.ts` (which now holds both lock helpers, `lockPlan` and `lockUnpaidBills`).
 - [ ] **Before building a hostel handover:** who owned a hostel when is not recorded. The export gives the hostel's
       plan (`owner_plans`, one row per hostel) and partner record (`partner_applications`) to whoever owns it now, so
       after a handover the new owner would see the plan's start and trial dates and the inspector's notes from before.

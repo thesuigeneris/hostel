@@ -322,7 +322,7 @@ describe('the dispatcher', () => {
     useDriverForTests('sms', slow<SmsMessage>());
     setClock('2026-12-04T06:00:00Z');
     // Bills and their messages, but nothing sent yet: the dispatchers below race for them.
-    const { generateUpcomingInvoices } = await import('../src/services/billing');
+    const { generateUpcomingInvoices } = await import('../src/services/billing-jobs');
     expect(await generateUpcomingInvoices()).toBe(6);
     const [a, b] = await Promise.all([dispatchNotifications(), dispatchNotifications()]);
     expect(a.sent + b.sent).toBe(12);

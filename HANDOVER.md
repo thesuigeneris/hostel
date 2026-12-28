@@ -50,7 +50,7 @@ Bun 1.4.4 monorepo (the lockfile is format v2; Bun 1.3 cannot read it).
 | Photos | sharp re-encode (strips GPS/EXIF); local disk store | `apps/api/src/lib/{uploads,images,storage}.ts` |
 | Deploy | Docker images, compose, Caddy HTTPS, backup/restore | `deploy/`, `docs/DEPLOY.md` |
 
-Services worth knowing: `billing.ts` (subscribe, invoices, jobs), `payments.ts` + `refunds.ts` + `money.ts` (payment modes, late payments), `plans.ts` (owner plans, upgrade credit), `residents.ts`, `issues.ts` + `issue-response.ts`, `community.ts`, `listings.ts`, `partners.ts`, `moves.ts`, `food.ts`, `search.ts`, `access.ts` (authz helpers), `jobs.ts` (in-process scheduler, every 15 min).
+Services worth knowing: resident plans and bills are split by job: `billing.ts` (bill computation, beds, the open plan, row mappers), `subscriptions.ts` (subscribe, activate on payment, the resident's and admin's reads), `subscription-end.ts` (cancel, ending with the period), `unpaid-plans.ts` (overdue bills, ending and keeping an unpaid plan), `billing-jobs.ts` (expiry, bill generation, closing ended plans), `plan-locks.ts` (`lockPlan`, `lockUnpaidBills`: bills before the plan); `payments.ts` + `refunds.ts` + `money.ts` (payment modes, late payments), `plans.ts` (owner plans, upgrade credit), `residents.ts`, `issues.ts` + `issue-response.ts`, `community.ts`, `listings.ts`, `partners.ts`, `moves.ts`, `food.ts`, `search.ts`, `access.ts` (authz helpers), `jobs.ts` (in-process scheduler, every 15 min).
 
 ### Key design decisions (do not undo without reason)
 

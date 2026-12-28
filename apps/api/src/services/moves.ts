@@ -1,17 +1,19 @@
 import type { User } from '@hostels/shared';
 import { addDays, dateLabel, moveDates, newId, periodContaining, rupees } from '@hostels/shared';
-import { and, asc, desc, eq, gte, inArray, lt, lte } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, lt, lte } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import type { ReceivedMode } from '../lib/razorpay';
 import { isBookable, type PlanState, planFor } from './access';
-import { openSubscription, refuseWhileOverdue, regenerateUnpaidFrom, releaseBed, reserveBed } from './billing';
+import { openSubscription, regenerateUnpaidFrom, releaseBed, reserveBed } from './billing';
 import { dropSkipsOutside, scheduledFoodChange } from './food-plan-state';
 import { notifyMoveCancelled } from './notification-events';
+import { lockPlan } from './plan-locks';
 import { placeOn, rentOn } from './plan-rent';
 import { recordPaymentException } from './refunds';
+import { refuseWhileOverdue } from './unpaid-plans';
 
 type MoveRow = typeof schema.moveRequests.$inferSelect;
 
@@ -62,21 +64,6 @@ async function settlePaidBillsOfCancelledMove(tx: Tx, move: MoveRow, noFood = fa
 
 function toMove(m: typeof schema.moveRequests.$inferSelect) {
   return { ...m, createdAt: m.createdAt.toISOString() };
-}
-
-/**
- * Holds the plan's bills, then the plan, until the transaction ends: a payment, a new bill and a move can't each decide
- * on what the other is about to change. Same order as a payment and a cancelled plan (the bill, then the plan).
- */
-export async function lockPlan(tx: Tx, subscriptionId: string) {
-  const i = schema.invoices;
-  await tx
-    .select({ id: i.id })
-    .from(i)
-    .where(and(eq(i.subscriptionId, subscriptionId), inArray(i.status, ['due', 'paid'])))
-    .orderBy(asc(i.id))
-    .for('update');
-  await tx.select({ id: schema.subscriptions.id }).from(schema.subscriptions).where(eq(schema.subscriptions.id, subscriptionId)).for('no key update');
 }
 
 /**
