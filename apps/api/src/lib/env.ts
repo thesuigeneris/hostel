@@ -68,7 +68,27 @@ export const env = {
    * client's address last in X-Forwarded-For. Only then is the header believed; otherwise the connection's address is.
    */
   get trustProxy() {
-    return process.env.TRUST_PROXY === '1';
+    return this.trustProxyMode !== 'off';
+  },
+  /**
+   * Which `X-Forwarded-For` entry is the client: `last` (`TRUST_PROXY=1`) when our own proxy appends it, as Caddy
+   * does; `first` (`TRUST_PROXY=first`) on a platform whose edge writes the real client first, as Render says its
+   * edge does; `off` ignores the header.
+   */
+  get trustProxyMode(): 'off' | 'last' | 'first' {
+    const v = process.env.TRUST_PROXY;
+    return v === '1' ? 'last' : v === 'first' ? 'first' : 'off';
+  },
+  /**
+   * Shared with the website when it runs on another host (docs/DEPLOY-FREE.md). A request carrying it is the website
+   * speaking for a visitor, so the visitor address it names is believed. Unset: no request is believed this way.
+   */
+  get webForwardSecret(): string | null {
+    return process.env.WEB_FORWARD_SECRET?.trim() || null;
+  },
+  /** Lets an outside scheduler run the background jobs (`POST /internal/jobs/run`). Unset: that route refuses. */
+  get jobsTriggerSecret(): string | null {
+    return process.env.JOBS_TRIGGER_SECRET?.trim() || null;
   },
   /** Multiplies every rate limit (see lib/rate-limit.ts). Tests raise it; production leaves it at 1. */
   get rateLimitFactor() {

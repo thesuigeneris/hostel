@@ -86,6 +86,25 @@ function notificationProblems(e: Env): (string | null)[] {
   return problems;
 }
 
+/** Secrets that turn on an optional feature: unset is fine, set means long, random and not shared with another. */
+const OPTIONAL_SECRETS = ['JOBS_TRIGGER_SECRET', 'WEB_FORWARD_SECRET'] as const;
+
+function optionalSecretProblems(e: Env): string[] {
+  const problems: string[] = [];
+  for (const name of OPTIONAL_SECRETS) {
+    const value = e[name]?.trim();
+    if (!value) continue;
+    if (value.length < MIN_SECRET_LENGTH) {
+      problems.push(`${name} is too short (${value.length} characters; at least ${MIN_SECRET_LENGTH}), or leave it empty to turn it off.`);
+      continue;
+    }
+    // A scheduler or a website host holds this one; it must not also unlock OTP hashes or photo links.
+    const shared = (['OTP_PEPPER', 'UPLOAD_SIGNING_SECRET', ...OPTIONAL_SECRETS] as const).filter((other) => other !== name && e[other]?.trim() === value);
+    if (shared.length) problems.push(`${name} must differ from ${shared.join(' and ')}.`);
+  }
+  return problems;
+}
+
 /**
  * What stops this configuration from serving real users, in plain words. Empty means it may start.
  * Only production is checked: development runs on safe fallbacks, and tests set what they need.
@@ -125,8 +144,16 @@ export function productionConfigProblems(e: Env = process.env): string[] {
   }
 
   // Behind Caddy every request comes from the proxy: without TRUST_PROXY all visitors would share one limit.
-  if (e.TRUST_PROXY !== undefined && e.TRUST_PROXY !== '' && e.TRUST_PROXY !== '0' && e.TRUST_PROXY !== '1') {
-    problems.push(`TRUST_PROXY must be 1 (behind Caddy or another proxy that sets X-Forwarded-For) or 0 (got "${e.TRUST_PROXY}").`);
+  if (e.TRUST_PROXY !== undefined && e.TRUST_PROXY !== '' && !['0', '1', 'first'].includes(e.TRUST_PROXY)) {
+    problems.push(
+      `TRUST_PROXY must be 1 (behind Caddy or another proxy that adds the client last to X-Forwarded-For), first (a platform edge that writes the client first, such as Render) or 0 (got "${e.TRUST_PROXY}").`,
+    );
+  }
+  problems.push(...optionalSecretProblems(e));
+
+  // A disk wiped on every restart (free web services) would lose every photo uploaded since the last deploy.
+  if (e.EPHEMERAL_DISK === '1' && e.STORAGE !== 's3') {
+    problems.push('EPHEMERAL_DISK is 1 (this host wipes its disk on restart) but STORAGE is not s3, so uploaded photos would be lost. Set STORAGE=s3 and the S3_* settings.');
   }
   problems.push(...rateLimitConfigProblems(e));
 

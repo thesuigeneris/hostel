@@ -40,6 +40,7 @@ import type {
   ErrorCode,
   FoodPartner,
   Headcount,
+  ClientAddress,
   Health,
   Hostel,
   HostelDetail,
@@ -204,6 +205,8 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
   return {
     request,
     health: () => request<Health>('/'),
+    /** The caller's own address as the API's rate limits count it: a deploy check of the proxy settings. */
+    clientAddress: () => request<ClientAddress>('/client-address'),
     auth: {
       methods: () => request<AuthMethods>('/auth/methods'),
       register: (input: RegisterInput) => request<AuthSession>('/auth/register', { body: input }),

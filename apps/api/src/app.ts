@@ -20,6 +20,7 @@ import { householdRoutes } from './routes/households';
 import { offerRoutes } from './routes/offers';
 import { roommateRoutes } from './routes/roommates';
 import { flatRoutes } from './routes/flats';
+import { internalRoutes } from './routes/internal';
 import { uploadRoutes } from './routes/uploads';
 import { publicRoutes } from './routes/public';
 import { tenantRoutes } from './routes/tenant';
@@ -57,6 +58,7 @@ export function createApp(opts: { log?: boolean } = {}) {
   app.route('/', paymentRoutes);
   app.route('/', webhookRoutes);
   app.route('/', uploadRoutes);
+  app.route('/', internalRoutes);
 
   app.notFound((c) => c.json({ error: 'not_found', message: 'Route not found' }, 404));
   app.onError((err, c) => {

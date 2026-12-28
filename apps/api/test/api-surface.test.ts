@@ -12,6 +12,7 @@ const ROUTES = [...new Set(app.routes.filter((r) => r.method !== 'ALL').map((r) 
 const PUBLIC = new Set([
   'GET /',
   'GET /ready',
+  'GET /client-address',
   'GET /areas',
   'GET /suggest',
   'GET /sitemap-data',
@@ -169,8 +170,8 @@ describe('every route', () => {
 /** A route path as a pattern any segment value fills, so a client request is matched on its shape. */
 const shape = (path: string) => new RegExp(`^${path.replace(/:[a-zA-Z]+(\{[^}]*\})?/g, '[^/]+')}$`);
 
-/** Routes no client method calls: probes and webhooks from outside, photo addresses, and uploads sent as forms through `request`. */
-const SERVER_ONLY = ['GET /ready', 'POST /webhooks/razorpay', 'GET /uploads/:key', 'POST /uploads'];
+/** Routes no client method calls: probes, webhooks and the job trigger from outside, photo addresses, and uploads sent as forms through `request`. */
+const SERVER_ONLY = ['GET /ready', 'POST /webhooks/razorpay', 'GET /uploads/:key', 'POST /uploads', 'POST /internal/jobs/run'];
 
 /** Placeholder arguments; the second set takes the other branch of methods that choose a method or a path from an argument. */
 const ARGUMENT_SETS: unknown[][] = [
