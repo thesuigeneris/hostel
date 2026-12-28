@@ -54,7 +54,7 @@ test('2. schedule a move, see where to, and cancel it', async ({ browser }) => {
   await expect(page).toHaveURL(new RegExp(`to=${destination.slug}`));
   expect(await pageProblems(page, '/account/move')).toEqual([]);
   await page.getByRole('button', { name: 'Schedule move' }).click();
-  await expect(page.getByText('Move scheduled. Your bed is held and your next bill uses the new rent.')).toBeVisible();
+  await expect(page.getByText('Move scheduled. Your bed is held, and the bill of the day you move uses the new rent.')).toBeVisible();
   await expect(page.getByText(new RegExp(`Moving to ${destination.name}.* on \\d+ \\w+ \\d{4}\\.`))).toBeVisible();
 
   page.once('dialog', (d) => d.accept());
