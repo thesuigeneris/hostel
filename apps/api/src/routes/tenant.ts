@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { clock } from '../lib/clock';
 import { parse, parseBody, parseQuery } from '../lib/validate';
 import { type AppEnv, requireAuth } from '../middleware/auth';
-import { cancelSubscription, myInvoices, mySubscription, subscribe } from '../services/billing';
+import { cancelSubscription } from '../services/subscription-end';
 import { myMenu, skipMeal, unskipMeal } from '../services/food';
 import { cancelFoodChange, scheduleFoodChange } from '../services/food-plan';
 import { cancelMove, myMoves, scheduleMove } from '../services/moves';
@@ -30,6 +30,7 @@ import {
   setDirectoryOptIn,
   upsertReview,
 } from '../services/residents';
+import { myInvoices, mySubscription, subscribe } from '../services/subscriptions';
 import { cancelVisit, myVisits, requestVisit } from '../services/visits';
 
 const signedIn = requireAuth();

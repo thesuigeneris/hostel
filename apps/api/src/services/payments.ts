@@ -7,9 +7,11 @@ import { env } from '../lib/env';
 import { AppError, notFound } from '../lib/errors';
 import { createOrder, getKeyId, isRazorpayConfigured, paymentModeFor, type ReceivedMode, verifyPaymentSignature } from '../lib/razorpay';
 import { isBookable, planFor } from './access';
-import { activateIfPending, keepPlanWhenPaidUp, openSubscription, reserveBed, toInvoice } from './billing';
+import { openSubscription, reserveBed, toInvoice } from './billing';
 import { refreshSuspensions, toOwnerInvoice } from './plans';
 import { exceptionForBill, exceptionForPayment, recordPaymentException } from './refunds';
+import { activateIfPending } from './subscriptions';
+import { keepPlanWhenPaidUp } from './unpaid-plans';
 
 /** Tenant bills (`inv_`) and owner platform bills (`oin_`) are paid through the same page. */
 type Payable =

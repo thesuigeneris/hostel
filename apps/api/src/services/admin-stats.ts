@@ -1,7 +1,7 @@
 import type { AdminStats, User } from '@hostels/shared';
 import { eq, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
-import { overdueInvoices } from './billing';
+import { overdueInvoices } from './subscriptions';
 import { escalatedIssues } from './community';
 import { flaggedQueue, reportQueue } from './moderation';
 import { adminRevenue } from './money';

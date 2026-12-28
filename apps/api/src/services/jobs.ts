@@ -3,7 +3,7 @@ import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { loggable } from '../lib/db-errors';
 import { pruneRateLimits } from './request-limits';
-import { endCancelledSubscriptions, expirePendingSubscriptions, generateUpcomingInvoices } from './billing';
+import { endCancelledSubscriptions, expirePendingSubscriptions, generateUpcomingInvoices } from './billing-jobs';
 import { autoCloseResolvedIssues } from './community';
 import { applyDueFoodChanges } from './food-plan';
 import { completeDueMoves } from './moves';

@@ -34,7 +34,7 @@ import { parse, parseBody, parseQuery } from '../lib/validate';
 import { type AppEnv, requireAuth, staffAllowlist } from '../middleware/auth';
 import { adminStats } from '../services/admin-stats';
 import { audit, listAudit } from '../services/audit';
-import { adminSubscriptions, overdueInvoices } from '../services/billing';
+import { adminSubscriptions, overdueInvoices } from '../services/subscriptions';
 import { escalatedIssues } from '../services/community';
 import { adminFlats, approveFlat, dismissFlatReport, flatReportQueue, markFlatVisited, rejectFlat, takeDownFlat } from '../services/flat-review';
 import { addFoodPartner, listFoodPartners, updateFoodPartner } from '../services/food';

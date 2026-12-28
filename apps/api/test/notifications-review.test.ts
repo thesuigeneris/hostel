@@ -5,7 +5,7 @@ import { getDb, schema } from '../src/db';
 import { clock, setClock } from '../src/lib/clock';
 import { productionConfigProblems } from '../src/lib/config-check';
 import { type Driver, type EmailMessage, loggedMessages, type SmsMessage, smtpDriver, useDriverForTests } from '../src/lib/notify-drivers';
-import { generateUpcomingInvoices } from '../src/services/billing';
+import { generateUpcomingInvoices } from '../src/services/billing-jobs';
 import { runJobs } from '../src/services/jobs';
 import { BATCH, dispatchNotifications, MAX_ATTEMPTS } from '../src/services/notification-dispatch';
 import { RENT_RISE_HOLD_MS } from '../src/services/notification-events';
