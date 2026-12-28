@@ -41,6 +41,8 @@ jobs:
         working-directory: apps/web
       - run: bun test ./test
         working-directory: apps/mobile
+      - name: One-command start script tests
+        run: bun run test:scripts
       - name: Website production build
         run: bunx next build
         working-directory: apps/web
