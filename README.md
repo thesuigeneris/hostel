@@ -164,6 +164,8 @@ That is development without keys. A production standard instance without keys re
 | `API_URL` | `http://localhost:4000` | Where the Next.js server calls the API. Server side only. |
 | `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | Public site URL, used for canonical links, the sitemap and Open Graph. |
 | `API_PUBLIC_URL` | same as `API_URL` | Where browsers load uploaded photos from, if that differs from `API_URL`. |
+| `WEB_FORWARD_SECRET` | empty | Only when the website runs on another host than the API (the free-tier layout): the same value as the API's `WEB_FORWARD_SECRET`, sent with each call so the API believes which visitor it speaks for. Server side only. See [DEPLOY-FREE.md](docs/DEPLOY-FREE.md). |
+| `VISITOR_ADDRESS_HEADER` | empty (use the last `X-Forwarded-For` entry) | Only on a website host that names the client in its own header, for example `x-nf-client-connection-ip` on Netlify. Leave empty behind Caddy or locally. |
 
 **Mobile:** set these in your shell when you start Expo (see [Run](#run)).
 
