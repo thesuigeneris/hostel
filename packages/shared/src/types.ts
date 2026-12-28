@@ -368,6 +368,12 @@ export type OtpSent = { ok: true; expiresInSeconds: number; devOtp?: string };
 /** A code was mailed to the account's address. `devCode` only where mail is recorded, not sent (development, tests). */
 export type EmailCodeSent = { ok: true; expiresInSeconds: number; devCode?: string };
 
+/**
+ * The caller's address as the API counts it for rate limits, and where it came from: `website` (the website speaking
+ * for a visitor with WEB_FORWARD_SECRET), `forwarded` (a trusted proxy's X-Forwarded-For) or `connection`.
+ */
+export type ClientAddress = { address: string; source: 'website' | 'forwarded' | 'connection' };
+
 export type Health = {
   /** True only when the database answers; `/ready` turns the same check into a 503 for deploy checks. */
   ok: boolean;

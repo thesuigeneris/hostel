@@ -1,0 +1,85 @@
+# Render Blueprint for the API on Render's free plan (docs/DEPLOY-FREE.md). The website goes on Netlify
+# (apps/web/netlify.toml), the database on Supabase, photos in Cloudflare R2: Render's free disk is wiped on every
+# restart, and its free Postgres is deleted after 30 days.
+# In Render: New > Blueprint, pick this repository. Render generates the four secrets marked generateValue and asks for
+# every value marked sync: false. Free web services sleep after 15 minutes without traffic, so an outside scheduler
+# calls POST /internal/jobs/run every 10 minutes (docs/DEPLOY-FREE.md, "Jobs"), which also keeps it awake.
+services:
+  - type: web
+    name: hostels-api
+    runtime: docker
+    plan: free
+    # Nearest Render region to India.
+    region: singapore
+    dockerContext: .
+    dockerfilePath: ./deploy/api.Dockerfile
+    # Free web services have no pre-deploy command: migrate, then start, in one process (apps/api/src/start.ts).
+    dockerCommand: bun run src/start.ts
+    healthCheckPath: /ready
+    buildFilter:
+      paths:
+        - apps/api/**
+        - packages/shared/**
+        - deploy/api.Dockerfile
+        - package.json
+        - bun.lock
+        - tsconfig.base.json
+      ignoredPaths:
+        - apps/api/test/**
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_MODE
+        value: standard
+      - key: PORT
+        value: "4000"
+      # Render's edge writes the real client first in X-Forwarded-For (check it: docs/DEPLOY-FREE.md, step 7).
+      - key: TRUST_PROXY
+        value: first
+      # The disk is wiped on restart: the API refuses to start unless photos go to the bucket.
+      - key: EPHEMERAL_DISK
+        value: "1"
+      - key: STORAGE
+        value: s3
+      # Random 256-bit values made by Render once; copy JOBS_TRIGGER_SECRET to the scheduler and WEB_FORWARD_SECRET to
+      # the website. Changing OTP_PEPPER or UPLOAD_SIGNING_SECRET later has costs (docs/RUN.md, "Production settings").
+      - key: OTP_PEPPER
+        generateValue: true
+      - key: UPLOAD_SIGNING_SECRET
+        generateValue: true
+      - key: JOBS_TRIGGER_SECRET
+        generateValue: true
+      - key: WEB_FORWARD_SECRET
+        generateValue: true
+      # Supabase session pooler string, port 5432, ending ?sslmode=require (never the 6543 transaction pooler).
+      - key: DATABASE_URL
+        sync: false
+      - key: API_PUBLIC_URL
+        sync: false
+      - key: WEB_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_REGION
+        value: auto
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: ADMIN_PHONES
+        sync: false
+      # Optional, empty until the accounts exist (docs/GO-LIVE.md, section 2).
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
+        sync: false
+      - key: MSG91_AUTH_KEY
+        sync: false
+      - key: MSG91_TEMPLATE_ID
+        sync: false

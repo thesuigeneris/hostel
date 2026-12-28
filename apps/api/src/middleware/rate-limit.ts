@@ -88,6 +88,8 @@ export const LIMITED: [method: 'GET' | 'POST' | 'PUT', path: string, rule: RateL
   ['POST', '/owner/hostels/:id/residents/:rid/invite-link', 'write', 'person'],
   ['POST', '/owner/hostels/:id/team/:mid/invite-link', 'write', 'person'],
   ['GET', '/uploads/:key', 'photo', 'ip'],
+  ['POST', '/internal/jobs/run', 'jobs', 'ip'],
+  ['GET', '/client-address', 'view', 'ip'],
 ];
 
 export function applyRateLimits(app: Hono<AppEnv>) {

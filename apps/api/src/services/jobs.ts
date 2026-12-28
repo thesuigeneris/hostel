@@ -97,6 +97,11 @@ export async function runScheduledJobs(): Promise<Awaited<ReturnType<typeof runJ
   return { ...result, ...(await runNotificationJobs()) };
 }
 
+/** The counts of a run that are above zero: what it changed. */
+export function changedCounts(result: Record<string, number>): Record<string, number> {
+  return Object.fromEntries(Object.entries(result).filter(([, n]) => n > 0));
+}
+
 let timer: ReturnType<typeof setInterval> | null = null;
 let running = false;
 
@@ -106,7 +111,7 @@ async function tick() {
   try {
     const result = await runScheduledJobs();
     if (!result) return;
-    const changed = Object.entries(result).filter(([, n]) => n > 0);
+    const changed = Object.entries(changedCounts(result));
     if (changed.length) console.log(`[jobs] ${changed.map(([k, n]) => `${k}=${n}`).join(' ')}`);
   } catch (e) {
     console.error('[jobs] failed', loggable(e));

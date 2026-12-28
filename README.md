@@ -109,8 +109,11 @@ That is development without keys. A production standard instance without keys re
 | `API_PUBLIC_URL` | `http://localhost:<PORT>` | Public base URL of the API. Used in links to uploaded photos. |
 | `WEB_URL` | `http://localhost:3000` | Website URL. Notice emails link to its `/account` page. |
 | `JOBS` | on | `off` stops the background jobs inside the API. |
-| `TRUST_PROXY` | unset | `1` when the API is reached only through your own proxy (Caddy) and the website: the last `X-Forwarded-For` entry is then the client's address for rate limits. Unset, the header is ignored and the connection's address counts, so a made-up header can't dodge a limit. `deploy/compose.prod.yml` sets it. |
-| `RATE_LIMITS` | none | Per-rule overrides of the request limits in `apps/api/src/lib/rate-limit.ts`, as `rule=requests/seconds` (e.g. `login=30/600`). Rules: `signup`, `login`, `otp`, `write`, `upload`, `search`, `suggest`, `view`. |
+| `TRUST_PROXY` | unset | `1` when the API is reached only through your own proxy (Caddy) and the website: the last `X-Forwarded-For` entry is then the client's address for rate limits. `first` behind a platform edge that writes the real client first (Render; see [DEPLOY-FREE.md](docs/DEPLOY-FREE.md)). Unset, the header is ignored and the connection's address counts, so a made-up header can't dodge a limit. `deploy/compose.prod.yml` sets `1`. |
+| `WEB_FORWARD_SECRET` | empty | Only when the website runs on another host than the API: a long random value shared with the website, whose calls then name the visitor they speak for (`X-Hostels-Visitor`); requests without it can't name anyone. See [DEPLOY-FREE.md](docs/DEPLOY-FREE.md). |
+| `JOBS_TRIGGER_SECRET` | empty | Turns on `POST /internal/jobs/run` for an outside scheduler (bearer token), for hosts that put an idle API to sleep. Empty: the route refuses in every mode. |
+| `EPHEMERAL_DISK` | unset | `1` on a host that wipes its disk on restart: the API then refuses to start unless `STORAGE=s3`. |
+| `RATE_LIMITS` | none | Per-rule overrides of the request limits in `apps/api/src/lib/rate-limit.ts`, as `rule=requests/seconds` (e.g. `login=30/600`). Rules: `signup`, `login`, `otp`, `write`, `upload`, `search`, `suggest`, `view`, `photo`, `jobs`. |
 | `RATE_LIMIT_FACTOR` | `1` | Multiplies every limit. The API and browser tests raise it because all their traffic comes from one machine; production refuses a value above 1. |
 | `UPLOAD_DIR` | `apps/api/uploads` | Where uploaded photos are stored. |
 | `STORAGE` | `local` | `s3` keeps photos in an S3 compatible bucket shared by every API instance instead of `UPLOAD_DIR`. |
