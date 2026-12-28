@@ -1430,3 +1430,21 @@ API 643/643 on that candidate. Ledger pointers to the moved functions brought up
 | Id | Requirement | Implementation | Test | Status |
 |---|---|---|---|---|
 | BILLING-SPLIT | `billing.ts` (over 600 lines) split by responsibility with every exported name and signature kept and the code moved verbatim; the two plan lock helpers live together | `billing.ts` (row mappers, beds, the open plan, bill computation); `subscriptions.ts` (`subscribe`, `activateIfPending`, `mySubscription`, `myInvoices`, `adminSubscriptions`, `overdueInvoices`); `subscription-end.ts` (`cancelSubscription`, `endWithPeriod`, `cancelScheduledMoves`); `unpaid-plans.ts` (`refuseWhileOverdue`, `overdueByPlan`, `endUnpaidPlan`, `keepPlanWhenPaidUp`); `billing-jobs.ts` (`expirePendingSubscriptions`, `generateUpcomingInvoices`, `endCancelledSubscriptions`); `plan-locks.ts` (`lockPlan`, moved from `moves.ts`, and `lockUnpaidBills`) | the whole API suite, unchanged apart from four import paths | verified @6999b0d (610 before and after); AST comparison in review |
+
+## Launch docs and config fixes (2026-12-28, branch `fix/launch-docs`)
+
+Review findings H2–H4 (reviewer H) and reviewer I's medium and low documentation items on the launch candidate
+(`7b99fcb`). Red first: `apps/api/test/operator-docs.test.ts` failed 4 of 4 before the docs were fixed (the owner MSG91
+templates missing from both env examples and the README; "six" in README and GO-LIVE); the new web legal test could
+not import `FREE_TIER_HOSTS`. Gates after the fixes: typecheck 4/4; `bunx biome lint .` 631 files clean; API 647/647
+(80 files, `cd apps/api && TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_test_l_docs bun test`);
+web unit 36/36; shared 133/133. `backup-remote.sh` run against a local database: backup, `--check` with a URL carrying a
+query and with a keyword string, and with `sha256sum` removed from `PATH` (so through `shasum`), including a corrupted
+dump refused. Not run: macOS itself, browser suites, anything on the free-tier hosts.
+
+| Id | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| OPERATOR-DOCS-MSG91 | Every MSG91 notice template the production check requires is in both env examples and the README, and README and GO-LIVE give the true count (eight: six resident, two owner) | `apps/api/.env.example`, `deploy/.env.prod.example`, `README.md`, `docs/GO-LIVE.md` | `operator-docs.test.ts` (4) against `MSG91_TEMPLATE_SETTINGS` | verified |
+| FREE-TIER-HOSTS | The free-tier hosts are listed for the legal pages apart from the providers the code calls, with purpose, data and location | `packages/shared/src/legal.ts` `FREE_TIER_HOSTS`; `docs/legal/drafts/privacy-notice.md` section 3 (as an operator option); `docs/legal/README.md` | web `legal.test.ts` › the free-tier hosts are the services docs/DEPLOY-FREE.md sets up… | verified |
+| BACKUP-PORTABLE | `backup-remote.sh` needs no python3 and falls back to `shasum`, so it runs on stock macOS; the doc asks for client tools of at least the server's version | `deploy/free-tier/backup-remote.sh` `sha256`, `with_database`; `docs/DEPLOY-FREE.md` step 10 | run by hand (above) | verified on Linux; macOS `unverified` |
+| LAUNCH-DOCS | DEPLOY-FREE health output as the code reports it; Netlify's function request limit (6 MB buffered, about 4.5 MB of file) stated with its source and its effect on photo uploads; backup cron time zone; legal drafts and security review brought up to proved email and owner bill notices | `docs/DEPLOY-FREE.md`, `TODO.md` (direct-upload fix described, not built), `docs/legal/`, `docs/security-review.md`, `README.md` and `apps/web/.env.example` (website free-tier settings) | documentation only | done (no code) |
