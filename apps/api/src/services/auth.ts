@@ -200,12 +200,24 @@ export async function getSessionUser(token: string, now = new Date()): Promise<U
   return row && loginAllowed(row.user) ? withLiveRole(row.user) : null;
 }
 
-/** Saves the signed-in person's own name and email. The role stays what the session resolved. */
+/**
+ * Saves the signed-in person's own name and email. The role stays what the session resolved. A different address is
+ * no longer proved, and a code mailed to the old one goes (email-proof.ts); the same address saved again keeps its proof.
+ */
 export async function updateMe(user: User, patch: UpdateMeInput): Promise<User> {
   const db = getDb();
   const u = schema.users;
   const [row] = Object.keys(patch).length
-    ? await db.update(u).set(patch).where(eq(u.id, user.id)).returning()
+    ? await db.transaction(async (tx) => {
+        // Compared in the UPDATE itself (the right-hand side reads the row as it was), so no change can slip between.
+        const proof = patch.email === undefined ? {} : { emailVerifiedAt: sql`case when ${u.email} is not distinct from ${patch.email} then ${u.emailVerifiedAt} end` };
+        const saved = await tx.update(u).set({ ...patch, ...proof }).where(eq(u.id, user.id)).returning();
+        if (patch.email !== undefined) {
+          const c = schema.emailCodes;
+          await tx.delete(c).where(and(eq(c.userId, user.id), patch.email === null ? undefined : ne(c.email, patch.email)));
+        }
+        return saved;
+      })
     : await db.select().from(u).where(eq(u.id, user.id));
   // An admin no longer in ADMIN_PHONES acts as owner; keep that.
   return { ...toUser(row!), role: user.role };

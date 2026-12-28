@@ -386,11 +386,12 @@ export async function deleteMyAccount(user: User, input: { confirm: string; pass
     await tx.delete(s.sessions).where(eq(s.sessions.userId, user.id));
     await tx.delete(s.loginHandoffs).where(eq(s.loginHandoffs.userId, user.id));
     await tx.delete(s.otpCodes).where(eq(s.otpCodes.phone, row.phone));
+    await tx.delete(s.emailCodes).where(eq(s.emailCodes.userId, user.id));
     await tx.delete(s.loginThrottle).where(eq(s.loginThrottle.phone, row.phone));
     // The phone becomes a placeholder no real number matches, so the same number can sign up again as a new person.
     await tx
       .update(s.users)
-      .set({ name: '', phone: `deleted:${user.id}`, email: null, passwordHash: null, phoneVerifiedAt: null, deletedAt: clock.now() })
+      .set({ name: '', phone: `deleted:${user.id}`, email: null, emailVerifiedAt: null, passwordHash: null, phoneVerifiedAt: null, deletedAt: clock.now() })
       .where(eq(s.users.id, user.id));
   });
   for (const p of photos) {

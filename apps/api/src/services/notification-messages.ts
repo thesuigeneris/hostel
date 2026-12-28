@@ -1,6 +1,9 @@
 import {
   dateLabel,
   OVERDUE_BILLS_TO_END_PLAN,
+  OWNER_DOWNGRADE_DAYS,
+  OWNER_PLANS,
+  type OwnerPlanTier,
   type PaymentExceptionReason,
   type PaymentMode,
   RENT_NOTICE_DAYS,
@@ -162,3 +165,83 @@ export function refundDue(r: { name: string; amount: number; reason: PaymentExce
     ...sms([rupees(r.amount)], `${rupees(r.amount)} you paid could not be used and will be refunded to the account you paid from. See the app for details.`),
   };
 }
+
+export type OwnerBillFacts = {
+  name: string;
+  hostelName: string;
+  hostelId: string;
+  plan: OwnerPlanTier;
+  amount: number;
+  periodStart: string;
+  periodEnd: string;
+  dueDate: string;
+};
+
+const ownerPlanPage = (hostelId: string) => `Pay it on the website: ${env.webUrl}/owner/hostels/${hostelId}/plan`;
+
+/** An owner's own platform bill was made. A bill reminder, so it says how to turn reminders off. */
+export function ownerBillIssued(b: OwnerBillFacts): Message {
+  const plan = OWNER_PLANS[b.plan].label;
+  return {
+    subject: `Your Hostels ${plan} bill of ${rupees(b.amount)} for ${b.hostelName} is due on ${dateLabel(b.dueDate)}`,
+    text: email(
+      b.name,
+      [
+        `Your Hostels ${plan} plan bill for ${b.hostelName}, for ${dateLabel(b.periodStart)} to ${dateLabel(b.periodEnd)}, is ready: ${rupees(b.amount)}.`,
+        `It is due on ${dateLabel(b.dueDate)}. ${ownerPlanPage(b.hostelId)}`,
+      ],
+      true,
+    ),
+    ...sms(
+      [rupees(b.amount), b.hostelName, dateLabel(b.dueDate)],
+      `your plan bill of ${rupees(b.amount)} for ${b.hostelName} is due on ${dateLabel(b.dueDate)}. Pay it on the Hostels website.`,
+    ),
+  };
+}
+
+export function ownerBillOverdue(b: OwnerBillFacts): Message {
+  const plan = OWNER_PLANS[b.plan].label;
+  return {
+    subject: `Your Hostels ${plan} bill of ${rupees(b.amount)} for ${b.hostelName} is overdue`,
+    text: email(
+      b.name,
+      [
+        `Your Hostels ${plan} plan bill of ${rupees(b.amount)} for ${b.hostelName}, for ${dateLabel(b.periodStart)} to ${dateLabel(b.periodEnd)}, was due on ${dateLabel(b.dueDate)} and is still unpaid.`,
+        `If it is still unpaid more than ${OWNER_DOWNGRADE_DAYS} days after its due date, ${b.hostelName}'s paid features are paused until it is paid. ${ownerPlanPage(b.hostelId)}`,
+      ],
+      true,
+    ),
+    ...sms(
+      [rupees(b.amount), b.hostelName, dateLabel(b.dueDate)],
+      `your plan bill of ${rupees(b.amount)} for ${b.hostelName}, due ${dateLabel(b.dueDate)}, is overdue. Pay it on the Hostels website.`,
+    ),
+  };
+}
+
+/** How the code stands in the email, so the copy the outbox keeps can drop it once sent (forgetCode). */
+const CODE_LINE = /Your code is \d{6}/g;
+
+/**
+ * The code that proves an email address. Sent to an address nobody has proved yet, so it says what to do if the reader
+ * never asked for it, and carries nothing else of theirs (no name: the address may be a stranger's).
+ */
+export function emailCode(code: string, minutes: number): Message {
+  return {
+    subject: 'Confirm your email address for Hostels',
+    text: [
+      'Hi,',
+      '',
+      `Someone added this email address to a Hostels account. To confirm it is yours, enter this code on your account page in the Hostels app or website within ${minutes} minutes. Your code is ${code}`,
+      '',
+      'If you did not ask for this, you can ignore this email: we send nothing more to this address unless the code is entered.',
+      '',
+      'This is an automatic message from Hostels. Never share this code with anyone.',
+    ].join('\n'),
+    // Email only (EMAIL_ONLY_NOTIFICATION_KINDS): there is no text template for it.
+    smsVars: [],
+    smsText: '',
+  };
+}
+
+/** The email-code message with the code masked, for the copy kept after it was sent, skipped or given up. */
+export const forgetCode = (text: string) => text.replace(CODE_LINE, 'Your code is ******');

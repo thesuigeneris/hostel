@@ -1,4 +1,11 @@
-import { isOptionalNotification, NOTIFICATION_CHANNELS, type NotificationChannel, type NotificationKind, newId } from '@hostels/shared';
+import {
+  EMAIL_ONLY_NOTIFICATION_KINDS,
+  isOptionalNotification,
+  NOTIFICATION_CHANNELS,
+  type NotificationChannel,
+  type NotificationKind,
+  newId,
+} from '@hostels/shared';
 import { and, eq, inArray, lt } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
@@ -14,6 +21,9 @@ type Row = typeof schema.notifications.$inferSelect;
 /** Sent, skipped and failed rows are kept this long for support questions, then deleted. */
 export const KEEP_DAYS = 180;
 
+const channelsOf = (kind: NotificationKind): readonly NotificationChannel[] =>
+  (EMAIL_ONLY_NOTIFICATION_KINDS as readonly NotificationKind[]).includes(kind) ? ['email'] : NOTIFICATION_CHANNELS;
+
 /**
  * Writes one event's message for one person, once per channel. `event` names the event (`bill_issued:inv_…`): writing
  * it again, from a job that runs twice or a retried request, adds nothing. Call it inside the transaction of the change,
@@ -26,7 +36,7 @@ export async function enqueue(
     kind: NotificationKind;
     event: string;
     message: Message;
-    /** Both by default. A message with no registered text template goes by email only. */
+    /** Both by default (email only for EMAIL_ONLY_NOTIFICATION_KINDS). A message with no registered text template goes by email only. */
     channels?: readonly NotificationChannel[];
     /** Held until then, so a change put right soon after (a mistyped rent) can still drop it before it goes. */
     notBefore?: Date;
@@ -39,7 +49,7 @@ export async function enqueue(
   const rows = await tx
     .insert(schema.notifications)
     .values(
-      (n.channels ?? NOTIFICATION_CHANNELS).map((channel) => ({
+      (n.channels ?? channelsOf(n.kind)).map((channel) => ({
         id: newId('ntf'),
         userId: n.userId,
         channel,
@@ -58,7 +68,7 @@ export async function enqueue(
   return rows.length;
 }
 
-export type Recipient = Pick<typeof schema.users.$inferSelect, 'email' | 'phone' | 'phoneVerifiedAt' | 'deletedAt' | 'isDemo' | 'emailReminders' | 'smsReminders'>;
+export type Recipient = Pick<typeof schema.users.$inferSelect, 'email' | 'emailVerifiedAt' | 'phone' | 'phoneVerifiedAt' | 'deletedAt' | 'isDemo' | 'emailReminders' | 'smsReminders'>;
 
 /** Why this message must not go, or null when it may. Read at send time: an address can change or vanish after the event. */
 export function skipReason(row: Pick<Row, 'channel' | 'kind'>, user: Recipient | undefined): string | null {
@@ -68,6 +78,8 @@ export function skipReason(row: Pick<Row, 'channel' | 'kind'>, user: Recipient |
   const optional = isOptionalNotification(row.kind);
   if (row.channel === 'email') {
     if (!user.email) return 'no email address';
+    // An address someone typed but never proved may be a stranger's inbox; the code that proves it is the one exception.
+    if (!user.emailVerifiedAt && row.kind !== 'email_verify') return 'email not proved';
     if (optional && !user.emailReminders) return 'bill reminders by email turned off';
     return emailDriver() ? null : 'email is off on this server';
   }

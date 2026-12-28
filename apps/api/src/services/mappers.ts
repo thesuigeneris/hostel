@@ -13,6 +13,7 @@ export function toUser(r: Row<typeof schema.users>): User {
     role: r.role,
     createdAt: r.createdAt.toISOString(),
     phoneVerified: r.phoneVerifiedAt !== null,
+    emailVerified: r.emailVerifiedAt !== null && r.email !== null,
     hasPassword: r.passwordHash !== null,
     isDemo: r.isDemo,
     emailReminders: r.emailReminders,

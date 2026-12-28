@@ -1,4 +1,4 @@
-import { NOTIFICATION_KINDS, type NotificationKind } from '@hostels/shared';
+import { type NotificationKind, SMS_NOTIFICATION_KINDS } from '@hostels/shared';
 import nodemailer, { type Transporter } from 'nodemailer';
 import { maskEmail, maskPhone } from './log-redact';
 
@@ -37,7 +37,8 @@ export const SMTP_SETTINGS = ['SMTP_HOST', 'SMTP_PORT', 'SMTP_FROM', 'SMTP_USER'
 export const MSG91_TEMPLATE_PREFIX = 'MSG91_NOTIFY_TEMPLATE_';
 /** The setting that holds the MSG91 flow (DLT-registered) template for one kind, e.g. `MSG91_NOTIFY_TEMPLATE_BILL_ISSUED`. */
 export const msg91TemplateSetting = (kind: NotificationKind) => `${MSG91_TEMPLATE_PREFIX}${kind.toUpperCase()}`;
-export const MSG91_TEMPLATE_SETTINGS = NOTIFICATION_KINDS.map(msg91TemplateSetting);
+/** One per kind that may go by text; email-only kinds (the email code) need none. */
+export const MSG91_TEMPLATE_SETTINGS = SMS_NOTIFICATION_KINDS.map(msg91TemplateSetting);
 
 const LOG_LIMIT = 500;
 /** What the log driver recorded, newest last. Tests read it; nothing else does. */

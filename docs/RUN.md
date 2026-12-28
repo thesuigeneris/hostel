@@ -146,7 +146,8 @@ they change):
 
 ## Notifications (email and text messages, ₹0 by default)
 
-Residents are told outside the app when something changes what they pay or where they live. Each event is written to
+Residents (and owners, of their own platform bills) are told outside the app when something changes what they pay or
+where they live. Each event is written to
 the `notifications` outbox in the same transaction as the change (a change that fails tells nobody), once per event and
 channel, and the background jobs send what is queued every 15 minutes (`apps/api/src/services/notifications.ts`).
 
@@ -158,13 +159,29 @@ channel, and the background jobs send what is queued every 15 minutes (`apps/api
 | Plan ended for unpaid bills | the owner ends it: the last day and the amount that keeps the plan | the resident | no |
 | Move cancelled | we cancel a scheduled move (the destination closed, or the plan was ended), with the reason | the resident | no |
 | Money owed back | a payment could not be used (not for simulated payments) | the payer (resident or owner) | no |
+| Owner plan bill | the monthly job makes a Pro or Partner bill (not the one made on screen by a plan change), with amount and due date | the owner it bills | yes, per channel |
+| Owner bill overdue | the day it is 8 days past due (same look-back as residents'), saying paid features pause after 15 days | the owner it bills | yes, per channel |
+| Email code | the person asks to confirm their email address (sent at once, not at the next jobs run; email only) | that person | no |
 
-Who gets what: email only to an address on the account; a text only to a phone proved with a sign-in code; never to
+Who gets what: email only to an address the person proved (below); a text only to a phone proved with a sign-in code; never to
 seeded demo people or deleted accounts; nothing at all on a demo instance (`APP_MODE=demo`). The address is read when the
 message is sent and never stored in the outbox. Residents turn bill reminders off on their account page (`emailReminders`,
 `smsReminders` on `PATCH /me`). A failed send is tried 5 times (after 1 min, 5 min, 30 min and 2 h), then marked
 `failed`; errors are stored with addresses and long numbers masked. Finished rows are deleted after 180 days, with the
 account when it is deleted, and are in the person's data export.
+
+**Proved email addresses.** A typed address may be a stranger's inbox, so notification mail goes only to an address
+whose holder entered the code we mailed there (`users.email_verified_at`; `POST /me/email/code`, then
+`POST /me/email/verify` with the code; the website's account page and the app's profile show the status and do both).
+The code is 6 digits, stored as an HMAC with `OTP_PEPPER`, valid 15 minutes, 5 tries, at most 5 sends an hour per
+person (plus the `otp` and `login` request limits, per person); it goes through the outbox at once, and the copy the
+outbox keeps has the code masked once sent. Changing the address clears its proof and drops a code sent to the old one;
+a code still queued for an old address is skipped. Where mail is only recorded (the `log` driver outside production)
+the code is shown on screen as `devCode`, like `devOtp`. A server with email `off` refuses to send codes.
+
+**Upgrading an existing database:** migration `0039` adds `email_verified_at` empty, so **every existing address starts
+unproved** and gets no bill email until its holder confirms it on the account page (texts to proved phones carry on).
+Tell residents and owners to confirm their address after the upgrade; nothing is sent to ask them.
 
 **Drivers.** `NOTIFY_EMAIL_DRIVER` is `log`, `off` or `smtp`; `NOTIFY_SMS_DRIVER` is `log`, `off` or `msg91`. Unset
 means `log` in development and tests (the message is recorded and a masked line printed; nothing is sent) and `off` in
@@ -193,6 +210,11 @@ also turns on code login: the two are checked as a pair). The API sends `POST ht
 | `MSG91_NOTIFY_TEMPLATE_PLAN_ENDED_UNPAID` | hostel, last day, amount overdue | Hostels: your plan at ##var1## ends on ##var2## for unpaid bills. Pay ##var3## overdue by then to keep it. |
 | `MSG91_NOTIFY_TEMPLATE_MOVE_CANCELLED` | destination hostel, move date | Hostels: your move to ##var1## on ##var2## was cancelled. You stay where you are; see the app for why. |
 | `MSG91_NOTIFY_TEMPLATE_REFUND_DUE` | amount | Hostels: ##var1## you paid could not be used and will be refunded to the account you paid from. See the app for details. |
+| `MSG91_NOTIFY_TEMPLATE_OWNER_BILL_ISSUED` | amount, hostel, due date | Hostels: your plan bill of ##var1## for ##var2## is due on ##var3##. Pay it on the Hostels website. |
+| `MSG91_NOTIFY_TEMPLATE_OWNER_BILL_OVERDUE` | amount, hostel, due date | Hostels: your plan bill of ##var1## for ##var2##, due ##var3##, is overdue. Pay it on the Hostels website. |
+
+The email code needs no template: it goes by email only. A server already on `msg91` must add the two owner templates
+before it upgrades, or the production check refuses to start.
 
 A rent rise that reaches a resident only if their booked move falls through goes by email alone: the template above
 states the rise as certain. Rent-rise messages wait 45 minutes before they go, and every message is checked again just

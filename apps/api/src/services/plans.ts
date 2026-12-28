@@ -16,6 +16,7 @@ import { clock } from '../lib/clock';
 import { AppError, notFound } from '../lib/errors';
 import { ownedHostel } from './access';
 import { applyForPartner } from './listings';
+import { notifyOwnerBillIssued } from './notification-events';
 import { switchPlan } from './plan-switch';
 
 const RANK: Record<OwnerPlanTier, number> = { free: 0, pro: 1, partner: 2 };
@@ -141,22 +142,26 @@ export async function generateOwnerInvoices(today = clock.today()) {
       if (invoiceGenerationDate(p.start) > today && p.start > today) continue;
       if (plan.trialEndsOn && p.start < plan.trialEndsOn) continue;
       if (plan.pendingPlanOn && p.start >= plan.pendingPlanOn) continue;
-      const rows = await db
-        .insert(schema.ownerInvoices)
-        .values({
-          id: newId('oin'),
-          ownerPlanId: plan.id,
-          hostelId: plan.hostelId,
-          ownerId,
-          plan: plan.plan,
-          periodStart: p.start,
-          periodEnd: p.end,
-          amount: OWNER_PLANS[plan.plan].price,
-          dueDate: p.start,
-        })
-        .onConflictDoNothing()
-        .returning({ id: schema.ownerInvoices.id });
-      created += rows.length;
+      // The bill and its notice to the owner together, so a bill that fails to be written tells nobody.
+      created += await db.transaction(async (tx) => {
+        const [bill] = await tx
+          .insert(schema.ownerInvoices)
+          .values({
+            id: newId('oin'),
+            ownerPlanId: plan.id,
+            hostelId: plan.hostelId,
+            ownerId,
+            plan: plan.plan,
+            periodStart: p.start,
+            periodEnd: p.end,
+            amount: OWNER_PLANS[plan.plan].price,
+            dueDate: p.start,
+          })
+          .onConflictDoNothing()
+          .returning();
+        if (bill) await notifyOwnerBillIssued(tx, bill);
+        return bill ? 1 : 0;
+      });
     }
   }
   return created;

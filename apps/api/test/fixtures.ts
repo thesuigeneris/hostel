@@ -1,5 +1,7 @@
 import { expect, spyOn } from 'bun:test';
 import { standardsFor } from '@hostels/shared';
+import { eq } from 'drizzle-orm';
+import { getDb, schema } from '../src/db';
 import { signPayment } from '../src/lib/razorpay';
 import { app, call, login } from './helpers';
 
@@ -23,6 +25,16 @@ export async function newTenant(name = 'Test Tenant') {
   const token = await login(phone);
   await call('/me', { token, method: 'PATCH', body: { name } });
   return { token, phone };
+}
+
+/**
+ * Saves an email address and marks it proved, as entering the mailed code does (email-proof.test.ts covers that flow),
+ * for tests about the messages themselves. A null address is saved as is.
+ */
+export async function setEmail(token: string, email: string | null) {
+  const saved = await call('/me', { token, method: 'PATCH', body: { email } });
+  expect(saved.status).toBe(200);
+  if (email) await getDb().update(schema.users).set({ emailVerifiedAt: new Date() }).where(eq(schema.users.id, saved.body.id));
 }
 
 /** A real 1×1 PNG. */

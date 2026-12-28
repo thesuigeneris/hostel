@@ -7,6 +7,7 @@ import {
   registerSchema,
   requestOtpSchema,
   updateMeSchema,
+  verifyEmailSchema,
   verifyOtpSchema,
 } from '@hostels/shared';
 import { Hono } from 'hono';
@@ -25,6 +26,7 @@ import {
   updateMe,
   verifyOtp,
 } from '../services/auth';
+import { sendEmailCode, verifyEmailCode } from '../services/email-proof';
 import { deleteMyAccount, deletionStatus, exportMyData } from '../services/privacy';
 import { myTeamRows } from '../services/access';
 
@@ -67,4 +69,7 @@ export const authRoutes = new Hono<AppEnv>()
   })
   // `teamHostels`: hostels this person helps run (PRP-23), so the apps can show the way in.
   .get('/me', requireAuth(), async (c) => c.json({ ...c.get('user'), teamHostels: (await myTeamRows(c.get('user'))).length }))
-  .patch('/me', requireAuth(), async (c) => c.json(await updateMe(c.get('user'), await parseBody(c, updateMeSchema))));
+  .patch('/me', requireAuth(), async (c) => c.json(await updateMe(c.get('user'), await parseBody(c, updateMeSchema))))
+  // Proving the email address, so notification mail can go to it.
+  .post('/me/email/code', requireAuth(), async (c) => c.json(await sendEmailCode(c.get('user'))))
+  .post('/me/email/verify', requireAuth(), async (c) => c.json(await verifyEmailCode(c.get('user'), (await parseBody(c, verifyEmailSchema)).code)));
