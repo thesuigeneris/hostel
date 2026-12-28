@@ -372,7 +372,14 @@ export type EmailCodeSent = { ok: true; expiresInSeconds: number; devCode?: stri
  * The caller's address as the API counts it for rate limits, and where it came from: `website` (the website speaking
  * for a visitor with WEB_FORWARD_SECRET), `forwarded` (a trusted proxy's X-Forwarded-For) or `connection`.
  */
-export type ClientAddress = { address: string; source: 'website' | 'forwarded' | 'connection' };
+/** The deploy check (`GET /client-address`, admins only): what the API resolved, and which forwarding headers came in. */
+export type ClientAddress = {
+  address: string;
+  source: 'website' | 'forwarded' | 'connection';
+  /** Names only, never the values a client may have written. */
+  forwardedHeaders: string[];
+  forwardedForEntries: number;
+};
 
 export type Health = {
   /** True only when the database answers; `/ready` turns the same check into a 503 for deploy checks. */

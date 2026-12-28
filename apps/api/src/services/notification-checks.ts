@@ -2,6 +2,7 @@ import { eq } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { emailFingerprint } from '../lib/crypto';
+import { env } from '../lib/env';
 import { staleRise } from './notification-events';
 
 // What a queued message says is checked again just before it goes: a bill can be paid, a plan kept, a refund made or a
@@ -51,7 +52,7 @@ export async function staleReason(row: Row): Promise<string | null> {
       // Key: `email_verify:<send id>:<fingerprint of the address it was mailed for>`. The code must go to that address
       // only, and only while it is still the live one (a newer send replaces it; using it or running out ends it).
       const [user] = await db.select({ email: schema.users.email }).from(schema.users).where(eq(schema.users.id, row.userId));
-      if (!user?.email || emailFingerprint(user.email) !== extra) return 'the email address changed';
+      if (!user?.email || emailFingerprint(env.otpPepper, user.email) !== extra) return 'the email address changed';
       const [code] = await db.select({ sendId: schema.emailCodes.sendId, expiresAt: schema.emailCodes.expiresAt }).from(schema.emailCodes).where(eq(schema.emailCodes.userId, row.userId));
       if (!code) return 'the code was used or is no longer valid';
       if (code.sendId !== id) return 'a newer code was sent';

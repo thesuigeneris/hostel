@@ -48,6 +48,8 @@ stop both.
   never reloads it: a second run keeps everything. A database with any real (non-demo) account is refused and left
   untouched; give the demo its own, e.g. `DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_demo bun run start:demo`
   (PowerShell: `$env:DATABASE_URL="postgres://postgres:postgres@localhost:5432/hostels_demo"; bun run start:demo`).
+  It only uses a Postgres on this computer (`localhost`, `127.0.0.1`, `::1`, or the Docker Compose `postgres`), and it
+  stops if `NODE_ENV=production` is set, so a live `DATABASE_URL` left in your shell is never seeded.
 - **Ports taken?** `PORT=4100 WEB_PORT=3100 bun run start:demo` (PowerShell: `$env:PORT="4100"; $env:WEB_PORT="3100"; bun run start:demo`).
   Every address the two servers use follows the ports you pick.
 - **Checked on 2026-12-28 on Linux** from a fresh clone (local Postgres 16, Bun 1.4.5): first run created and seeded the
@@ -140,7 +142,8 @@ That is development without keys. A production standard instance without keys re
 | `API_PUBLIC_URL` | `http://localhost:<PORT>` | Public base URL of the API. Used in links to uploaded photos. |
 | `WEB_URL` | `http://localhost:3000` | Website URL. Notice emails link to its `/account` page. |
 | `JOBS` | on | `off` stops the background jobs inside the API. |
-| `TRUST_PROXY` | unset | `1` when the API is reached only through your own proxy (Caddy) and the website: the last `X-Forwarded-For` entry is then the client's address for rate limits. `first` behind a platform edge that writes the real client first (Render; see [DEPLOY-FREE.md](docs/DEPLOY-FREE.md)). Unset, the header is ignored and the connection's address counts, so a made-up header can't dodge a limit. `deploy/compose.prod.yml` sets `1`. |
+| `TRUST_PROXY` | unset | The number of proxies in front of the API that append to `X-Forwarded-For`: the client's address for rate limits is that many entries from the right. `1` when the API is reached only through your own proxy (Caddy) and the website; `deploy/compose.prod.yml` sets `1`. Behind a platform edge, find the count with the spoof probe in [DEPLOY-FREE.md](docs/DEPLOY-FREE.md), step 7. Unset, the header is ignored and the connection's address counts, so a made-up header can't dodge a limit. `first` is refused in production: the first entry is the client's own text whenever the edge appends. |
+| `CLIENT_IP_HEADER` | unset | A header the platform's edge writes itself and overwrites (`cf-connecting-ip` behind Cloudflare, `fly-client-ip` on Fly.io), believed before `TRUST_PROXY`. Never `x-forwarded-for` or `forwarded` (refused). Check it with the same probe. |
 | `WEB_FORWARD_SECRET` | empty | Only when the website runs on another host than the API: a long random value shared with the website, whose calls then name the visitor they speak for (`X-Hostels-Visitor`); requests without it can't name anyone. See [DEPLOY-FREE.md](docs/DEPLOY-FREE.md). |
 | `JOBS_TRIGGER_SECRET` | empty | Turns on `POST /internal/jobs/run` for an outside scheduler (bearer token), for hosts that put an idle API to sleep. Empty: the route refuses in every mode. |
 | `EPHEMERAL_DISK` | unset | `1` on a host that wipes its disk on restart: the API then refuses to start unless `STORAGE=s3`. |

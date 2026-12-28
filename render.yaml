@@ -33,9 +33,12 @@ services:
         value: standard
       - key: PORT
         value: "4000"
-      # Render's edge writes the real client first in X-Forwarded-For (check it: docs/DEPLOY-FREE.md, step 7).
+      # Proxies in front of the API that append to X-Forwarded-For; the client is that many entries from the right.
+      # Render's docs don't say how many, so this starts at 1, which never believes a forged entry. Before launch run
+      # the spoof probe in docs/DEPLOY-FREE.md, step 7: it says whether to raise it, and don't launch if it fails.
+      # (`first` is refused: whenever an edge appends, the first entry is whatever the client sent.)
       - key: TRUST_PROXY
-        value: first
+        value: "1"
       # The disk is wiped on restart: the API refuses to start unless photos go to the bucket.
       - key: EPHEMERAL_DISK
         value: "1"

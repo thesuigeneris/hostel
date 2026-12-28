@@ -1,5 +1,5 @@
 import { phoneSchema } from '@hostels/shared';
-import { DEV_SECRETS } from './env';
+import { clientIpHeaderAllowed, DEV_SECRETS } from './env';
 import { emailDriverName, MSG91_TEMPLATE_SETTINGS, SMTP_SETTINGS, smsDriverName } from './notify-drivers';
 import { rateLimitConfigProblems } from './rate-limit';
 import { S3_SETTINGS } from './storage';
@@ -123,6 +123,29 @@ function msg91Problems(e: Env): (string | null)[] {
 }
 
 /**
+ * Where the client's address comes from (lib/client-ip.ts). Behind a proxy every request comes from the proxy, so
+ * without a setting all visitors would share one limit; with a wrong one, a client picks its own address.
+ */
+function clientAddressProblems(e: Env): string[] {
+  const problems: string[] = [];
+  const hops = e.TRUST_PROXY?.trim();
+  if (hops === 'first') {
+    problems.push(
+      'TRUST_PROXY=first is no longer accepted: the first X-Forwarded-For entry is whatever the client sent whenever the edge appends to the header, so anyone could spoof their address and escape the sign-in limits. Set TRUST_PROXY to the number of proxies that append to X-Forwarded-For (1 behind Caddy), or CLIENT_IP_HEADER to a header your platform overwrites, then run the spoof probe in docs/DEPLOY-FREE.md, step 7.',
+    );
+  } else if (isSet(hops) && !/^[0-9]$/.test(hops)) {
+    problems.push(`TRUST_PROXY must be the number of proxies in front of the API that append to X-Forwarded-For, 0 to 9 (1 behind Caddy) (got "${hops}").`);
+  }
+  const header = e.CLIENT_IP_HEADER?.trim().toLowerCase();
+  if (isSet(header) && !clientIpHeaderAllowed(header)) {
+    problems.push(
+      `CLIENT_IP_HEADER must name one header that your platform writes itself, such as cf-connecting-ip (got "${e.CLIENT_IP_HEADER}"). X-Forwarded-For and Forwarded carry lists a client can add to: use TRUST_PROXY for those.`,
+    );
+  }
+  return problems;
+}
+
+/**
  * What stops this configuration from serving real users, in plain words. Empty means it may start.
  * Only production is checked: development runs on safe fallbacks, and tests set what they need.
  */
@@ -160,12 +183,7 @@ export function productionConfigProblems(e: Env = process.env): string[] {
     problems.push('RAZORPAY_WEBHOOK_SECRET is set but RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not; live payments would be recorded as simulated.');
   }
 
-  // Behind Caddy every request comes from the proxy: without TRUST_PROXY all visitors would share one limit.
-  if (e.TRUST_PROXY !== undefined && e.TRUST_PROXY !== '' && !['0', '1', 'first'].includes(e.TRUST_PROXY)) {
-    problems.push(
-      `TRUST_PROXY must be 1 (behind Caddy or another proxy that adds the client last to X-Forwarded-For), first (a platform edge that writes the client first, such as Render) or 0 (got "${e.TRUST_PROXY}").`,
-    );
-  }
+  problems.push(...clientAddressProblems(e));
   problems.push(...optionalSecretProblems(e));
 
   // A disk wiped on every restart (free web services) would lose every photo uploaded since the last deploy.

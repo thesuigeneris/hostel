@@ -37,7 +37,8 @@ describe('the outside job trigger', () => {
   test('is off without JOBS_TRIGGER_SECRET, in every mode, whatever is sent', async () => {
     for (const mode of [undefined, 'demo']) {
       if (mode) process.env.APP_MODE = mode;
-      expect(await trigger()).toMatchObject({ status: 401, body: { error: 'unauthorized', message: expect.stringContaining('JOBS_TRIGGER_SECRET is not set') } });
+      // The same refusal as a wrong secret, so a stranger can't tell that the trigger is off (the startup log says so).
+      expect(await trigger()).toMatchObject({ status: 401, body: { error: 'unauthorized', message: 'Send the job trigger secret as a bearer token' } });
       expect((await trigger(`Bearer ${TRIGGER}`)).status).toBe(401);
       expect((await trigger('Bearer ')).status).toBe(401);
     }
@@ -85,35 +86,44 @@ describe('the outside job trigger', () => {
     expect(await trigger(`Bearer ${TRIGGER}`)).toMatchObject({ status: 200, body: { ran: true } });
   });
 
-  test('is rate limited per address, wrong guesses included, so the secret cannot be guessed at speed', async () => {
+  test('wrong secrets are limited per address; the right one is never counted, so guesses cannot lock it out', async () => {
     process.env.JOBS_TRIGGER_SECRET = TRIGGER;
     process.env.RATE_LIMIT_FACTOR = '1';
     for (let i = 0; i < 20; i++) expect((await trigger('Bearer guess', '198.51.100.20')).status).toBe(401);
-    const blocked = await trigger(`Bearer ${TRIGGER}`, '198.51.100.20');
+    const blocked = await trigger('Bearer guess', '198.51.100.20');
     expect(blocked).toMatchObject({ status: 429, body: { error: 'rate_limited' } });
     expect(blocked.headers.get('Retry-After')).toBeTruthy();
-    // The scheduler's own address is not affected by someone else's guesses.
+    // The scheduler holding the secret runs from that very address, and from any other.
+    expect((await trigger(`Bearer ${TRIGGER}`, '198.51.100.20')).status).toBe(200);
     expect((await trigger(`Bearer ${TRIGGER}`, '198.51.100.21')).status).toBe(200);
   });
 });
 
 describe('the client address behind a platform edge and a website on another host', () => {
-  const seen = (headers: Record<string, string> = {}, ip = '10.1.2.3') => call('/client-address', { ip, headers }).then((r) => r.body);
+  // The deploy check answers an admin or the job trigger secret (client-address-spoofing.test.ts); the address part is
+  // what matters here.
+  const seen = (headers: Record<string, string> = {}, ip = '10.1.2.3') =>
+    call('/client-address', { ip, headers: { Authorization: `Bearer ${TRIGGER}`, ...headers } }).then((r) => ({ address: r.body.address, source: r.body.source }));
+  beforeEach(() => {
+    process.env.JOBS_TRIGGER_SECRET = TRIGGER;
+  });
 
   test('by default the connection counts and every header is ignored', async () => {
     expect(await seen({ 'X-Forwarded-For': '203.0.113.1', [WEB_FORWARD_HEADERS.visitor]: '203.0.113.2' })).toEqual({ address: '10.1.2.3', source: 'connection' });
   });
 
-  test('TRUST_PROXY=first takes the entry the edge writes first; TRUST_PROXY=1 the one our proxy writes last', async () => {
-    process.env.TRUST_PROXY = 'first';
-    expect(await seen({ 'X-Forwarded-For': '203.0.113.1, 198.51.100.9, 10.0.0.1' })).toEqual({ address: '203.0.113.1', source: 'forwarded' });
-    expect(await seen({ 'X-Forwarded-For': 'not-an-address, 203.0.113.1' })).toEqual({ address: '10.1.2.3', source: 'connection' });
+  test('TRUST_PROXY=<n> takes the n-th entry from the right; the old first is not believed', async () => {
+    process.env.TRUST_PROXY = '2';
+    expect(await seen({ 'X-Forwarded-For': '203.0.113.1, 198.51.100.9, 10.0.0.1' })).toEqual({ address: '198.51.100.9', source: 'forwarded' });
+    expect(await seen({ 'X-Forwarded-For': '203.0.113.1, not-an-address, 10.0.0.1' })).toEqual({ address: '10.1.2.3', source: 'connection' });
     process.env.TRUST_PROXY = '1';
     expect(await seen({ 'X-Forwarded-For': '203.0.113.1, 198.51.100.9' })).toEqual({ address: '198.51.100.9', source: 'forwarded' });
+    process.env.TRUST_PROXY = 'first';
+    expect(await seen({ 'X-Forwarded-For': '203.0.113.1, 198.51.100.9' })).toEqual({ address: '10.1.2.3', source: 'connection' });
   });
 
   test('the website names its visitor only with the shared secret; anyone else naming one is ignored', async () => {
-    process.env.TRUST_PROXY = 'first';
+    process.env.TRUST_PROXY = '1';
     process.env.WEB_FORWARD_SECRET = FORWARD;
     // The edge records the website's server as the client; the website names the visitor it speaks for.
     const fromWebsite = { 'X-Forwarded-For': '198.51.100.9', [WEB_FORWARD_HEADERS.secret]: FORWARD, [WEB_FORWARD_HEADERS.visitor]: '203.0.113.7' };
@@ -130,7 +140,7 @@ describe('the client address behind a platform edge and a website on another hos
   });
 
   test('sign-in limits follow the visitor the website names, not the website server', async () => {
-    process.env.TRUST_PROXY = 'first';
+    process.env.TRUST_PROXY = '1';
     process.env.WEB_FORWARD_SECRET = FORWARD;
     process.env.RATE_LIMIT_FACTOR = '1';
     const login = (visitor: string) =>
@@ -164,7 +174,7 @@ describe('production settings for a free host', () => {
     API_PUBLIC_URL: 'https://api.hostels.example',
     WEB_URL: 'https://hostels.example',
     CORS_ORIGINS: 'https://hostels.example',
-    TRUST_PROXY: 'first',
+    TRUST_PROXY: '1',
     EPHEMERAL_DISK: '1',
     STORAGE: 's3',
     S3_BUCKET: 'hostels-photos',
@@ -196,8 +206,9 @@ describe('production settings for a free host', () => {
     expect(problems({ EPHEMERAL_DISK: undefined, STORAGE: undefined })).toEqual([]);
   });
 
-  test('TRUST_PROXY takes 0, 1 or first', () => {
-    for (const v of ['0', '1', 'first', '']) expect(problems({ TRUST_PROXY: v })).toEqual([]);
-    expect(problems({ TRUST_PROXY: 'last' })).toEqual([expect.stringContaining('TRUST_PROXY must be 1')]);
+  test('TRUST_PROXY takes a hop count; first is refused', () => {
+    for (const v of ['0', '1', '2', '']) expect(problems({ TRUST_PROXY: v })).toEqual([]);
+    expect(problems({ TRUST_PROXY: 'last' })).toEqual([expect.stringContaining('TRUST_PROXY must be the number of proxies')]);
+    expect(problems({ TRUST_PROXY: 'first' })).toEqual([expect.stringContaining('TRUST_PROXY=first is no longer accepted')]);
   });
 });

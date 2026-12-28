@@ -104,7 +104,7 @@ describe('proving an address', () => {
     expect(await me(p.token)).toMatchObject({ emailVerified: true });
   });
 
-  test('changing the address drops its proof and any code sent to the old one; saving the same address keeps it', async () => {
+  test('changing the address drops its proof and voids any code sent to the old one; saving the same address keeps it', async () => {
     const p = await person();
     await verify(p.token, (await sendCode(p.token)).body.devCode!);
     expect((await call('/me', { token: p.token, method: 'PATCH', body: { name: 'Asha R', email: 'asha@hostels.example' } })).body).toMatchObject({ emailVerified: true });
@@ -114,7 +114,10 @@ describe('proving an address', () => {
     // A code sent to one address cannot prove another typed in after it.
     const code = (await sendCode(p.token)).body.devCode!;
     await call('/me', { token: p.token, method: 'PATCH', body: { email: 'asha.r@hostels.example' } });
-    expect(await getDb().select().from(schema.emailCodes).where(eq(schema.emailCodes.userId, p.userId))).toEqual([]);
+    // The code is voided; the row stays only to keep the hour's send count (email-code-limits.test.ts).
+    const [voided] = await getDb().select().from(schema.emailCodes).where(eq(schema.emailCodes.userId, p.userId));
+    expect(voided).toMatchObject({ email: 'asha.r@hostels.example', codeHash: '', sendCount: 1 });
+    expect(voided!.expiresAt.getTime()).toBeLessThanOrEqual(Date.now());
     expect((await verify(p.token, code)).status).toBe(400);
     expect(await me(p.token)).toMatchObject({ emailVerified: false });
     // Taking the address away entirely leaves nothing proved either.

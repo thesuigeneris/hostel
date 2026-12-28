@@ -61,8 +61,8 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
           <div className="font-medium">Connection check</div>
           <p className="text-sm text-ink-soft">
             The API counts your requests from this site as <span className="font-mono">{seen.address}</span> ({SOURCE_LABEL[seen.source]}). It should be
-            your own network address. If every visitor would share one address, sign-in limits would be shared too: see docs/DEPLOY-FREE.md, "Check the
-            client address".
+            your own network address. If every visitor would share one address, sign-in limits would be shared too. Also send the API a forged
+            X-Forwarded-For and check it is ignored: see docs/DEPLOY-FREE.md, "Check the client address". Don&apos;t launch until both pass.
           </p>
         </Card>
       )}

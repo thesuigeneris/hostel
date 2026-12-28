@@ -3,13 +3,17 @@ import { env } from './env';
 import { AppError } from './errors';
 
 /**
- * Checks the `Authorization: Bearer <JOBS_TRIGGER_SECRET>` an outside scheduler sends to run the background jobs.
- * Without the setting the trigger is off in every mode (development and demo included), so nothing can run the jobs
- * from outside by default. Both sides are hashed first, so the comparison takes the same time whatever was sent.
+ * Whether `Authorization: Bearer <JOBS_TRIGGER_SECRET>` came with the request, as an outside scheduler sends it to run
+ * the background jobs. Without the setting nothing matches, in every mode (development and demo included), so nothing
+ * can run the jobs from outside by default. Both sides are hashed first, so the comparison takes the same time
+ * whatever was sent.
  */
-export function assertJobsTrigger(authorization: string | undefined) {
+export function jobsTriggerSecretMatches(authorization: string | undefined): boolean {
   const secret = env.jobsTriggerSecret;
-  if (!secret) throw new AppError('unauthorized', 'The job trigger is off on this instance (JOBS_TRIGGER_SECRET is not set)');
+  if (!secret) return false;
   const given = /^Bearer\s+(\S+)$/i.exec(authorization ?? '')?.[1] ?? '';
-  if (!safeEqual(sha256Hex(given), sha256Hex(secret))) throw new AppError('unauthorized', 'Send the job trigger secret as a bearer token');
+  return safeEqual(sha256Hex(given), sha256Hex(secret));
 }
+
+/** The same refusal whether or not a secret is configured, so a stranger can't tell an instance with the trigger off. */
+export const triggerRefused = () => new AppError('unauthorized', 'Send the job trigger secret as a bearer token');

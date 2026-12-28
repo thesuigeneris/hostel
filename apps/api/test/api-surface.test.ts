@@ -12,7 +12,6 @@ const ROUTES = [...new Set(app.routes.filter((r) => r.method !== 'ALL').map((r) 
 const PUBLIC = new Set([
   'GET /',
   'GET /ready',
-  'GET /client-address',
   'GET /areas',
   'GET /suggest',
   'GET /sitemap-data',
