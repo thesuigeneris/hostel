@@ -31,7 +31,7 @@ an instance it judges idle. See "Fallback: Oracle Cloud Always Free".
 | Cost | ₹0. Render's free page describes running with no payment method on file; the other pages read here don't ask for one (R2: see step 2) | ₹0 within Always Free; a card is required for identity checks | ₹0 |
 | Stops being free | Render: 750 instance hours or 5 GB bandwidth a month, then free services are suspended until the month ends. Supabase: 500 MB database, 5 GB egress. Netlify: 300 credits a month (a production deploy costs 15). R2: 10 GB stored | Beyond 2 Arm OCPUs and 12 GB memory, 200 GB of disk, 10 TB of outbound data a month | Vercel Hobby is for personal or non-commercial use only. Neon: 100 compute-hours a month per project |
 | Sleep and jobs | API sleeps after 15 min with no traffic and takes about a minute to wake; the 10-minute job trigger keeps it awake and runs the jobs even if it slept | Never sleeps; jobs run in the API every 15 minutes, as on any server | Same as A for Render; Neon wakes in a few hundred milliseconds |
-| Data persistence | Supabase keeps data while paused; it pauses a project after a week with little activity (the jobs prevent that). **No backups on the free plan**: you take them (step 10) | Data on the VM's disk; `deploy/backup.sh` as in `docs/DEPLOY.md`. Reclaimed idle instances are stopped | Neon keeps data; 6 hours of history. Render's own free Postgres would be **deleted 30 days after creation** |
+| Data persistence | Supabase keeps data while paused; it pauses a project after a week with little activity (the jobs prevent that). **No backups on the free plan**: you take them (step 10) | Data on the VM's disk; `deploy/backup.sh` as in `docs/DEPLOY.md`. Reclaimed idle instances are stopped | Neon keeps data; 6 hours of history. Render's own free Postgres **expires 30 days after creation** (deleted after a further 14-day grace period) |
 | Region near India | API and database in Singapore; website functions in Ohio (the free plan can't move them) | Mumbai or Hyderabad if offered as your home region at sign-up | Not compared: the plan was ruled out on the two points below |
 | Custom domain + HTTPS | Yes on Render and Netlify, certificates managed by them; `*.onrender.com` and `*.netlify.app` work for ₹0 | Yes, through Caddy (the `tls` profile); needs a domain | Yes |
 | Why not | | More work, card, capacity, reclaim risk | Commercial use of Vercel Hobby, and the jobs would spend most of Neon's compute-hours (see below) |
@@ -60,6 +60,7 @@ plans (or to `docs/DEPLOY.md`) before you hold money or data you can't afford to
 | Render restarts | "Can be restarted at any time"; waking takes about a minute | The job trigger after a restart may time out once (cron-job.org waits 30 seconds); the run that wakes the API still happens, because the API runs its jobs on start. |
 | Netlify credits | 300 a month, hard limit: a production deploy 15, 1 GB bandwidth 20, 10,000 requests 2, 1 GB-hour of functions 10 | About 20 deploys a month at most. `apps/web/netlify.toml` skips builds when nothing the site uses changed. The page doesn't say what happens at the limit: plan for the site to stop. |
 | Netlify functions region | US East (Ohio) on the free plan; changing it needs Pro | Each page is rendered in Ohio and calls the API in Singapore: expect slower pages than `docs/DEPLOY.md` gives. |
+| Netlify function request size | 6 MB buffered; binary uploads are Base64-encoded, so about **4.5 MB** of file in practice ([Netlify: functions configuration](https://docs.netlify.com/build/functions/configuration/), read 2026-12-28) | The website sends photos through server actions, which run as Netlify functions. A photo of about 4.5 to 5 MB, which the API and the website's hints accept, fails on this layout, and so does a flat form's batch of photos over about 4.5 MB in all (its hint says 6 MB at a time). Tell hostels to keep photos under 4 MB, or upload them from the phone app, which sends them to the API directly. `TODO.md` holds the fix. |
 | Supabase database | 500 MB, shared CPU, 500 MB RAM | Plenty for a pilot; watch the size in the dashboard. |
 | Supabase egress | 5 GB a month | Query results the API reads count. |
 | Supabase pausing | After a week with too little database activity | The jobs touch the database every 10 to 15 minutes; if Render is suspended for a week, Supabase may pause too (data is kept). |
@@ -120,9 +121,9 @@ Generate nothing by hand except where a step says so: Render makes the four secr
 
 3. Deploy. The log should show `migrations complete`, then `hostels-api listening`, `clients: first X-Forwarded-For
    entry` and `jobs: … outside trigger on`. If a setting is unsafe, the API lists every problem and exits instead.
-4. Open `https://hostels-api.onrender.com/`: it should report `"db":"up"`. Without Razorpay keys it also says
-   `"payments":"simulated"` and `"devMode":true`; that is the label only, and a standard production instance still
-   refuses simulated payments.
+4. Open `https://hostels-api.onrender.com/`: it should report `"db":"up"` and `"devMode":false`. Without Razorpay keys
+   it reads `"razorpay":"off","payments":"off"`: nothing can be paid until the keys are set (simulated payments are
+   refused in production). Without MSG91's code login settings it reads `"msg91":"off"` (password login only).
 5. In the service's **Environment** page, copy `JOBS_TRIGGER_SECRET` and `WEB_FORWARD_SECRET` for steps 4 and 5.
 
 ### 4. Website: Netlify
@@ -216,8 +217,11 @@ step 7. The mobile app takes the API address at build time (`apps/mobile/eas.jso
 
 ### 10. Backups (nightly) and the restore drill (monthly)
 
-Supabase's free plan keeps no backups, so take your own from any machine with the PostgreSQL 16 (or newer) client
-tools, such as your own computer or a small always-on box:
+Supabase's free plan keeps no backups, so take your own from any machine with the PostgreSQL client tools, such as
+your own computer or a small always-on box. The client must be **at least the server's major version** (`pg_dump`
+refuses a newer server): check the version Supabase shows in its dashboard, and use 16 or later. The script needs
+only bash and what stock Linux and macOS have (`sha256sum`, or `shasum` on macOS); on a Mac, install the PostgreSQL
+client tools themselves, for example with Homebrew (`brew install postgresql@17`, or the version that matches).
 
 ```bash
 DATABASE_URL='<the Supabase session pooler string>' deploy/free-tier/backup-remote.sh
@@ -228,8 +232,9 @@ DATABASE_URL='<the Supabase session pooler string>' deploy/free-tier/backup-remo
 SCRATCH_URL=postgres://postgres:postgres@localhost:5432/postgres deploy/free-tier/backup-remote.sh --check deploy/free-tier/backups/<time>
 ```
 
-On Linux or macOS, `crontab -e`: `30 21 * * * cd /path/to/repo && DATABASE_URL='…' deploy/free-tier/backup-remote.sh`
-(02:30 IST). On Windows, run it from WSL or Git Bash with the PostgreSQL client installed, from Task Scheduler.
+On Linux or macOS, `crontab -e`. Cron uses the machine's own time zone: on a machine set to UTC,
+`30 21 * * * cd /path/to/repo && DATABASE_URL='…' deploy/free-tier/backup-remote.sh` runs at 21:30 UTC, which is
+03:00 IST (UTC+5:30); on a machine set to IST, as a computer in India usually is, write `0 3 * * *` for the same time. On Windows, run it from WSL or Git Bash with the PostgreSQL client installed, from Task Scheduler.
 The dump holds personal data: the folder is created private to your user and is ignored by git; copy it to a second
 place you control.
 
@@ -326,8 +331,9 @@ free-host settings above are needed there.
 - **Backups**: `backup-remote.sh` against a seeded local database, then `--check` into a scratch database (row counts
   printed, scratch dropped); a corrupted dump was refused by its checksum.
 - **Not tested**: anything on Render, Netlify, Supabase, R2 or cron-job.org; whether Render's edge really puts the
-  client first (step 7 checks it); Netlify's header `x-nf-client-connection-ip` (step 7 checks it); Netlify's request
-  size limit for 5 MB photo uploads through the website (try one after deploying); the Docker image on Render (no
-  Docker daemon here; the image itself is unchanged and was built in earlier tests, `docs/DEPLOY.md`); PostgreSQL
-  versions other than 16; the Oracle fallback; Supabase Storage as the photo bucket
-  (its endpoint carries a path, which the app's S3 client was not tried with).
+  client first (step 7 checks it); Netlify's header `x-nf-client-connection-ip` (step 7 checks it); the Docker image
+  on Render (no Docker daemon here; the image itself is unchanged and was built in earlier tests, `docs/DEPLOY.md`);
+  PostgreSQL versions other than 16; the Oracle fallback; Supabase Storage as the photo bucket (its endpoint carries a
+  path, which the app's S3 client was not tried with); `backup-remote.sh` on macOS (it uses `shasum` there).
+- **Known limit, not tried**: Netlify's function request size, which stops website photo uploads of about 4.5 MB and
+  more (Limits table above; Netlify's own page states it).
