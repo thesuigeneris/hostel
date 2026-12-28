@@ -96,7 +96,14 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
       move cancelled, money owed back. ₹0 by default: nothing is sent until a provider is configured. Ledger NOTIFY-*.
 - [ ] **Notifications, still open:** a real SMTP and MSG91 account (owner's accounts and approval of the text cost; the
       MSG91 flow variable names are untried); the app has no switch for bill reminders yet (the website and `PATCH /me`
-      do); email addresses are not proved before mail is sent to them; owners get no notices of their own platform bills.
+      do).
+- [x] **Proved email addresses and owner bill notices** (2026-12-28, branch `hardening/notify-more`): mail goes only to
+      an address proved by a code mailed through the outbox (website account page and app profile); existing addresses
+      start unproved (docs/RUN.md); owners are told of new and overdue plan bills. Ledger NOTIFY-EMAIL-PROOF, NOTIFY-OWNER-*.
+- [ ] **Proved email, still open:** nothing asks existing users to confirm their address after the upgrade (the account
+      page shows it); the website and app screens are checked by type only (no browser or device run); a code whose
+      immediate send fails waits for the next jobs run (up to 15 minutes) and may be skipped as expired; two accounts
+      may prove the same address (both get its mail); two new MSG91 templates for owner bills need DLT registration.
 - [x] **Notifications review (reviewer E) fixed** (2026-12-27): batch cap real (materialised CTE), loop within a 2-minute
       budget, hold re-asserted before each send, tries counted at send start, sends outside the jobs lock; rent rise to
       people moving into the room and conditional wording (email only) for a rise that applies only if a move falls
