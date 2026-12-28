@@ -28,6 +28,39 @@ Postgres (via Drizzle), MSG91 and Razorpay are wired in. Postgres is required. M
 
 ## Setup
 
+### Try it in one command
+
+You need [Bun](https://bun.sh) 1.4.4 or later, and either Docker (Docker Desktop on Windows and Mac) or PostgreSQL 16 with
+user `postgres` / password `postgres` on port 5432. Then, from the repository's folder, the same command on **Windows**
+(PowerShell), **Mac** and **Linux**:
+
+```bash
+bun run start:demo
+```
+
+It checks Bun, creates `apps/api/.env` and `apps/web/.env.local` from their examples if they are missing (it never
+changes yours), installs the packages on the first run, uses the Postgres in `DATABASE_URL` or starts the Docker one,
+creates the database if it is missing and loads the Hyderabad demo data, then runs the API (`http://localhost:4000`)
+and the website (`http://localhost:3000`) together and prints the demo logins for each role. Press **Ctrl+C** once to
+stop both.
+
+- **Your data is safe.** It loads demo data only into a new or empty database, or one that holds only demo accounts, and
+  never reloads it: a second run keeps everything. A database with any real (non-demo) account is refused and left
+  untouched; give the demo its own, e.g. `DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_demo bun run start:demo`
+  (PowerShell: `$env:DATABASE_URL="postgres://postgres:postgres@localhost:5432/hostels_demo"; bun run start:demo`).
+  It only uses a Postgres on this computer (`localhost`, `127.0.0.1`, `::1`, or the Docker Compose `postgres`), and it
+  stops if `NODE_ENV=production` is set, so a live `DATABASE_URL` left in your shell is never seeded.
+- **Ports taken?** `PORT=4100 WEB_PORT=3100 bun run start:demo` (PowerShell: `$env:PORT="4100"; $env:WEB_PORT="3100"; bun run start:demo`).
+  Every address the two servers use follows the ports you pick.
+- **Checked on 2026-12-28 on Linux** from a fresh clone (local Postgres 16, Bun 1.4.5): first run created and seeded the
+  database and both servers answered; a second run kept the data; a database with a real account was refused; Ctrl+C
+  stopped both with nothing left running. Starting Postgres through Docker was not run there (no Docker daemon).
+  **Windows and Mac were not run**; the script uses no shell commands and stops servers with `taskkill /T` on Windows.
+
+The steps below do the same by hand.
+
+### Step by step
+
 The same commands on **Windows** (in PowerShell), **Mac** and **Linux**, from the repository's folder:
 
 ```bash
@@ -83,7 +116,13 @@ To see what is live, check the API's startup lines or `GET /`:
 { "ok": true, "service": "hostels-api", "version": "0.2.0", "db": "up", "razorpay": "stub", "payments": "simulated", "msg91": "stub", "devMode": true }
 ```
 
-`msg91` is `off` in production without MSG91 keys (password login only). Without Razorpay keys, `payments` reads `simulated` and `devMode` reads `true` even in production, although a production standard instance refuses simulated payments.
+That is development without keys. A production standard instance without keys reports what it will really do:
+
+```json
+{ "ok": true, "service": "hostels-api", "version": "0.2.0", "db": "up", "razorpay": "off", "payments": "off", "msg91": "off", "devMode": false }
+```
+
+`payments: off` means nothing can be paid there: simulated payments are refused in production, and real ones need the Razorpay keys. `msg91: off` means password login only. With keys, `razorpay` reads `live` and `payments` reads `razorpay_test` or `razorpay_live` (the only real money). A demo instance (`APP_MODE=demo`) always reads `stub` and `simulated`.
 
 ### Environment variables
 
@@ -103,17 +142,21 @@ To see what is live, check the API's startup lines or `GET /`:
 | `API_PUBLIC_URL` | `http://localhost:<PORT>` | Public base URL of the API. Used in links to uploaded photos. |
 | `WEB_URL` | `http://localhost:3000` | Website URL. Notice emails link to its `/account` page. |
 | `JOBS` | on | `off` stops the background jobs inside the API. |
-| `TRUST_PROXY` | unset | `1` when the API is reached only through your own proxy (Caddy) and the website: the last `X-Forwarded-For` entry is then the client's address for rate limits. Unset, the header is ignored and the connection's address counts, so a made-up header can't dodge a limit. `deploy/compose.prod.yml` sets it. |
-| `RATE_LIMITS` | none | Per-rule overrides of the request limits in `apps/api/src/lib/rate-limit.ts`, as `rule=requests/seconds` (e.g. `login=30/600`). Rules: `signup`, `login`, `otp`, `write`, `upload`, `search`, `suggest`, `view`. |
+| `TRUST_PROXY` | unset | The number of proxies in front of the API that append to `X-Forwarded-For`: the client's address for rate limits is that many entries from the right. `1` when the API is reached only through your own proxy (Caddy) and the website; `deploy/compose.prod.yml` sets `1`. Behind a platform edge, find the count with the spoof probe in [DEPLOY-FREE.md](docs/DEPLOY-FREE.md), step 7. Unset, the header is ignored and the connection's address counts, so a made-up header can't dodge a limit. `first` is refused in production: the first entry is the client's own text whenever the edge appends. |
+| `CLIENT_IP_HEADER` | unset | A header the platform's edge writes itself and overwrites (`cf-connecting-ip` behind Cloudflare, `fly-client-ip` on Fly.io), believed before `TRUST_PROXY`. Never `x-forwarded-for` or `forwarded` (refused). Check it with the same probe. |
+| `WEB_FORWARD_SECRET` | empty | Only when the website runs on another host than the API: a long random value shared with the website, whose calls then name the visitor they speak for (`X-Hostels-Visitor`); requests without it can't name anyone. See [DEPLOY-FREE.md](docs/DEPLOY-FREE.md). |
+| `JOBS_TRIGGER_SECRET` | empty | Turns on `POST /internal/jobs/run` for an outside scheduler (bearer token), for hosts that put an idle API to sleep. Empty: the route refuses in every mode. |
+| `EPHEMERAL_DISK` | unset | `1` on a host that wipes its disk on restart: the API then refuses to start unless `STORAGE=s3`. |
+| `RATE_LIMITS` | none | Per-rule overrides of the request limits in `apps/api/src/lib/rate-limit.ts`, as `rule=requests/seconds` (e.g. `login=30/600`). Rules: `signup`, `login`, `otp`, `write`, `upload`, `search`, `suggest`, `view`, `photo`, `jobs`. |
 | `RATE_LIMIT_FACTOR` | `1` | Multiplies every limit. The API and browser tests raise it because all their traffic comes from one machine; production refuses a value above 1. |
 | `UPLOAD_DIR` | `apps/api/uploads` | Where uploaded photos are stored. |
 | `STORAGE` | `local` | `s3` keeps photos in an S3 compatible bucket shared by every API instance instead of `UPLOAD_DIR`. |
 | `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | empty | All five are required with `STORAGE=s3`; production refuses to start without them. See [docs/RUN.md](docs/RUN.md#production-settings). |
-| `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` | empty | Set both to send real OTP texts. See [MSG91](#msg91-otp-texts). |
+| `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` | empty | Set both to send real OTP texts (code login). `MSG91_AUTH_KEY` alone serves notices with `NOTIFY_SMS_DRIVER=msg91` and leaves code login off. See [MSG91](#msg91-otp-texts). |
 | `NOTIFY_EMAIL_DRIVER` | `log` outside production, `off` in production | How email to residents goes: `log` records and sends nothing, `off` drops it, `smtp` sends through `SMTP_*`. Production refuses `log`. See [Notifications](docs/RUN.md#notifications-email-and-text-messages-0-by-default). |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` | empty (port 587) | The SMTP relay for `NOTIFY_EMAIL_DRIVER=smtp`. `SMTP_USER` and `SMTP_PASS` go together; `SMTP_SECURE=1` means TLS from the start (465), otherwise STARTTLS is required. |
-| `NOTIFY_SMS_DRIVER` | `log` outside production, `off` in production | How texts to residents go: `log`, `off` or `msg91` (needs `MSG91_AUTH_KEY` and the six templates below). Texts go only to phones proved with a sign-in code. |
-| `MSG91_NOTIFY_TEMPLATE_BILL_ISSUED`, `…_BILL_OVERDUE`, `…_RENT_RISE`, `…_PLAN_ENDED_UNPAID`, `…_MOVE_CANCELLED`, `…_REFUND_DUE` | empty | One DLT-registered MSG91 flow template id per message, for `NOTIFY_SMS_DRIVER=msg91`. |
+| `NOTIFY_SMS_DRIVER` | `log` outside production, `off` in production | How texts to residents and owners go: `log`, `off` or `msg91` (needs `MSG91_AUTH_KEY` and the eight templates below, not `MSG91_TEMPLATE_ID`). Texts go only to phones proved with a sign-in code. |
+| `MSG91_NOTIFY_TEMPLATE_BILL_ISSUED`, `…_BILL_OVERDUE`, `…_RENT_RISE`, `…_PLAN_ENDED_UNPAID`, `…_MOVE_CANCELLED`, `…_REFUND_DUE`, `…_OWNER_BILL_ISSUED`, `…_OWNER_BILL_OVERDUE` | empty | One DLT-registered MSG91 flow template id per message, for `NOTIFY_SMS_DRIVER=msg91`: six for residents, two for owners' plan bills. Production refuses to start with `msg91` while any is empty. Texts and variables: `docs/RUN.md`, "Notifications". | |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | empty | Set both for real Razorpay orders and Checkout. See [Razorpay](#razorpay-payments). |
 | `RAZORPAY_WEBHOOK_SECRET` | empty | Verifies `POST /webhooks/razorpay`. Without it every webhook is rejected. |
 
@@ -124,6 +167,8 @@ To see what is live, check the API's startup lines or `GET /`:
 | `API_URL` | `http://localhost:4000` | Where the Next.js server calls the API. Server side only. |
 | `NEXT_PUBLIC_SITE_URL` | `http://localhost:3000` | Public site URL, used for canonical links, the sitemap and Open Graph. |
 | `API_PUBLIC_URL` | same as `API_URL` | Where browsers load uploaded photos from, if that differs from `API_URL`. |
+| `WEB_FORWARD_SECRET` | empty | Only when the website runs on another host than the API (the free-tier layout): the same value as the API's `WEB_FORWARD_SECRET`, sent with each call so the API believes which visitor it speaks for. Server side only. See [DEPLOY-FREE.md](docs/DEPLOY-FREE.md). |
+| `VISITOR_ADDRESS_HEADER` | empty (use the last `X-Forwarded-For` entry) | Only on a website host that names the client in its own header, for example `x-nf-client-connection-ip` on Netlify. Leave empty behind Caddy or locally. |
 
 **Mobile:** set these in your shell when you start Expo (see [Run](#run)).
 
@@ -201,6 +246,7 @@ In stub mode (no keys), orders get `order_stub_…` ids and the key id `rzp_test
 bun run typecheck
 bun run lint
 bun run test         # API tests run against the hostels_test database
+bun run test:scripts # unit tests of start:demo (scripts/), no database needed
 bun --filter @hostels/web e2e   # Playwright golden path + persona flows (see docs/RUN.md; needs Chromium, below)
 bun --filter @hostels/web e2e:fresh   # same, on a freshly reset hostels_e2e database
 ```

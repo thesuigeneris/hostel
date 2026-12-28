@@ -31,6 +31,8 @@ export const RATE_LIMIT_RULES = {
   view: { limit: 120, windowSeconds: 60, store: 'instance', message: 'Too many page views in a short time' },
   /** Reading photos. Per address and generous: browsers keep each one for a year, but a hostel often shares one network. */
   photo: { limit: 600, windowSeconds: 60, store: 'instance', message: 'Too many photos requested in a short time' },
+  /** Wrong secrets sent to the outside job trigger, per address (the right one is never counted: routes/internal.ts). */
+  jobs: { limit: 20, windowSeconds: 600, store: 'shared', message: 'Too many wrong job trigger secrets from this network' },
 } as const satisfies Record<string, { limit: number; windowSeconds: number; store: RateLimitStore; message: string }>;
 export type RateLimitRule = keyof typeof RATE_LIMIT_RULES;
 /** Shared rules count in the database across every API instance; instance rules count in each process's memory. */

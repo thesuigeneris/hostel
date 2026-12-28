@@ -7,7 +7,7 @@ import { runJobs } from '../src/services/jobs';
 import { notifyBillIssued, notifyRentRise } from '../src/services/notification-events';
 import { dispatchNotifications, MAX_ATTEMPTS } from '../src/services/notification-dispatch';
 import { enqueue } from '../src/services/notifications';
-import { activeSubscriber, admin, liveHostel, liveSubscriber, newOwner, newTenant, payByCheckout, withRazorpay } from './fixtures';
+import { activeSubscriber, admin, liveHostel, liveSubscriber, newOwner, newTenant, payByCheckout, setEmail, withRazorpay } from './fixtures';
 import { call, resetDb } from './helpers';
 
 /**
@@ -28,6 +28,8 @@ beforeEach(async () => {
   ownerToken = await newOwner();
   adminToken = await admin();
   home = await liveHostel(ownerToken, adminToken, { partner: true, name: 'Green Nest', rooms: [{ sharing: '2-sharing', monthlyRent: 10_000, totalBeds: 12, bedsAvailable: 10 }] });
+  // The owner's own Partner bills are told too (owner-notices.test.ts); here they would only add to the counts.
+  await call('/me', { token: ownerToken, method: 'PATCH', body: { smsReminders: false } });
 });
 
 afterEach(() => {
@@ -40,7 +42,7 @@ afterEach(() => {
 /** A resident with an email address and a proved phone (signed in by code), on a plan without food at ₹10,000. */
 async function resident(opts: { email?: string | null } = {}) {
   const t = await newTenant('Asha Rao');
-  await call('/me', { token: t.token, method: 'PATCH', body: { email: opts.email === undefined ? 'asha@hostels.example' : opts.email } });
+  await setEmail(t.token, opts.email === undefined ? 'asha@hostels.example' : opts.email);
   const me = (await call('/me', { token: t.token })).body as { id: string };
   const { subscription } = await activeSubscriber(t.token, home.hostel.id, home.rooms[0]!.id, 'none');
   return { ...t, userId: me.id, subscriptionId: subscription.id };
@@ -82,7 +84,8 @@ describe('each event is written once and sent', () => {
     await on('2026-12-04');
     await on('2026-12-16'); // seven days late: not overdue yet
     expect(await ofKind('bill_overdue', r.userId)).toEqual([]);
-    expect((await on('2026-12-17')).overdueNotices).toBe(2);
+    // Two for the resident; the owner's own overdue Partner bill adds its two.
+    expect((await on('2026-12-17')).overdueNotices).toBe(4);
     const rows = await ofKind('bill_overdue', r.userId);
     expect(rows.map((x) => x.status)).toEqual(['sent', 'sent']);
     expect(rows[0]!.subject).toBe('Your bill of ₹10,000 due 9 Dec 2026 is overdue');
@@ -143,7 +146,7 @@ describe('each event is written once and sent', () => {
   test('a move we cancelled, and the money paid for it owed back: each told once', async () => {
     const dest = await liveHostel(ownerToken, adminToken, { partner: true, area: 'Madhapur', name: 'Blue Door', rooms: [{ sharing: 'private', monthlyRent: 15_000, totalBeds: 3, bedsAvailable: 2 }] });
     const t = await newTenant('Ravi K');
-    await call('/me', { token: t.token, method: 'PATCH', body: { email: 'ravi@hostels.example' } });
+    await setEmail(t.token, 'ravi@hostels.example');
     const me = (await call('/me', { token: t.token })).body as { id: string };
     await liveSubscriber(t.token, home.hostel.id, home.rooms[0]!.id, 'none');
     await on('2026-12-05');
@@ -322,7 +325,7 @@ describe('the dispatcher', () => {
     useDriverForTests('sms', slow<SmsMessage>());
     setClock('2026-12-04T06:00:00Z');
     // Bills and their messages, but nothing sent yet: the dispatchers below race for them.
-    const { generateUpcomingInvoices } = await import('../src/services/billing');
+    const { generateUpcomingInvoices } = await import('../src/services/billing-jobs');
     expect(await generateUpcomingInvoices()).toBe(6);
     const [a, b] = await Promise.all([dispatchNotifications(), dispatchNotifications()]);
     expect(a.sent + b.sent).toBe(12);

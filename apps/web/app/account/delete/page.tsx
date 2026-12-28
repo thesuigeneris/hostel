@@ -3,6 +3,7 @@ import { deleteAccountAction, sendCodeAction } from '@/app/account/actions';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Card, Field, Flash, Input, LinkButton, PageHeader } from '@/components/ui';
 import { api, requireUser } from '@/lib/api';
+import { shownDevCode } from '@/lib/dev-code';
 
 export const metadata: Metadata = { title: 'Delete my account', robots: { index: false } };
 
@@ -11,6 +12,8 @@ type Props = { searchParams: Promise<{ error?: string; sent?: string; dev?: stri
 /** Deleting an account (DPDP Act 2023, spec docs/superpowers/specs/2026-11-13-account-deletion-and-export.md). */
 export default async function DeleteAccountPage({ searchParams }: Props) {
   const q = await searchParams;
+  // Shown only outside production, and only a real code: the address is anyone's to write.
+  const devCode = shownDevCode(q.dev);
   const user = await requireUser('/account/delete');
   const status = await (await api()).me.deletionStatus();
 
@@ -37,7 +40,7 @@ export default async function DeleteAccountPage({ searchParams }: Props) {
           <input type="hidden" name="_back" value="/account/delete" />
           <Card className="text-sm">
             <p>Your account has no password, so we confirm it&apos;s you with a code sent to {user.phone}.</p>
-            {q.sent && <output className="mt-1 block font-medium">Code sent.{q.dev ? ` Dev code: ${q.dev}` : ''}</output>}
+            {q.sent && <output className="mt-1 block font-medium">Code sent.{devCode ? ` Dev code: ${devCode}` : ''}</output>}
             <SubmitButton variant="secondary" size="sm" className="mt-3" pendingText="Sending…">Send code</SubmitButton>
           </Card>
         </form>

@@ -123,6 +123,8 @@ export type User = {
   createdAt: string;
   /** True once an OTP to this phone was verified. Invites and admin-by-phone need it. */
   phoneVerified: boolean;
+  /** True once the person entered the code mailed to `email`. Mail is sent only to a proved address. */
+  emailVerified: boolean;
   hasPassword: boolean;
   isDemo: boolean;
   /** Bill reminders by email and by text (new bill, overdue bill). Notices that change what they pay are always sent. */
@@ -363,6 +365,21 @@ export type Payout = {
 export type AuthSession = { user: User; token: string; expiresAt: string };
 
 export type OtpSent = { ok: true; expiresInSeconds: number; devOtp?: string };
+/** A code was mailed to the account's address. `devCode` only where mail is recorded, not sent (development, tests). */
+export type EmailCodeSent = { ok: true; expiresInSeconds: number; devCode?: string };
+
+/**
+ * The caller's address as the API counts it for rate limits, and where it came from: `website` (the website speaking
+ * for a visitor with WEB_FORWARD_SECRET), `forwarded` (a trusted proxy's X-Forwarded-For) or `connection`.
+ */
+/** The deploy check (`GET /client-address`, admins only): what the API resolved, and which forwarding headers came in. */
+export type ClientAddress = {
+  address: string;
+  source: 'website' | 'forwarded' | 'connection';
+  /** Names only, never the values a client may have written. */
+  forwardedHeaders: string[];
+  forwardedForEntries: number;
+};
 
 export type Health = {
   /** True only when the database answers; `/ready` turns the same check into a 503 for deploy checks. */
@@ -370,12 +387,16 @@ export type Health = {
   service: 'hostels-api';
   version: string;
   db: 'up' | 'down';
-  /** `live` means Razorpay keys are configured (test or live keys); `payments` says which. */
-  razorpay: 'live' | 'stub';
-  /** How payments taken now are recorded. Only `razorpay_live` is real money. */
-  payments: Exclude<PaymentMode, 'waived'>;
+  /**
+   * `live` means Razorpay keys are configured (test or live keys); `payments` says which. `stub` simulates payments
+   * (development, demo); `off` takes none (a production standard instance without keys).
+   */
+  razorpay: 'live' | 'stub' | 'off';
+  /** How payments taken now are recorded, or `off` when none can be taken. Only `razorpay_live` is real money. */
+  payments: Exclude<PaymentMode, 'waived'> | 'off';
   /** How OTP login works: real texts, the fixed development code, or off (phone + password only). */
   msg91: 'live' | 'stub' | 'off';
+  /** Something here is not the real thing: simulated payments or the fixed sign-in code. */
   devMode: boolean;
 };
 

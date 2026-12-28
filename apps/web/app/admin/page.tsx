@@ -9,7 +9,9 @@ import { runJobsAction } from './actions';
 export default async function AdminHome({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
   await requireUser('/admin', 'admin', 'staff');
   const q = await searchParams;
-  const s = await (await api()).admin.stats();
+  const client = await api();
+  // The address check is a deploy aid only: the page never waits on it failing.
+  const [s, seen] = await Promise.all([client.admin.stats(), client.clientAddress().catch(() => null)]);
   // Staff get the work-queue counts only.
   if (!('revenue' in s)) return <StaffHome s={s} q={q} />;
   const r = s.revenue;
@@ -54,9 +56,25 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
         </div>
         <form action={runJobsAction}><SubmitButton variant="secondary">Run jobs now</SubmitButton></form>
       </Card>
+      {seen && (
+        <Card className="mt-4">
+          <div className="font-medium">Connection check</div>
+          <p className="text-sm text-ink-soft">
+            The API counts your requests from this site as <span className="font-mono">{seen.address}</span> ({SOURCE_LABEL[seen.source]}). It should be
+            your own network address. If every visitor would share one address, sign-in limits would be shared too. Also send the API a forged
+            X-Forwarded-For and check it is ignored: see docs/DEPLOY-FREE.md, "Check the client address". Don&apos;t launch until both pass.
+          </p>
+        </Card>
+      )}
     </>
   );
 }
+
+const SOURCE_LABEL = {
+  website: 'named by this website',
+  forwarded: 'from the proxy in front of the API',
+  connection: 'from the connection',
+} as const;
 
 /** A field rep's overview: listings to review and hostels to visit, with nothing about money (PRP-13). */
 function StaffHome({ s, q }: { s: StaffStats; q: { error?: string; ok?: string } }) {

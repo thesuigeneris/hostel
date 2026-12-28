@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { and, eq, ne } from 'drizzle-orm';
 import { getDb, schema } from '../src/db';
 import { setClock } from '../src/lib/clock';
-import { generateUpcomingInvoices } from '../src/services/billing';
+import { generateUpcomingInvoices } from '../src/services/billing-jobs';
 import { runJobs } from '../src/services/jobs';
 import { activeSubscriber, admin, liveHostel, newOwner, newTenant } from './fixtures';
 import { call, resetDb } from './helpers';

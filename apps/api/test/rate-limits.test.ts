@@ -190,7 +190,7 @@ describe('page views (owner insights)', () => {
   });
 });
 
-test('production refuses raised limits, malformed overrides and a TRUST_PROXY that is not 0 or 1', () => {
+test('production refuses raised limits, malformed overrides and a TRUST_PROXY that is not a hop count', () => {
   const base = {
     NODE_ENV: 'production',
     OTP_PEPPER: 'a'.repeat(40),
@@ -203,7 +203,7 @@ test('production refuses raised limits, malformed overrides and a TRUST_PROXY th
   expect(productionConfigProblems({ ...base, TRUST_PROXY: '1', RATE_LIMITS: 'login=30/600' })).toEqual([]);
   const problems = productionConfigProblems({ ...base, TRUST_PROXY: 'yes', RATE_LIMITS: 'login=30,nope=1/1', RATE_LIMIT_FACTOR: '50' });
   expect(problems).toHaveLength(4);
-  expect(problems.join('\n')).toContain('TRUST_PROXY must be 1');
+  expect(problems.join('\n')).toContain('TRUST_PROXY must be the number of proxies');
   expect(problems.join('\n')).toContain('RATE_LIMITS entry "login=30"');
   expect(problems.join('\n')).toContain('RATE_LIMITS entry "nope=1/1"');
   expect(problems.join('\n')).toContain('RATE_LIMIT_FACTOR is 50');

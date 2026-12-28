@@ -7,6 +7,7 @@
     "packages/*"
   ],
   "scripts": {
+    "start:demo": "bun run scripts/start-demo.ts",
     "db:up": "docker compose up -d --wait",
     "db:migrate": "bun --filter @hostels/api db:migrate",
     "db:seed": "bun --filter @hostels/api db:seed",
@@ -15,6 +16,7 @@
     "dev:web": "bun --filter @hostels/web dev",
     "dev:mobile": "bun --filter @hostels/mobile start",
     "test": "bun --filter '*' test",
+    "test:scripts": "bun test ./scripts",
     "typecheck": "bun --filter '*' typecheck",
     "lint": "biome lint ."
   },

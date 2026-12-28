@@ -32,7 +32,8 @@ export const rateLimit = (rule: RateLimitRule, by: By) =>
 
 /**
  * Every limited endpoint, in one table (M4): sign-up, login and OTP per address; writes, uploads, search and
- * suggestions per person (or address when signed out); page views per address. Applied in `createApp`, so the
+ * suggestions per person (or address when signed out); page views per address. The job trigger counts only wrong
+ * secrets, in its own route (routes/internal.ts). Applied in `createApp`, so the
  * production server, the browser-test server and the API tests all run behind the same limits.
  */
 export const LIMITED: [method: 'GET' | 'POST' | 'PUT', path: string, rule: RateLimitRule, by: By][] = [
@@ -43,6 +44,8 @@ export const LIMITED: [method: 'GET' | 'POST' | 'PUT', path: string, rule: RateL
   ['POST', '/auth/handoff/redeem', 'login', 'ip'],
   ['POST', '/me/password', 'login', 'person'],
   ['POST', '/auth/otp', 'otp', 'ip'],
+  ['POST', '/me/email/code', 'otp', 'person'],
+  ['POST', '/me/email/verify', 'login', 'person'],
   ['GET', '/hostels', 'search', 'person'],
   ['GET', '/suggest', 'suggest', 'person'],
   ['POST', '/hostels/:slug/view', 'view', 'ip'],
@@ -86,6 +89,7 @@ export const LIMITED: [method: 'GET' | 'POST' | 'PUT', path: string, rule: RateL
   ['POST', '/owner/hostels/:id/residents/:rid/invite-link', 'write', 'person'],
   ['POST', '/owner/hostels/:id/team/:mid/invite-link', 'write', 'person'],
   ['GET', '/uploads/:key', 'photo', 'ip'],
+  ['GET', '/client-address', 'view', 'ip'],
 ];
 
 export function applyRateLimits(app: Hono<AppEnv>) {

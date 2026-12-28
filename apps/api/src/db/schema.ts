@@ -103,6 +103,11 @@ export const users = pgTable('users', {
   isDemo: boolean('is_demo').notNull().default(false),
   /** Set when an OTP to this phone was verified. Invites and ADMIN_PHONES apply only once set. */
   phoneVerifiedAt: timestamp('phone_verified_at', { withTimezone: true }),
+  /**
+   * Set when the person entered the code mailed to `email` (services/email-proof.ts); cleared whenever `email` changes.
+   * Notification mail goes only to a proved address. Accounts from before this column start unproved.
+   */
+  emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
   /** argon2id (PHC string) from Bun.password; null for OTP-only accounts. */
   passwordHash: text('password_hash'),
   /** Set when the person deleted their account (DPDP Act 2023): name, phone and email are already erased. */
@@ -128,6 +133,25 @@ export const loginThrottle = pgTable('login_throttle', {
 export const otpCodes = pgTable('otp_codes', {
   phone: text('phone').primaryKey(),
   codeHash: text('code_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  /** Rolling one-hour send limit. */
+  sendWindowStart: timestamp('send_window_start', { withTimezone: true }).notNull(),
+  sendCount: integer('send_count').notNull().default(1),
+});
+
+/**
+ * The one live code that proves a person's email address (services/email-proof.ts), like `otp_codes` for phones: hashed,
+ * expiring, a few tries per code and a few sends an hour. `email` is the address it was mailed to, so it can prove
+ * nothing else; `send_id` names the outbox message that carries it, so an older message still queued is not sent.
+ */
+export const emailCodes = pgTable('email_codes', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
+  codeHash: text('code_hash').notNull(),
+  sendId: text('send_id').notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   attempts: integer('attempts').notNull().default(0),
   /** Rolling one-hour send limit. */

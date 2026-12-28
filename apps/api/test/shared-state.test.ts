@@ -38,7 +38,7 @@ describe('shared request limits', () => {
     const rules = Object.keys(RATE_LIMIT_RULES) as (keyof typeof RATE_LIMIT_RULES)[];
     for (const rule of rules) await take(rule, 'ip:203.0.113.9');
     const shared = rules.filter((r) => RATE_LIMIT_RULES[r].store === 'shared');
-    expect(shared.sort()).toEqual(['login', 'otp', 'signup', 'upload', 'write']);
+    expect(shared.sort()).toEqual(['jobs', 'login', 'otp', 'signup', 'upload', 'write']);
     expect(await windowRows()).toHaveLength(shared.length);
   });
 

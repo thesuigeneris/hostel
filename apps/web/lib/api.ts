@@ -4,6 +4,7 @@ import { unstable_cache } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
+import { pickVisitorAddress, visitorHeaders } from './visitor';
 
 export const SESSION_COOKIE = 'hostels_session';
 export const API_URL = process.env.API_URL ?? 'http://localhost:4000';
@@ -23,22 +24,12 @@ export async function startSession(session: AuthSession, next: string): Promise<
   return next || home;
 }
 
-/**
- * The visitor's network address: the last X-Forwarded-For entry, which Caddy writes in production (and Next.js fills
- * with the connection's address when nothing is in front). The API counts its limits per address for people who are
- * signed out, and believes this header only when it runs with TRUST_PROXY=1, so every call this server makes for a
- * visitor carries it; otherwise all visitors would share the limits of this one server.
- */
+/** The visitor's network address, as `lib/visitor.ts` explains. */
 export async function visitorAddress(): Promise<string | null> {
-  const forwarded = (await headers()).get('x-forwarded-for');
-  return forwarded?.split(',').map((s) => s.trim()).filter(Boolean).pop() ?? null;
+  return pickVisitorAddress(await headers());
 }
 
-function withVisitor(init: RequestInit | undefined, address: string | null): HeadersInit {
-  const h = new Headers(init?.headers);
-  if (address) h.set('X-Forwarded-For', address);
-  return h;
-}
+const withVisitor = (init: RequestInit | undefined, address: string | null): HeadersInit => visitorHeaders(init?.headers, address);
 
 /** API client for server components and actions. The session token lives in an httpOnly cookie and never reaches the browser. */
 export async function api() {

@@ -2,9 +2,11 @@ import { newId } from '@hostels/shared';
 import { and, eq, gte, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
+import { loggable } from '../lib/db-errors';
 import { redactProviderError } from '../lib/log-redact';
 import { emailDriver, smsDriver } from '../lib/notify-drivers';
 import { staleReason } from './notification-checks';
+import { forgetCode } from './notification-messages';
 import { type Recipient, skipReason } from './notifications';
 
 // Sends what the outbox holds. Any number of dispatchers may run at once (each API instance's jobs, the admin "run
@@ -32,7 +34,7 @@ export const BATCH = 50;
  * re-run the subquery for every row (a nested-loop semi-join) and take them all. Rows another dispatcher holds are
  * passed over, never waited for. Taking a row is not a try; starting its send is (startSending).
  */
-async function claim(claimId: string, now: Date): Promise<Row[]> {
+async function claim(claimId: string, now: Date, only?: readonly string[]): Promise<Row[]> {
   const db = getDb();
   const at = now.toISOString();
   const until = new Date(now.getTime() + CLAIM_MS).toISOString();
@@ -41,6 +43,7 @@ async function claim(claimId: string, now: Date): Promise<Row[]> {
       select id from notifications
       where status = 'queued' and next_attempt_at <= ${at}::timestamptz and attempts < ${MAX_ATTEMPTS}
         and (claimed_until is null or claimed_until < ${at}::timestamptz)
+        ${only ? sql`and id in (${sql.join(only.map((id) => sql`${id}`), sql`, `)})` : sql``}
       order by next_attempt_at, created_at, dedupe_key, channel
       limit ${BATCH}
       for update skip locked
@@ -74,15 +77,19 @@ async function startSending(row: Row, claimId: string): Promise<number | null> {
   return held?.attempts ?? null;
 }
 
-/** Records the outcome, only if this dispatcher still holds the row. */
+/**
+ * Records the outcome, only if this dispatcher still holds the row. A message carrying an email code is kept without
+ * its code once it is settled (sent, skipped or given up), so the outbox never holds a code that could still work.
+ */
 async function settle(row: Row, claimId: string, set: Partial<typeof schema.notifications.$inferInsert>) {
   const n = schema.notifications;
-  const [done] = await getDb()
+  const done = set.status && row.kind === 'email_verify' ? { body: forgetCode(row.body) } : {};
+  const [held] = await getDb()
     .update(n)
-    .set({ ...set, claimId: null, claimedUntil: null, updatedAt: clock.now() })
+    .set({ ...set, ...done, claimId: null, claimedUntil: null, updatedAt: clock.now() })
     .where(and(eq(n.id, row.id), eq(n.claimId, claimId), eq(n.status, 'queued')))
     .returning({ id: n.id });
-  return !!done;
+  return !!held;
 }
 
 /** Gives back the rows this dispatcher took and did not reach, for the next run. Their tries are untouched. */
@@ -154,15 +161,16 @@ async function handle(row: Row, user: Recipient | undefined, claimId: string, re
  * dispatchers at once: each row is taken by one, re-checked as still its own before each send, and only its holder
  * records how it went.
  */
-export async function dispatchNotifications(): Promise<Result> {
+export async function dispatchNotifications(only?: readonly string[]): Promise<Result> {
   const claimId = newId('ntf');
   const started = clock.now().getTime();
-  const result: Result = { sent: 0, retried: 0, failed: await giveUpAbandoned(clock.now()), skipped: 0 };
+  const result: Result = { sent: 0, retried: 0, failed: only ? 0 : await giveUpAbandoned(clock.now()), skipped: 0 };
+  if (only && !only.length) return result;
   for (;;) {
-    const rows = await claim(claimId, clock.now());
+    const rows = await claim(claimId, clock.now(), only);
     if (!rows.length) return result;
     const users = await getDb()
-      .select({ id: schema.users.id, email: schema.users.email, phone: schema.users.phone, phoneVerifiedAt: schema.users.phoneVerifiedAt, deletedAt: schema.users.deletedAt, isDemo: schema.users.isDemo, emailReminders: schema.users.emailReminders, smsReminders: schema.users.smsReminders })
+      .select({ id: schema.users.id, email: schema.users.email, emailVerifiedAt: schema.users.emailVerifiedAt, phone: schema.users.phone, phoneVerifiedAt: schema.users.phoneVerifiedAt, deletedAt: schema.users.deletedAt, isDemo: schema.users.isDemo, emailReminders: schema.users.emailReminders, smsReminders: schema.users.smsReminders })
       .from(schema.users)
       .where(inArray(schema.users.id, [...new Set(rows.map((r) => r.userId))]));
     const byId = new Map(users.map((u) => [u.id, u]));
@@ -175,4 +183,23 @@ export async function dispatchNotifications(): Promise<Result> {
     }
     if (rows.length < BATCH) return result;
   }
+}
+
+const inFlight = new Set<Promise<unknown>>();
+
+/**
+ * Sends these rows now, in the background, instead of at the next jobs run (up to 15 minutes away): for a message the
+ * person is waiting for on screen, the email code. Goes through the same claim, checks and retries as any other send,
+ * so a row the jobs are already sending is not sent twice; a failed try is retried by the jobs as usual.
+ */
+export function sendSoon(ids: readonly string[]) {
+  const sending = dispatchNotifications(ids)
+    .catch((e) => console.error('[notify] immediate send failed', loggable(e)))
+    .finally(() => inFlight.delete(sending));
+  inFlight.add(sending);
+}
+
+/** Resolves once every sendSoon started so far has finished. Tests wait on it; graceful shutdown could too. */
+export async function sendsInFlight() {
+  await Promise.all([...inFlight]);
 }

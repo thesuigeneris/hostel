@@ -35,11 +35,15 @@ date, in place of `LegalPending`.
       sending address on the domain with SPF and DKIM verified by that provider, and `NOTIFY_EMAIL_DRIVER=smtp` with the
       `SMTP_*` settings (`docs/RUN.md`, "Notifications"). Without it, bills, rent rises and plan endings are told in the
       app only.
-- [ ] **Texts for notices (optional, costs per message).** The MSG91 account above, six notice templates registered on
-      the DLT platform and as MSG91 flow templates, and `NOTIFY_SMS_DRIVER=msg91` with `MSG91_NOTIFY_TEMPLATE_*`. Needs
+- [ ] **Texts for notices (optional, costs per message).** The MSG91 account above, eight notice templates registered on
+      the DLT platform and as MSG91 flow templates (six for residents: bill issued, bill overdue, rent rise, plan ended
+      unpaid, move cancelled, refund due; two for owners: plan bill issued, plan bill overdue), and
+      `NOTIFY_SMS_DRIVER=msg91` with every `MSG91_NOTIFY_TEMPLATE_*` setting `docs/RUN.md` lists. Needs
       the owner's approval of the per-text cost first.
 - [ ] **Domain and server.** A domain with two DNS records, the site and the API, and one Linux server with Docker
-      (`docs/DEPLOY.md`, "First deploy"). Any spend needs the owner's approval first.
+      (`docs/DEPLOY.md`, "First deploy"). Any spend needs the owner's approval first. To start for ₹0 instead, the
+      free-tier layout in `docs/DEPLOY-FREE.md` (Render, Netlify, Supabase, Cloudflare R2) needs no server and works on
+      the hosts' own subdomains; read its limits first, since free tiers keep no backups and promise no uptime.
 - [ ] **Off machine backups.** A place outside the server that receives the nightly dump `deploy/backup.sh` writes.
 - [ ] **Google Play Console.** A developer account for the Android listing. The release is signed with an upload key
       held in EAS credentials, never the debug key the local APK uses.
@@ -57,7 +61,7 @@ secrets, never in the repository.
 2. **Production settings.** Fill `deploy/.env.prod` from `deploy/.env.prod.example`: three distinct secrets from
    `openssl rand -hex 32`, the https domains, and the Razorpay and MSG91 keys. The API refuses to start on a missing or
    development secret, a non https public link or a half set key pair.
-3. **Deploy** from a clean checkout of `main`:
+3. **Deploy** from a clean checkout of `main` (or, on free tiers, follow `docs/DEPLOY-FREE.md` steps 1 to 9 instead):
    `docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod --profile tls up -d --build`. Every service
    is healthy, `migrate` exits 0, and the API reports the database up.
 4. **First admin** with `src/scripts/grant-admin.ts`, then the Razorpay webhook pointed at `/webhooks/razorpay` for

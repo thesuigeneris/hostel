@@ -83,6 +83,17 @@ export async function updateProfileAction(form: FormData) {
   await run('/account', async () => (await api()).me.update(input), { ok: 'Profile saved' });
 }
 
+/** Mails a code to the account's address; mail goes only to a confirmed address. */
+export async function sendEmailCodeAction() {
+  await run('/account', async () => (await api()).me.sendEmailCode(), {
+    to: (r) => `/account?emailSent=1${r.devCode ? `&emailDev=${r.devCode}` : ''}#email`,
+  });
+}
+
+export async function verifyEmailAction(form: FormData) {
+  await run('/account', async () => (await api()).me.verifyEmail({ code: str(form, 'code') }), { ok: 'Email address confirmed. Bill emails go there now.' });
+}
+
 /** Passwords are used exactly as typed (never trimmed). */
 function rawField(form: FormData, key: string): string {
   const v = form.get(key);

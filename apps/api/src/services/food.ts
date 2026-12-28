@@ -22,8 +22,9 @@ import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { ownedHostel, requirePlanTier } from './access';
-import { creditWindow, endUnpaidPlan, openSubscription, overdueByPlan } from './billing';
+import { creditWindow, openSubscription } from './billing';
 import { planOn, scheduledFoodChange } from './food-plan-state';
+import { endUnpaidPlan, overdueByPlan } from './unpaid-plans';
 
 async function loadWeek(hostelId: string, start: string): Promise<MenuWeek | null> {
   const db = getDb();

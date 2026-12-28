@@ -1,6 +1,8 @@
 # Deploying Hostels
 
 How to run the platform for real users on one Linux server with Docker, keep it backed up, upgrade it and roll back.
+To start for ₹0 on free-tier hosting instead (Render, Netlify, Supabase, Cloudflare R2), with its limits, see
+[DEPLOY-FREE.md](DEPLOY-FREE.md).
 Everything here was run end to end on 2026-11-02 and again on 2026-11-13, and the stack without the `tls` profile,
 the first admin and the backup scripts again on 2026-12-27 (see "What was tested"); the parts that need a real domain
 or paid accounts are marked.
@@ -46,9 +48,10 @@ or paid accounts are marked.
    The database starts, `migrate` applies migrations and exits, then the API (it must pass its health check), then the
    website, then Caddy. Check with `docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod ps -a`:
    every service `healthy`, `migrate` exited 0 (`ps` without `-a` hides it once it has exited).
-   `curl https://api.example.in/` should report `"db":"up"`. Without Razorpay keys it also reads `"payments":"simulated"`
-   and `"devMode":true`: that is the status label only, and a production standard instance still refuses simulated
-   payments. Without MSG91 keys it reads `"msg91":"off"` (password login only).
+   `curl https://api.example.in/` should report `"db":"up"` and `"devMode":false`. Without Razorpay keys it reads
+   `"razorpay":"off","payments":"off"`: nothing can be paid until the keys are set (simulated payments are refused in
+   production). With them it reads `"payments":"razorpay_test"` or `"razorpay_live"`. Without MSG91's code login
+   settings it reads `"msg91":"off"` (password login only).
 
    The API and website ports are published on `127.0.0.1` only, as 4000 and 3000; set `API_HOST_PORT` and
    `WEB_HOST_PORT` in `deploy/.env.prod` if those are taken.

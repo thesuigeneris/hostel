@@ -3,13 +3,14 @@ import { and, eq, isNull, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation, loggable } from '../lib/db-errors';
-import { env } from '../lib/env';
 import { AppError, notFound } from '../lib/errors';
-import { createOrder, getKeyId, isRazorpayConfigured, paymentModeFor, type ReceivedMode, verifyPaymentSignature } from '../lib/razorpay';
+import { createOrder, getKeyId, isRazorpayConfigured, paymentModeFor, type ReceivedMode, simulationAllowed, verifyPaymentSignature } from '../lib/razorpay';
 import { isBookable, planFor } from './access';
-import { activateIfPending, keepPlanWhenPaidUp, openSubscription, reserveBed, toInvoice } from './billing';
+import { openSubscription, reserveBed, toInvoice } from './billing';
 import { refreshSuspensions, toOwnerInvoice } from './plans';
 import { exceptionForBill, exceptionForPayment, recordPaymentException } from './refunds';
+import { activateIfPending } from './subscriptions';
+import { keepPlanWhenPaidUp } from './unpaid-plans';
 
 /** Tenant bills (`inv_`) and owner platform bills (`oin_`) are paid through the same page. */
 type Payable =
@@ -211,7 +212,7 @@ export async function verifyCheckout(user: User, invoiceId: string, input: { raz
 /** Stub mode only: pays the bill as if Razorpay Checkout succeeded, recorded as simulated (never real money). */
 export async function simulatePayment(user: User, invoiceId: string) {
   // Simulation is for development and for demo instances; a production standard instance only takes real payments.
-  if (isRazorpayConfigured() || (env.isProduction && env.appMode !== 'demo')) {
+  if (!simulationAllowed()) {
     throw new AppError('forbidden', 'Simulated payments are only available in dev mode');
   }
   const order = await orderFor(user, invoiceId);

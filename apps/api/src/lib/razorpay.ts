@@ -34,6 +34,20 @@ export function instancePaymentMode(): ReceivedMode {
 }
 
 /**
+ * Whether simulated payments (the button and stub signatures) run here: in development and on a demo instance, which
+ * never take real money. A production standard instance only takes real payments, and none without keys.
+ */
+export function simulationAllowed(): boolean {
+  return !isRazorpayConfigured() && !(env.isProduction && env.appMode !== 'demo');
+}
+
+/** What the status page and startup line report: `off` where nothing can be paid (production without keys). */
+export function paymentsStatus(): ReceivedMode | 'off' {
+  if (isRazorpayConfigured()) return razorpayKeyMode();
+  return simulationAllowed() ? 'simulated' : 'off';
+}
+
+/**
  * How a payment confirmed for `orderId` (by the checkout callback or a webhook) is recorded. Without keys, every
  * payment is simulated: stub signatures can be made by anyone who reads this code. An order the stub created is
  * simulated whatever keys are set now, since no Razorpay account ever saw it.
@@ -77,8 +91,8 @@ export function signPayment(orderId: string, paymentId: string): string {
 }
 
 export function verifyPaymentSignature(opts: { orderId: string; paymentId: string; signature: string }): boolean {
-  // Stub signatures are only accepted outside production, or on a demo instance (which never takes real money).
-  if (!isRazorpayConfigured() && env.isProduction && env.appMode !== 'demo') return false;
+  // Stub signatures are only accepted where simulation runs (development, or a demo instance).
+  if (!isRazorpayConfigured() && !simulationAllowed()) return false;
   return safeEqual(signPayment(opts.orderId, opts.paymentId), opts.signature);
 }
 

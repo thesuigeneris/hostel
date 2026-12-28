@@ -81,8 +81,11 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
 - [ ] **Open question for the owner:** when a kitchen closes for good, should the owner be able to move every resident
       to the plan without food from their next bill (with notice), instead of waiting for each resident to change it?
 - [ ] **Open from the 2026-12-27 review** (`docs/reviews/2026-12-27-all-together.md`): free text naming a person stays
-      after deletion in rent reminders, rent records and deposit notes; `billing.ts` is over 600 lines. (The owner
-      export now picks payouts, bills, expenses and listing edits by the person, ledger OWNER-EXPORT-SCOPE.)
+      after deletion in rent reminders, rent records and deposit notes. (The owner export now picks payouts, bills,
+      expenses and listing edits by the person, ledger OWNER-EXPORT-SCOPE.)
+- [x] **`billing.ts` over 600 lines** (review 2026-12-27, finding 5; branch `hardening/billing-split`): split with no
+      behaviour change into `billing.ts`, `subscriptions.ts`, `subscription-end.ts`, `unpaid-plans.ts`,
+      `billing-jobs.ts` and `plan-locks.ts` (which now holds both lock helpers, `lockPlan` and `lockUnpaidBills`).
 - [ ] **Before building a hostel handover:** who owned a hostel when is not recorded. The export gives the hostel's
       plan (`owner_plans`, one row per hostel) and partner record (`partner_applications`) to whoever owns it now, so
       after a handover the new owner would see the plan's start and trial dates and the inspector's notes from before.
@@ -95,13 +98,44 @@ Each needs: a spec note in `docs/superpowers/specs/`, API + web + app, edge case
       by the jobs through a `log`, SMTP or MSG91 driver; new bill, overdue bill, rent rise, plan ended for unpaid bills,
       move cancelled, money owed back. ₹0 by default: nothing is sent until a provider is configured. Ledger NOTIFY-*.
 - [ ] **Notifications, still open:** a real SMTP and MSG91 account (owner's accounts and approval of the text cost; the
-      MSG91 flow variable names are untried); the app has no switch for bill reminders yet (the website and `PATCH /me`
-      do); email addresses are not proved before mail is sent to them; owners get no notices of their own platform bills.
+      MSG91 flow variable names are untried).
+- [x] **Proved email addresses and owner bill notices** (2026-12-28, branch `hardening/notify-more`): mail goes only to
+      an address proved by a code mailed through the outbox (website account page and app profile); existing addresses
+      start unproved (docs/RUN.md); owners are told of new and overdue plan bills. Ledger NOTIFY-EMAIL-PROOF, NOTIFY-OWNER-*.
+- [ ] **Proved email, still open:** nothing asks existing users to confirm their address after the upgrade (the account
+      page shows it); the website and app screens are checked by type only (no browser or device run); a code whose
+      immediate send fails waits for the next jobs run (up to 15 minutes) and may be skipped as expired; two accounts
+      may prove the same address (both get its mail); two new MSG91 templates for owner bills need DLT registration.
 - [x] **Notifications review (reviewer E) fixed** (2026-12-27): batch cap real (materialised CTE), loop within a 2-minute
       budget, hold re-asserted before each send, tries counted at send start, sends outside the jobs lock; rent rise to
       people moving into the room and conditional wording (email only) for a rise that applies only if a move falls
       through; rent rises held 45 minutes and re-checked; every kind re-checked at send time; overdue notices for told
       bills found however late; no rows for deleted accounts; impossible SMTP TLS/port pairs refused. Ledger NOTIFY-*.
+- [x] **App switch for bill reminders** (2026-12-28): email and text switches on the profile screen, saved through
+      `PATCH /me`. Ledger NOTIFY-OPTOUT-APP. Screen not run on a device.
+- [x] **Health report on production without Razorpay keys** (2026-12-28): reported `payments: simulated` and
+      `devMode: true` though production refuses simulated payments; now `off` and `false`. Ledger HEALTH-TRUTH.
+- [x] **MSG91 notices forced code login on** (2026-12-28): the key-pair check needed `MSG91_TEMPLATE_ID` for notices;
+      decoupled, with the production check still refusing half-set settings. Ledger MSG91-DECOUPLE.
+- [ ] **Pay page on an instance without Razorpay keys** (found 2026-12-28): offers "Pay (simulated)", which production
+      refuses, and no other way to pay. Needs the owner's choice of wording (`docs/security-review.md`, "Still open").
+- [ ] **Website photo uploads on the free-tier layout** (found 2026-12-28, launch review): the website sends each photo
+      browser → server action (`apps/web/lib/upload.ts`, `next.config.ts` `serverActions.bodySizeLimit: '6mb'`) → API
+      `/uploads` (5 MB, `MAX_UPLOAD_BYTES`). On Netlify the server action is a function with a 6 MB buffered request
+      limit, and binary uploads are Base64-encoded, so about 4.5 MB of file gets through
+      ([Netlify: functions configuration](https://docs.netlify.com/build/functions/configuration/)). Photos of about
+      4.5 to 5 MB, and flat-form batches over about 4.5 MB ("6 MB at a time"), fail there. The phone app is not affected
+      (it calls the API directly). Not a config-only fix, because the session token lives in an httpOnly cookie on the
+      website and never reaches the browser (`apps/web/lib/api.ts`), so the browser cannot call `/uploads` itself:
+      1. **Direct upload (the fix):** a server action asks the API for a short-lived upload ticket bound to the person,
+         the purpose (`listing`/`attachment`) and an expiry (signed like the photo links, `UPLOAD_SIGNING_SECRET`); the
+         browser posts the file with that ticket straight to `API_PUBLIC_URL/uploads`; the form then submits only the
+         receipt. Needs a new API route or auth mode for the ticket, its tests (expired, reused, wrong purpose, wrong
+         person, over 5 MB), `connect-src` in `apps/web/lib/csp.ts` widened to the API origin, and the forms changed
+         to upload before submit. CORS already allows the website origin. Uploads would then also skip Ohio.
+      2. **Interim, if (1) waits:** a website setting that lowers the server-action limit and the hints to 4 MB when
+         hosted on Netlify, and the flat form sending one photo per request. `docs/DEPLOY-FREE.md` ("Limits") tells
+         operators about the limit meanwhile.
 - [ ] **Notifications, left open after review:**
       a bill made again for the same month (`regenerateUnpaidFrom` after a move we cancelled, or a food change) is not
       announced again with its new amount; the old notice, if still queued, is skipped (the bill was replaced) (F7);

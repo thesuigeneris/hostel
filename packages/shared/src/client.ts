@@ -21,6 +21,7 @@ import type {
   SkipInput,
   SubscribeInput,
   UpdateMeInput,
+  VerifyEmailInput,
   VerifyOtpInput,
   VerifyPaymentInput,
   VisitFollowUpInput,
@@ -40,6 +41,7 @@ import type {
   ErrorCode,
   FoodPartner,
   Headcount,
+  ClientAddress,
   Health,
   Hostel,
   HostelDetail,
@@ -58,6 +60,7 @@ import type {
   MyResidency,
   MySubscription,
   MyVisit,
+  EmailCodeSent,
   OtpSent,
   OwnerHomeHostel,
   OwnerHostelDetail,
@@ -204,6 +207,8 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
   return {
     request,
     health: () => request<Health>('/'),
+    /** The caller's own address as the API's rate limits count it: a deploy check of the proxy settings. */
+    clientAddress: () => request<ClientAddress>('/client-address'),
     auth: {
       methods: () => request<AuthMethods>('/auth/methods'),
       register: (input: RegisterInput) => request<AuthSession>('/auth/register', { body: input }),
@@ -218,6 +223,9 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
     me: {
       get: () => request<User>('/me'),
       update: (input: UpdateMeInput) => request<User>('/me', { method: 'PATCH', body: input }),
+      /** Mails a code to the account's address; entering it (`verifyEmail`) proves the address, so mail can go there. */
+      sendEmailCode: () => request<EmailCodeSent>('/me/email/code', { method: 'POST' }),
+      verifyEmail: (input: VerifyEmailInput) => request<User>('/me/email/verify', { body: input }),
       setPassword: (input: ChangePasswordInput) => request<{ ok: true }>('/me/password', { body: input }),
       /** Everything we hold about me, as one JSON document (DPDP Act 2023). */
       exportData: () => request<Record<string, unknown>>('/me/export'),

@@ -2,6 +2,8 @@ import { dateLabel, istDate, type MyVisit, titleCase, VISIT_STATUS_LABEL, visitN
 import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, Share, Text } from 'react-native';
+import { EmailProof } from '@/components/EmailProof';
+import { BillReminders } from '@/components/BillReminders';
 import { InviteCodeCard } from '@/components/InviteCodeCard';
 import { LegalLinks } from '@/components/LegalLinks';
 import { Badge, Button, Card, Empty, ErrorText, Field, H2, Loading, Notice, P, Row, Screen } from '@/components/ui';
@@ -103,11 +105,13 @@ export default function Profile() {
         <H2>{user.name || 'Your profile'}</H2>
         <P muted>+91 {user.phone}{user.phoneVerified ? ' · verified' : ' · not verified yet'}</P>
         <Field label="Name" value={name} onChangeText={setName} maxLength={80} />
-        <Field label="Email" hint="Optional." value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
+        <Field label="Email" hint="Optional. A new address gets mail only once you confirm it." value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
         <ErrorText>{err}</ErrorText>
         <Notice>{ok}</Notice>
         <Button title="Save" variant="secondary" onPress={save} busy={busy} disabled={!name.trim()} />
+        <EmailProof user={user} onProved={refreshUser} />
       </Card>
+      <BillReminders user={user} onSaved={refreshUser} />
 
       {user.role !== 'staff' && user.role !== 'admin' && <InviteCodeCard />}
       <Card tone="brand">

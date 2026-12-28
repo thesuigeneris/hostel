@@ -141,16 +141,23 @@ async function findOrCreateUser(
   if (existing) {
     const role = resolveRole(phone, existing.role, true, requested, !!existing.adminGrantedAt);
     if (role === existing.role && existing.phoneVerifiedAt) return toUser(existing);
-    // A password set before the phone was proven belongs to whoever typed it, not to the phone's
-    // holder. Proving the number by OTP takes the account back and drops that password.
+    // A password set before the phone was proven belongs to whoever typed it, not to the phone's holder. Proving the
+    // number by OTP takes the account back: that password, its sessions and hand-off codes, and any email address it saved or proved go,
+    // since bill notices would otherwise reach the squatter's inbox (NOTIFY-EMAIL-PROOF).
     const unprovenPassword = !existing.phoneVerifiedAt && existing.passwordHash !== null;
+    const takenBack = unprovenPassword ? { passwordHash: null, email: null, emailVerifiedAt: null } : {};
     const updated = await db.transaction(async (tx) => {
       const [row] = await tx
         .update(u)
-        .set({ role, phoneVerifiedAt: existing.phoneVerifiedAt ?? opts.verifiedAt, ...(unprovenPassword ? { passwordHash: null } : {}) })
+        .set({ role, phoneVerifiedAt: existing.phoneVerifiedAt ?? opts.verifiedAt, ...takenBack })
         .where(eq(u.id, existing.id))
         .returning();
-      if (unprovenPassword) await tx.delete(schema.sessions).where(eq(schema.sessions.userId, existing.id));
+      if (unprovenPassword) {
+        await tx.delete(schema.sessions).where(eq(schema.sessions.userId, existing.id));
+        await tx.delete(schema.emailCodes).where(eq(schema.emailCodes.userId, existing.id));
+        // A hand-off code minted before the takeover would open the account again for whoever minted it.
+        await tx.delete(schema.loginHandoffs).where(eq(schema.loginHandoffs.userId, existing.id));
+      }
       return row!;
     });
     return toUser(updated);
@@ -200,12 +207,31 @@ export async function getSessionUser(token: string, now = new Date()): Promise<U
   return row && loginAllowed(row.user) ? withLiveRole(row.user) : null;
 }
 
-/** Saves the signed-in person's own name and email. The role stays what the session resolved. */
+/**
+ * Saves the signed-in person's own name and email. The role stays what the session resolved. A different address is
+ * no longer proved, and a code mailed to the old one stops working (email-proof.ts); the same address saved again
+ * keeps its proof.
+ */
 export async function updateMe(user: User, patch: UpdateMeInput): Promise<User> {
   const db = getDb();
   const u = schema.users;
   const [row] = Object.keys(patch).length
-    ? await db.update(u).set(patch).where(eq(u.id, user.id)).returning()
+    ? await db.transaction(async (tx) => {
+        // Compared in the UPDATE itself (the right-hand side reads the row as it was), so no change can slip between.
+        const proof = patch.email === undefined ? {} : { emailVerifiedAt: sql`case when ${u.email} is not distinct from ${patch.email} then ${u.emailVerifiedAt} end` };
+        const saved = await tx.update(u).set({ ...patch, ...proof }).where(eq(u.id, user.id)).returning();
+        if (patch.email !== undefined) {
+          // A code mailed to the old address can prove nothing now: it is voided (and a queued mail of it is stale,
+          // notification-checks.ts), but the row and its hourly send count stay, so changing the address away and
+          // back doesn't buy a fresh set of mails (email-proof.ts).
+          const c = schema.emailCodes;
+          await tx
+            .update(c)
+            .set({ email: patch.email ?? '', codeHash: '', sendId: newId('evc'), expiresAt: new Date(0) })
+            .where(and(eq(c.userId, user.id), patch.email === null ? undefined : ne(c.email, patch.email)));
+        }
+        return saved;
+      })
     : await db.select().from(u).where(eq(u.id, user.id));
   // An admin no longer in ADMIN_PHONES acts as owner; keep that.
   return { ...toUser(row!), role: user.role };

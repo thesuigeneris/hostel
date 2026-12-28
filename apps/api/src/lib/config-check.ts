@@ -1,5 +1,5 @@
 import { phoneSchema } from '@hostels/shared';
-import { DEV_SECRETS } from './env';
+import { clientIpHeaderAllowed, DEV_SECRETS } from './env';
 import { emailDriverName, MSG91_TEMPLATE_SETTINGS, SMTP_SETTINGS, smsDriverName } from './notify-drivers';
 import { rateLimitConfigProblems } from './rate-limit';
 import { S3_SETTINGS } from './storage';
@@ -86,6 +86,65 @@ function notificationProblems(e: Env): (string | null)[] {
   return problems;
 }
 
+/** Secrets that turn on an optional feature: unset is fine, set means long, random and not shared with another. */
+const OPTIONAL_SECRETS = ['JOBS_TRIGGER_SECRET', 'WEB_FORWARD_SECRET'] as const;
+
+function optionalSecretProblems(e: Env): string[] {
+  const problems: string[] = [];
+  for (const name of OPTIONAL_SECRETS) {
+    const value = e[name]?.trim();
+    if (!value) continue;
+    if (value.length < MIN_SECRET_LENGTH) {
+      problems.push(`${name} is too short (${value.length} characters; at least ${MIN_SECRET_LENGTH}), or leave it empty to turn it off.`);
+      continue;
+    }
+    // A scheduler or a website host holds this one; it must not also unlock OTP hashes or photo links.
+    const shared = (['OTP_PEPPER', 'UPLOAD_SIGNING_SECRET', ...OPTIONAL_SECRETS] as const).filter((other) => other !== name && e[other]?.trim() === value);
+    if (shared.length) problems.push(`${name} must differ from ${shared.join(' and ')}.`);
+  }
+  return problems;
+}
+
+/**
+ * MSG91 serves two things with one key: code login (`MSG91_TEMPLATE_ID`, the OTP template) and notices
+ * (`NOTIFY_SMS_DRIVER=msg91`, one flow template per message, checked in `notificationProblems`). Either may run without
+ * the other, so notices never switch on code login. A template without the key, or a key that neither uses, is refused.
+ */
+function msg91Problems(e: Env): (string | null)[] {
+  const otpTemplate = e.MSG91_TEMPLATE_ID?.trim();
+  if (otpTemplate) {
+    if (!isSet(e.MSG91_AUTH_KEY)) return ['MSG91_TEMPLATE_ID is set (code login) but MSG91_AUTH_KEY is not, so no code could be sent.'];
+    return [MSG91_TEMPLATE_ID.test(otpTemplate) ? null : `MSG91_TEMPLATE_ID is not a template id: "${otpTemplate}".`];
+  }
+  if (isSet(e.MSG91_AUTH_KEY) && smsDriverName(e) !== 'msg91') {
+    return ['MSG91_AUTH_KEY is set but nothing uses it. Set MSG91_TEMPLATE_ID to turn on code login, or NOTIFY_SMS_DRIVER=msg91 to send notices.'];
+  }
+  return [];
+}
+
+/**
+ * Where the client's address comes from (lib/client-ip.ts). Behind a proxy every request comes from the proxy, so
+ * without a setting all visitors would share one limit; with a wrong one, a client picks its own address.
+ */
+function clientAddressProblems(e: Env): string[] {
+  const problems: string[] = [];
+  const hops = e.TRUST_PROXY?.trim();
+  if (hops === 'first') {
+    problems.push(
+      'TRUST_PROXY=first is no longer accepted: the first X-Forwarded-For entry is whatever the client sent whenever the edge appends to the header, so anyone could spoof their address and escape the sign-in limits. Set TRUST_PROXY to the number of proxies that append to X-Forwarded-For (1 behind Caddy), or CLIENT_IP_HEADER to a header your platform overwrites, then run the spoof probe in docs/DEPLOY-FREE.md, step 7.',
+    );
+  } else if (isSet(hops) && !/^[0-9]$/.test(hops)) {
+    problems.push(`TRUST_PROXY must be the number of proxies in front of the API that append to X-Forwarded-For, 0 to 9 (1 behind Caddy) (got "${hops}").`);
+  }
+  const header = e.CLIENT_IP_HEADER?.trim().toLowerCase();
+  if (isSet(header) && !clientIpHeaderAllowed(header)) {
+    problems.push(
+      `CLIENT_IP_HEADER must name one header that your platform writes itself, such as cf-connecting-ip (got "${e.CLIENT_IP_HEADER}"). X-Forwarded-For and Forwarded carry lists a client can add to: use TRUST_PROXY for those.`,
+    );
+  }
+  return problems;
+}
+
 /**
  * What stops this configuration from serving real users, in plain words. Empty means it may start.
  * Only production is checked: development runs on safe fallbacks, and tests set what they need.
@@ -102,7 +161,7 @@ export function productionConfigProblems(e: Env = process.env): string[] {
     linkProblem('API_PUBLIC_URL', e.API_PUBLIC_URL),
     linkProblem('WEB_URL', e.WEB_URL),
     pairProblem('RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', e),
-    pairProblem('MSG91_AUTH_KEY', 'MSG91_TEMPLATE_ID', e),
+    ...msg91Problems(e),
     ...notificationProblems(e),
   ];
 
@@ -124,9 +183,12 @@ export function productionConfigProblems(e: Env = process.env): string[] {
     problems.push('RAZORPAY_WEBHOOK_SECRET is set but RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not; live payments would be recorded as simulated.');
   }
 
-  // Behind Caddy every request comes from the proxy: without TRUST_PROXY all visitors would share one limit.
-  if (e.TRUST_PROXY !== undefined && e.TRUST_PROXY !== '' && e.TRUST_PROXY !== '0' && e.TRUST_PROXY !== '1') {
-    problems.push(`TRUST_PROXY must be 1 (behind Caddy or another proxy that sets X-Forwarded-For) or 0 (got "${e.TRUST_PROXY}").`);
+  problems.push(...clientAddressProblems(e));
+  problems.push(...optionalSecretProblems(e));
+
+  // A disk wiped on every restart (free web services) would lose every photo uploaded since the last deploy.
+  if (e.EPHEMERAL_DISK === '1' && e.STORAGE !== 's3') {
+    problems.push('EPHEMERAL_DISK is 1 (this host wipes its disk on restart) but STORAGE is not s3, so uploaded photos would be lost. Set STORAGE=s3 and the S3_* settings.');
   }
   problems.push(...rateLimitConfigProblems(e));
 
