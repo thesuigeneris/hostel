@@ -250,9 +250,12 @@ async function startServers(ports: Ports, envs: ReturnType<typeof childEnvs>) {
   children.add(web);
   for (const c of [api, web]) {
     c.exited.then((code) => {
-      if (stopping) return;
-      process.stderr.write(`\n${prefixFor(c.label)} stopped unexpectedly (exit code ${code}); stopping the other one too.\n`);
-      void stopAll(1);
+      // On Windows, Ctrl+C reaches the servers too and they may exit a moment before our own handler runs.
+      setTimeout(() => {
+        if (stopping) return;
+        process.stderr.write(`\n${prefixFor(c.label)} stopped unexpectedly (exit code ${code}); stopping the other one too.\n`);
+        void stopAll(1);
+      }, 500);
     });
   }
   const apiUrl = envs.api.API_PUBLIC_URL!;
