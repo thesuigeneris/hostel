@@ -87,6 +87,23 @@ function notificationProblems(e: Env): (string | null)[] {
 }
 
 /**
+ * MSG91 serves two things with one key: code login (`MSG91_TEMPLATE_ID`, the OTP template) and notices
+ * (`NOTIFY_SMS_DRIVER=msg91`, one flow template per message, checked in `notificationProblems`). Either may run without
+ * the other, so notices never switch on code login. A template without the key, or a key that neither uses, is refused.
+ */
+function msg91Problems(e: Env): (string | null)[] {
+  const otpTemplate = e.MSG91_TEMPLATE_ID?.trim();
+  if (otpTemplate) {
+    if (!isSet(e.MSG91_AUTH_KEY)) return ['MSG91_TEMPLATE_ID is set (code login) but MSG91_AUTH_KEY is not, so no code could be sent.'];
+    return [MSG91_TEMPLATE_ID.test(otpTemplate) ? null : `MSG91_TEMPLATE_ID is not a template id: "${otpTemplate}".`];
+  }
+  if (isSet(e.MSG91_AUTH_KEY) && smsDriverName(e) !== 'msg91') {
+    return ['MSG91_AUTH_KEY is set but nothing uses it. Set MSG91_TEMPLATE_ID to turn on code login, or NOTIFY_SMS_DRIVER=msg91 to send notices.'];
+  }
+  return [];
+}
+
+/**
  * What stops this configuration from serving real users, in plain words. Empty means it may start.
  * Only production is checked: development runs on safe fallbacks, and tests set what they need.
  */
@@ -102,7 +119,7 @@ export function productionConfigProblems(e: Env = process.env): string[] {
     linkProblem('API_PUBLIC_URL', e.API_PUBLIC_URL),
     linkProblem('WEB_URL', e.WEB_URL),
     pairProblem('RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', e),
-    pairProblem('MSG91_AUTH_KEY', 'MSG91_TEMPLATE_ID', e),
+    ...msg91Problems(e),
     ...notificationProblems(e),
   ];
 
