@@ -370,12 +370,16 @@ export type Health = {
   service: 'hostels-api';
   version: string;
   db: 'up' | 'down';
-  /** `live` means Razorpay keys are configured (test or live keys); `payments` says which. */
-  razorpay: 'live' | 'stub';
-  /** How payments taken now are recorded. Only `razorpay_live` is real money. */
-  payments: Exclude<PaymentMode, 'waived'>;
+  /**
+   * `live` means Razorpay keys are configured (test or live keys); `payments` says which. `stub` simulates payments
+   * (development, demo); `off` takes none (a production standard instance without keys).
+   */
+  razorpay: 'live' | 'stub' | 'off';
+  /** How payments taken now are recorded, or `off` when none can be taken. Only `razorpay_live` is real money. */
+  payments: Exclude<PaymentMode, 'waived'> | 'off';
   /** How OTP login works: real texts, the fixed development code, or off (phone + password only). */
   msg91: 'live' | 'stub' | 'off';
+  /** Something here is not the real thing: simulated payments or the fixed sign-in code. */
   devMode: boolean;
 };
 

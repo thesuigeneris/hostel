@@ -83,7 +83,13 @@ To see what is live, check the API's startup lines or `GET /`:
 { "ok": true, "service": "hostels-api", "version": "0.2.0", "db": "up", "razorpay": "stub", "payments": "simulated", "msg91": "stub", "devMode": true }
 ```
 
-`msg91` is `off` in production without MSG91 keys (password login only). Without Razorpay keys, `payments` reads `simulated` and `devMode` reads `true` even in production, although a production standard instance refuses simulated payments.
+That is development without keys. A production standard instance without keys reports what it will really do:
+
+```json
+{ "ok": true, "service": "hostels-api", "version": "0.2.0", "db": "up", "razorpay": "off", "payments": "off", "msg91": "off", "devMode": false }
+```
+
+`payments: off` means nothing can be paid there: simulated payments are refused in production, and real ones need the Razorpay keys. `msg91: off` means password login only. With keys, `razorpay` reads `live` and `payments` reads `razorpay_test` or `razorpay_live` (the only real money). A demo instance (`APP_MODE=demo`) always reads `stub` and `simulated`.
 
 ### Environment variables
 
@@ -109,10 +115,10 @@ To see what is live, check the API's startup lines or `GET /`:
 | `UPLOAD_DIR` | `apps/api/uploads` | Where uploaded photos are stored. |
 | `STORAGE` | `local` | `s3` keeps photos in an S3 compatible bucket shared by every API instance instead of `UPLOAD_DIR`. |
 | `S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | empty | All five are required with `STORAGE=s3`; production refuses to start without them. See [docs/RUN.md](docs/RUN.md#production-settings). |
-| `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` | empty | Set both to send real OTP texts. See [MSG91](#msg91-otp-texts). |
+| `MSG91_AUTH_KEY`, `MSG91_TEMPLATE_ID` | empty | Set both to send real OTP texts (code login). `MSG91_AUTH_KEY` alone serves notices with `NOTIFY_SMS_DRIVER=msg91` and leaves code login off. See [MSG91](#msg91-otp-texts). |
 | `NOTIFY_EMAIL_DRIVER` | `log` outside production, `off` in production | How email to residents goes: `log` records and sends nothing, `off` drops it, `smtp` sends through `SMTP_*`. Production refuses `log`. See [Notifications](docs/RUN.md#notifications-email-and-text-messages-0-by-default). |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USER`, `SMTP_PASS`, `SMTP_SECURE` | empty (port 587) | The SMTP relay for `NOTIFY_EMAIL_DRIVER=smtp`. `SMTP_USER` and `SMTP_PASS` go together; `SMTP_SECURE=1` means TLS from the start (465), otherwise STARTTLS is required. |
-| `NOTIFY_SMS_DRIVER` | `log` outside production, `off` in production | How texts to residents go: `log`, `off` or `msg91` (needs `MSG91_AUTH_KEY` and the six templates below). Texts go only to phones proved with a sign-in code. |
+| `NOTIFY_SMS_DRIVER` | `log` outside production, `off` in production | How texts to residents go: `log`, `off` or `msg91` (needs `MSG91_AUTH_KEY` and the six templates below, not `MSG91_TEMPLATE_ID`). Texts go only to phones proved with a sign-in code. |
 | `MSG91_NOTIFY_TEMPLATE_BILL_ISSUED`, `…_BILL_OVERDUE`, `…_RENT_RISE`, `…_PLAN_ENDED_UNPAID`, `…_MOVE_CANCELLED`, `…_REFUND_DUE` | empty | One DLT-registered MSG91 flow template id per message, for `NOTIFY_SMS_DRIVER=msg91`. |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | empty | Set both for real Razorpay orders and Checkout. See [Razorpay](#razorpay-payments). |
 | `RAZORPAY_WEBHOOK_SECRET` | empty | Verifies `POST /webhooks/razorpay`. Without it every webhook is rejected. |
