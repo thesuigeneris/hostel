@@ -33,6 +33,44 @@ export const LEGAL_PROVIDERS = [
   },
 ] as const;
 
+/**
+ * Hosts of the free-tier layout (docs/DEPLOY-FREE.md). They are a deployment choice, not something the code calls, so
+ * they stay out of LEGAL_PROVIDERS (and `hostCovered`): they belong on the privacy notice only where that layout is
+ * used. `where` is the region the layout picks or the provider fixes; a test holds the names to the doc's steps.
+ */
+export const FREE_TIER_HOSTS = [
+  {
+    name: 'Render',
+    purpose: 'Runs the API',
+    data: 'Everything the API handles while serving requests',
+    where: 'Singapore',
+  },
+  {
+    name: 'Supabase',
+    purpose: 'Holds the database',
+    data: 'Everything the platform stores',
+    where: 'Singapore',
+  },
+  {
+    name: 'Netlify',
+    purpose: 'Serves the website and renders its pages',
+    data: 'The pages a visitor opens, their session cookie and network address',
+    where: 'United States (US East, Ohio) for rendered pages',
+  },
+  {
+    name: 'Cloudflare R2',
+    purpose: 'Stores photos',
+    data: 'Photos',
+    where: 'The location chosen when the bucket is made',
+  },
+  {
+    name: 'cron-job.org',
+    purpose: 'Starts the scheduled jobs',
+    data: 'No personal data: the jobs secret and the counts a run returns',
+    where: 'The provider’s own servers',
+  },
+] as const;
+
 /** Whether a host is covered by a provider's host, where `*.` matches any subdomain. */
 export function hostCovered(host: string): boolean {
   return LEGAL_PROVIDERS.some((p) => p.hosts.some((h) => (h.startsWith('*.') ? host.endsWith(h.slice(1)) : host === h)));

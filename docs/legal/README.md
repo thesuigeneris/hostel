@@ -10,8 +10,10 @@
 | [`drafts/terms.md`](drafts/terms.md) | `apps/web/app/terms/page.tsx` |
 | [`drafts/refunds.md`](drafts/refunds.md) | `apps/web/app/refunds/page.tsx` |
 
-Drafted on 2026-12-28 from `dev` at `17b64e2`. Every statement describes what the code does on that commit; if the
-code changes before approval, check the rows below again.
+Drafted on 2026-12-28 from `dev` at `17b64e2`, then checked again the same day against the launch candidate
+(`hardening/launch-candidate` at `7b99fcb`, which adds proved email addresses, owners' plan bill notices and the
+free-tier layout). Every statement describes what the code does on that commit; if the code changes before approval,
+check the rows below again.
 
 ## What each draft rests on
 
@@ -21,6 +23,9 @@ code changes before approval, check the rows below again.
 |---|---|
 | Data collected (account, plans, stays, reviews, issues, board, visits, roommates, flats, shared homes, offers, owner records) | `apps/api/src/db/schema.ts` (`users`, `subscriptions`, `invoices`, `residencies`, `roommateProfiles`, `flats`, `householdMembers`, …); the export in `apps/api/src/services/privacy.ts` (`exportMyData`) |
 | Name, email and reminder settings can be changed; phone cannot | `updateMeSchema` in `packages/shared/src/schemas.ts`; `PATCH /me` in `apps/api/src/routes/auth.ts` |
+| Mail only to a confirmed address; a code mailed to it, 15 minutes; a changed address unconfirmed again | `apps/api/src/services/email-proof.ts` (`EMAIL_CODE_TTL_MINUTES`, single use); `skipReason` in `apps/api/src/services/notifications.ts` ("email not proved"); `updateMe` in `apps/api/src/services/auth.ts` clears the proof and the code; `users.email_verified_at`, `email_codes` (migration `0039`) |
+| Email code hashed; removed when used, replaced, on an address change or on deletion; hidden in the outbox copy once settled | `hashCode` and `verifyEmailCode` in `email-proof.ts`; `updateMe` in `auth.ts`; `deleteMyAccount` in `apps/api/src/services/privacy.ts`; `settle`/`forgetCode` in `apps/api/src/services/notification-dispatch.ts` |
+| Owners' plan bill notices (new, overdue), which can be turned off | `owner_bill_issued`, `owner_bill_overdue` in `NOTIFICATION_KINDS` and `OPTIONAL_NOTIFICATION_KINDS` (`packages/shared/src/notifications.ts`); `generateOwnerInvoices` in `apps/api/src/services/plans.ts` |
 | Password stored as argon2id; codes and tokens hashed; sessions 30 days; codes 5 minutes | `apps/api/src/db/schema.ts` (`passwordHash`, `sessions.tokenHash`), `SESSION_TTL_DAYS` in `apps/api/src/services/auth.ts`, `docs/security-review.md` "Login" |
 | Photo metadata stripped | `stripMetadata` in `apps/api/src/lib/images.ts`; `docs/security-review.md` "Uploads" |
 | Private issue and board photos, expiring links | `docs/security-review.md` "Private attachments" |
@@ -32,7 +37,6 @@ code changes before approval, check the rows below again.
 | Providers: MSG91, Razorpay, OpenStreetMap, unpkg | `LEGAL_PROVIDERS` in `packages/shared/src/legal.ts`, held to the code by `apps/web/test/legal.test.ts` |
 | Email provider (SMTP) and MSG91 notice texts | `apps/api/src/lib/notify-drivers.ts`; `docs/GO-LIVE.md` section 2 |
 | Messages sent, which can be turned off | `NOTIFICATION_KINDS`, `OPTIONAL_NOTIFICATION_KINDS` in `packages/shared/src/notifications.ts`; `skipReason` in `apps/api/src/services/notifications.ts` (texts only to a proved phone); `apps/web/app/account/page.tsx` ("Rent rises, a plan ending and refunds are always sent") |
-| Email address not verified | `docs/security-review.md` "Notifications", "Open" |
 | Export and deletion: where, what, blockers, what is kept | `docs/superpowers/specs/2026-11-13-account-deletion-and-export.md`; `exportMyData`, `blocker`, `deleteMyAccount` in `apps/api/src/services/privacy.ts`; `apps/web/app/account/page.tsx` ("Your data") |
 | Notices kept 180 days | `KEEP_DAYS` in `apps/api/src/services/notifications.ts` |
 | Backups kept 14 days on the server | `KEEP_DAYS` default in `deploy/backup.sh` |
@@ -61,8 +65,8 @@ code changes before approval, check the rows below again.
 
 | Statement | Source |
 |---|---|
-| Cancel before first payment: cancelled at once, bill dropped, bed released | `cancelSubscription` in `apps/api/src/services/billing.ts` |
-| Cancel after start: ends with the last paid month (next month if prepaid); later unpaid bills dropped | `endWithPeriod` in `billing.ts`; base spec "Cancel" |
+| Cancel before first payment: cancelled at once, bill dropped, bed released | `cancelSubscription` in `apps/api/src/services/subscription-end.ts` |
+| Cancel after start: ends with the last paid month (next month if prepaid); later unpaid bills dropped | `endWithPeriod` in `subscription-end.ts`; base spec "Cancel" |
 | Paid months not refunded | No refund path for a cancelled plan exists in the code; base spec "Credits from the final period of a cancelled plan are not refunded in v1" |
 | The six cases of a payment we refund | `REFUND_REASON_TEXT` in `packages/shared/src/format.ts`; `recordPaymentException` in `apps/api/src/services/refunds.ts` |
 | Refund to the account paid from, within 7 days | `refundMessage` in `packages/shared/src/format.ts`; `REFUND_WITHIN_DAYS` in `pricing.ts` (marked there as not in the specs) |
@@ -78,6 +82,11 @@ code changes before approval, check the rows below again.
    Grievance Officer's name, designation, email and address for the terms. Publish only once the mailboxes work.
 3. **Providers:** the email (SMTP) provider, the hosting provider and server location, photo storage (server disk or an
    S3 bucket), where off-site backups go and whether they are encrypted, and the map tile provider if not OpenStreetMap.
+   If the free-tier layout (`docs/DEPLOY-FREE.md`) is used, those rows are Render (API, Singapore), Supabase (database,
+   Singapore), Netlify (website, signed-in pages rendered in US East), Cloudflare R2 (photos) and cron-job.org (job
+   trigger, no personal data), listed as options in `FREE_TIER_HOSTS` (`packages/shared/src/legal.ts`). Data then
+   leaves India (Singapore, United States): the provider table and the cross-border review must say so, and each
+   provider's own terms and data processing agreement must be checked before real people's data goes there.
 4. **Money:** confirm "months already paid are not refunded" for residents and owners; the refund period (7 days in the
    app today); who the accommodation agreement is with and who collects rent (`docs/GO-LIVE.md`, "Commercial
    decisions"); what receipt or GST invoice is issued; the Partner fee in the partner agreement.
@@ -106,7 +115,9 @@ These are facts about the code, not changes made here; nothing in the code was c
 5. **Children.** No age is asked at sign-up; Rule 10 (verifiable parental consent) applies from 13 May 2027.
 6. **Consent at sign-up.** Sign-in pages link the legal pages in the footer, but there is no separate notice or consent
    step. Rule 3 asks for a notice understandable on its own, with an itemised list and a way to withdraw consent.
-7. **Email addresses are not verified** (`docs/security-review.md`), so a mistyped address receives bill notices.
+7. **Email addresses** (resolved in the launch candidate): mail now goes only to an address proved by a mailed code
+   (`docs/security-review.md`, "Notifications"). Existing addresses start unconfirmed, and nothing asks their holders to
+   confirm them except the account page (`TODO.md`, "Proved email, still open").
 8. **Paid priority in search.** "Recommended" ranks verified partners (a paid plan) first. The E-Commerce amendment of
    2026 (from 1 January 2027) asks that sponsored listings be labelled.
 9. **Owner-entered resident data.** Whether the operator is Data Fiduciary or Processor for rent records, deposits and

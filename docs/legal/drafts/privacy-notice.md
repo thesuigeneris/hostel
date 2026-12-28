@@ -1,7 +1,8 @@
 # Privacy notice
 
 > **DRAFT — not approved, not legal advice; for review by the operator and counsel.**
-> Drafted 2026-12-28 from the code on `dev`. Do not publish until the operator and counsel approve it and every
+> Drafted 2026-12-28 from the code on `dev`, then brought up to date with the launch candidate the same day (proved
+> email addresses, owners' plan bill notices, the free-tier hosting option). Do not publish until the operator and counsel approve it and every
 > `[PLACEHOLDER]` is filled. What each statement rests on is listed in `docs/legal/README.md`.
 
 Last updated: [DATE OF APPROVAL]
@@ -28,7 +29,7 @@ use advertising or analytics tools, and we do not sell personal data.
 |---|---|---|
 | Mobile number | When you sign up or sign in | To identify your account and send your sign-in codes |
 | Name | When you sign up; you can change it in your account | To show who you are to your hostel, and as first name and initial on reviews and listings |
-| Email address (optional) | If you add it in your account | To send the notices in section 4. We do not check the address, so please type it carefully |
+| Email address (optional) | If you add it in your account | To send the notices in section 4, and only once you have confirmed it: we email the address a code, and send it nothing else until you enter that code in your account. A changed address must be confirmed again |
 | Password (optional) | If you choose to sign in with one | Stored only as a one-way hash, never readable |
 | Your role (resident, owner) | When you sign up | To show you the right screens |
 | Plans, bills, payments and refunds | When you take a plan at a partner hostel, pay a bill, or are owed a refund | To bill you, record what you paid, and refund money we could not use |
@@ -71,6 +72,7 @@ We also use these service providers, who receive only what their job needs:
 | [HOSTING PROVIDER], [SERVER LOCATION] | Running our servers and database | Everything we store |
 | [PHOTO STORAGE PROVIDER, OR "none: photos are stored on our server"] | Storing photos | Photos |
 | [BACKUP LOCATION PROVIDER] | Off-site copies of our database | Everything we store, encrypted [CONFIRM] |
+| [SCHEDULER, IF ANY] | Starting our scheduled tasks (bills, reminders) at set times | No personal data |
 | OpenStreetMap (or [MAP TILE PROVIDER]) | Map pictures on search and hostel pages | Your network address and the map area shown |
 | unpkg | Delivers the map library to the app's map screens | Your device's network address |
 
@@ -79,14 +81,28 @@ the hostel. We share data with authorities only when the law requires it.
 
 [COUNSEL: confirm where each provider stores data and whether anything leaves India.]
 
+[OPERATOR: which hosting rows apply depends on how the service is deployed, and is the operator's choice. If the
+free-tier layout in `docs/DEPLOY-FREE.md` is used, the hosting, photo and scheduler rows above would name, once
+confirmed with each provider's own terms: Render (runs our servers; region Singapore), which handles everything we
+store while serving it; Supabase (database; region Singapore), which holds everything we store; Netlify (the website;
+signed-in pages are produced in the United States, US East), which receives the pages you open, your session cookie and
+your network address; Cloudflare R2 (photo storage; location chosen when the bucket is made), which holds photos; and
+cron-job.org (starts the scheduled tasks), which receives no personal data. On that layout personal data is processed
+in Singapore and the United States: COUNSEL to review the cross-border transfer before it is used for real people.]
+
 ## 4. Messages we send
 
 - Sign-in codes by text, when you ask for one.
-- If an email address is on your account or your number is proved by a sign-in code, and the server has email or text
+- A code by email to confirm your email address, when you add or change it and ask for one. It is valid for 15
+  minutes.
+- If your email address is confirmed or your number is proved by a sign-in code, and the server has email or text
   turned on: a new monthly bill, a bill that is overdue, a rent rise (sent at least 30 days before it applies), your
   plan being ended for unpaid bills, a scheduled move we had to cancel, and a payment we must refund.
-- You can turn off bill reminders (new bill and overdue bill) by email and by text in your account. The other notices
-  change what you pay or where you live, so they are always sent. Everything is also shown in the app.
+- If you own a hostel on a paid plan, on the same conditions: a new plan bill, with its amount and due date, and a plan
+  bill that is overdue.
+- You can turn off bill reminders (new and overdue bills, owners' plan bills included) by email and by text in your
+  account. The other notices change what you pay or where you live, or are the code you asked for, so they are always
+  sent. Everything is also shown in the app.
 - We do not send marketing messages.
 
 ## 5. Your rights and how to use them
@@ -94,7 +110,7 @@ the hostel. We share data with authorities only when the law requires it.
 | Right | How |
 |---|---|
 | **Get a copy of your data** | Website: Account → Your data → "Download my data". App: Profile → Your data. You get one file with everything we hold about you. What a hostel owner holds about other people (their residents, team, visitors) is on their owner pages, not in their file. Photos come as links that work for about an hour |
-| **Correct it** | Change your name, email and reminder settings in your account. To change your mobile number or anything else, write to [PRIVACY CONTACT EMAIL] |
+| **Correct it** | Change your name, email and reminder settings in your account (a new email address must be confirmed with the code we send to it). To change your mobile number or anything else, write to [PRIVACY CONTACT EMAIL] |
 | **Delete your account** | Website: Account → Your data → "Delete my account". App: Profile → Your data. See section 6 for what happens |
 | **Withdraw consent** | Turn off a feature (directory, roommate profile, reminders), delete what you posted, or delete your account. Withdrawing does not undo what was done before |
 | **Nominate someone** | Write to [PRIVACY CONTACT EMAIL] to name a person who can use your rights if you die or cannot act yourself |
@@ -111,12 +127,13 @@ a hostel; the screen tells you which, and what to do first. Owner, staff and adm
 | Data | How long |
 |---|---|
 | Your account | Until you delete it |
-| On deletion | Erased at once: your name, email, password, mobile number, board posts and replies, likes, visit requests, roommate profile and requests, flat requests, your flat listings' address, photos and text, offer claims, stored messages to you, and your sign-in sessions. Your name and number are also erased from your stays, hostel teams and shared homes |
+| On deletion | Erased at once: your name, email, password, mobile number, board posts and replies, likes, visit requests, roommate profile and requests, flat requests, your flat listings' address, photos and text, offer claims, stored messages to you, any email confirmation code, and your sign-in sessions. Your name and number are also erased from your stays, hostel teams and shared homes |
 | Kept after deletion, without your name or number | Reviews (shown as "Resident"), issues you reported and their comments, and the dates of your stays (the proof behind reviews) |
 | Kept after deletion, linked to the nameless account | Plans, bills, payments, refunds, meal skips, moves and food plan changes, because the law requires financial records to be kept: [RETENTION PERIOD — counsel to confirm; today they are kept with no end date]. Also review flags, content reports and our admins' action log |
-| Copies of notices sent to you | 180 days, then deleted (sooner if you delete your account) |
+| Copies of notices sent to you | 180 days, then deleted (sooner if you delete your account). In the copy of an email confirmation message, the code is removed once the message has been sent, or could not be |
 | Sign-in sessions | 30 days, or until you sign out |
 | Sign-in codes | 5 minutes |
+| Email confirmation codes | Usable for 15 minutes. Stored only as a one-way code, and removed when used, when a new code replaces it, when you change the address, or when you delete your account |
 | Backups of our database | [BACKUP RETENTION — the backup script keeps 14 days on the server; off-site copies: CONFIRM]. A deleted account stays in backups until they expire |
 | Server logs | [LOG RETENTION — not yet set; see the README] |
 
@@ -126,7 +143,7 @@ above are shorter (notices 180 days, backups 14 days); confirm what must change 
 
 ## 7. Security
 
-Sign-in codes and session tokens are stored only as one-way hashes; passwords as argon2id hashes. The website keeps
+Sign-in codes, email confirmation codes and session tokens are stored only as one-way hashes; passwords as argon2id hashes. The website keeps
 your session in a cookie your browser's scripts cannot read, and the connection is encrypted (HTTPS). Photos on issues
 and board posts are private and shown only through links that expire. If a breach affects your data we will tell you
 without delay, through the app or the contact details on your account, as the law requires.
