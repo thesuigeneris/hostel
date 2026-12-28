@@ -28,6 +28,37 @@ Postgres (via Drizzle), MSG91 and Razorpay are wired in. Postgres is required. M
 
 ## Setup
 
+### Try it in one command
+
+You need [Bun](https://bun.sh) 1.4.4 or later, and either Docker (Docker Desktop on Windows and Mac) or PostgreSQL 16 with
+user `postgres` / password `postgres` on port 5432. Then, from the repository's folder, the same command on **Windows**
+(PowerShell), **Mac** and **Linux**:
+
+```bash
+bun run start:demo
+```
+
+It checks Bun, creates `apps/api/.env` and `apps/web/.env.local` from their examples if they are missing (it never
+changes yours), installs the packages on the first run, uses the Postgres in `DATABASE_URL` or starts the Docker one,
+creates the database if it is missing and loads the Hyderabad demo data, then runs the API (`http://localhost:4000`)
+and the website (`http://localhost:3000`) together and prints the demo logins for each role. Press **Ctrl+C** once to
+stop both.
+
+- **Your data is safe.** It loads demo data only into a new or empty database, or one that holds only demo accounts, and
+  never reloads it: a second run keeps everything. A database with any real (non-demo) account is refused and left
+  untouched; give the demo its own, e.g. `DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_demo bun run start:demo`
+  (PowerShell: `$env:DATABASE_URL="postgres://postgres:postgres@localhost:5432/hostels_demo"; bun run start:demo`).
+- **Ports taken?** `PORT=4100 WEB_PORT=3100 bun run start:demo` (PowerShell: `$env:PORT="4100"; $env:WEB_PORT="3100"; bun run start:demo`).
+  Every address the two servers use follows the ports you pick.
+- **Checked on 2026-12-28 on Linux** from a fresh clone (local Postgres 16, Bun 1.4.5): first run created and seeded the
+  database and both servers answered; a second run kept the data; a database with a real account was refused; Ctrl+C
+  stopped both with nothing left running. Starting Postgres through Docker was not run there (no Docker daemon).
+  **Windows and Mac were not run**; the script uses no shell commands and stops servers with `taskkill /T` on Windows.
+
+The steps below do the same by hand.
+
+### Step by step
+
 The same commands on **Windows** (in PowerShell), **Mac** and **Linux**, from the repository's folder:
 
 ```bash
@@ -210,6 +241,7 @@ In stub mode (no keys), orders get `order_stub_…` ids and the key id `rzp_test
 bun run typecheck
 bun run lint
 bun run test         # API tests run against the hostels_test database
+bun run test:scripts # unit tests of start:demo (scripts/), no database needed
 bun --filter @hostels/web e2e   # Playwright golden path + persona flows (see docs/RUN.md; needs Chromium, below)
 bun --filter @hostels/web e2e:fresh   # same, on a freshly reset hostels_e2e database
 ```
