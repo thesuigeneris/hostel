@@ -1,9 +1,10 @@
 import { createConnection, createServer } from 'node:net';
 
-function canListen(port: number, host?: string): Promise<boolean> {
+/** False only when the port is taken; any other failure (say, no such address on this computer) can't tell. */
+function canListen(port: number, host: string): Promise<boolean> {
   return new Promise((resolve) => {
     const server = createServer();
-    server.once('error', (e: NodeJS.ErrnoException) => resolve(e.code === 'EAFNOSUPPORT' || e.code === 'EADDRNOTAVAIL'));
+    server.once('error', (e: NodeJS.ErrnoException) => resolve(e.code !== 'EADDRINUSE' && e.code !== 'EACCES'));
     server.listen({ port, host, exclusive: true }, () => server.close(() => resolve(true)));
   });
 }
@@ -27,5 +28,5 @@ function answers(port: number, host: string): Promise<boolean> {
  */
 export async function portFree(port: number): Promise<boolean> {
   if ((await answers(port, '127.0.0.1')) || (await answers(port, '::1'))) return false;
-  return (await canListen(port)) && (await canListen(port, '127.0.0.1'));
+  return (await canListen(port, '0.0.0.0')) && (await canListen(port, '127.0.0.1'));
 }
