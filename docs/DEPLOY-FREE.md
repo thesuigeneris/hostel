@@ -258,10 +258,13 @@ DATABASE_URL='<the Supabase session pooler string>' deploy/free-tier/backup-remo
 SCRATCH_URL=postgres://postgres:postgres@localhost:5432/postgres deploy/free-tier/backup-remote.sh --check deploy/free-tier/backups/<time>
 ```
 
-On Linux or macOS, `crontab -e`: `30 21 * * * cd /path/to/repo && DATABASE_URL='…' deploy/free-tier/backup-remote.sh`
-(02:30 IST). On Windows, run it from WSL or Git Bash with the PostgreSQL client installed, from Task Scheduler.
-The dump holds personal data: the folder is created private to your user and is ignored by git; copy it to a second
-place you control.
+On Linux or macOS, keep the address out of the cron line: put `export DATABASE_URL='…'` in a file only you can read
+(`touch ~/.hostels-backup.env && chmod 600 ~/.hostels-backup.env`, then edit it), and in `crontab -e`:
+`30 21 * * * cd /path/to/repo && . ~/.hostels-backup.env && deploy/free-tier/backup-remote.sh` (02:30 IST). The script
+hands the password to `pg_dump` through its environment (`PGPASSWORD`), never on its command line, where other users
+of the machine could read it. On Windows, run it from WSL or Git Bash with the PostgreSQL client installed, from Task Scheduler.
+The dump holds personal data: the folder is created private to your user and is ignored by git and by Docker builds
+(`.dockerignore`); copy it to a second place you control.
 
 It dumps only the app's own schemas (`public`, and `drizzle` for the migration journal), so it loads into any
 PostgreSQL 16 or later, a fresh Supabase project included. **Restore for real** (replaces data; stop the cron-job.org

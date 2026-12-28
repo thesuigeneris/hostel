@@ -13,6 +13,21 @@ here="$(cd "$(dirname "$0")" && pwd)"
 BACKUP_DIR="${BACKUP_DIR:-$here/backups}"
 KEEP_DAYS="${KEEP_DAYS:-30}"
 
+# Prints the URL in "$1" without its password and puts the password, decoded, in PGPASSWORD, which libpq reads. The
+# password then never sits on a command line, where any local user could read it (ps, /proc). A URL with no password
+# is printed as it is (libpq then uses PGPASSWORD or ~/.pgpass as usual).
+without_password() {
+  local re='^([A-Za-z][A-Za-z0-9+.-]*://)([^:@/?#]*):(.*)@([^@]*)$'
+  if [[ "$1" =~ $re ]]; then
+    local encoded="${BASH_REMATCH[3]//\\/\\\\}" # backslashes doubled first, so %b decodes only %XX
+    PGPASSWORD="$(printf '%b' "${encoded//%/\\x}")"
+    export PGPASSWORD
+    printf '%s%s@%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}"
+  else
+    printf '%s\n' "$1"
+  fi
+}
+
 counts() {
   psql -v ON_ERROR_STOP=1 -At "$1" -c "select 'users', count(*) from users union all select 'hostels', count(*) from hostels
     union all select 'subscriptions', count(*) from subscriptions union all select 'invoices', count(*) from invoices
@@ -21,7 +36,9 @@ counts() {
 
 if [[ "${1:-}" == "--check" ]]; then
   dir="${2:?usage: backup-remote.sh --check <backup-dir>}"
-  scratch_server="${SCRATCH_URL:?set SCRATCH_URL to a Postgres you may create a scratch database on (never the live one)}"
+  : "${SCRATCH_URL:?set SCRATCH_URL to a Postgres you may create a scratch database on (never the live one)}"
+  without_password "$SCRATCH_URL" >/dev/null # sets PGPASSWORD in this shell (a command substitution would lose it)
+  scratch_server="$(without_password "$SCRATCH_URL")"
   [[ -f "$dir/db.dump" && -f "$dir/SHA256SUMS" ]] || { echo "not a backup directory: $dir" >&2; exit 1; }
   (cd "$dir" && sha256sum --check --quiet SHA256SUMS) || { echo "checksum mismatch in $dir" >&2; exit 1; }
   name="restore_check_$(date -u +%s)"
@@ -37,7 +54,9 @@ if [[ "${1:-}" == "--check" ]]; then
   exit 0
 fi
 
-url="${DATABASE_URL:?set DATABASE_URL to the database to back up}"
+: "${DATABASE_URL:?set DATABASE_URL to the database to back up}"
+without_password "$DATABASE_URL" >/dev/null # sets PGPASSWORD in this shell (a command substitution would lose it)
+url="$(without_password "$DATABASE_URL")"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 target="$BACKUP_DIR/$stamp"
 partial="$target.partial"

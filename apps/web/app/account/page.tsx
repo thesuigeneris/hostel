@@ -28,6 +28,7 @@ import {
 import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Badge, Card, Checkbox, Empty, Field, Flash, Input, LinkButton, PageHeader, StatusBadge, Table, Td } from '@/components/ui';
 import { api, requireUser } from '@/lib/api';
+import { shownDevCode } from '@/lib/dev-code';
 import { dateLabel, planLabel, rupees, SHARING_LABEL, titleCase, weekday } from '@/lib/format';
 
 export const metadata: Metadata = { title: 'My plan', robots: { index: false } };
@@ -36,6 +37,8 @@ type Props = { searchParams: Promise<{ error?: string; ok?: string; sent?: strin
 
 export default async function AccountPage({ searchParams }: Props) {
   const q = await searchParams;
+  // Shown only outside production, and only a real code: the address is anyone's to write.
+  const devCode = shownDevCode(q.dev);
   const user = await requireUser('/account');
   const client = await api();
   // Any role can hold a plan (an owner may live in someone else's hostel), so always load it.
@@ -297,7 +300,7 @@ export default async function AccountPage({ searchParams }: Props) {
               </fieldset>
               <SubmitButton variant="secondary" className="w-full">Save</SubmitButton>
             </form>
-            <EmailProof user={user} sent={!!q.emailSent} devCode={q.emailDev} />
+            <EmailProof user={user} sent={!!q.emailSent} devCode={shownDevCode(q.emailDev)} />
           </Card>
           {!user.isDemo && (
             <Card>
@@ -309,7 +312,7 @@ export default async function AccountPage({ searchParams }: Props) {
                 <form action={sendCodeAction} className="mt-3">
                   <input type="hidden" name="_back" value="/account" />
                   <p className="text-sm text-ink-soft">First confirm it&apos;s you: we&apos;ll text a code to {user.phone}.</p>
-                  {q.sent && <output className="mt-1 block text-sm font-medium">Code sent.{q.dev ? ` Dev code: ${q.dev}` : ''}</output>}
+                  {q.sent && <output className="mt-1 block text-sm font-medium">Code sent.{devCode ? ` Dev code: ${devCode}` : ''}</output>}
                   <SubmitButton variant="ghost" size="sm" className="mt-2" pendingText="Sending…">Send code</SubmitButton>
                 </form>
               )}
