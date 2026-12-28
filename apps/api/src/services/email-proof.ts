@@ -3,9 +3,10 @@ import { newId } from '@hostels/shared';
 import { and, eq, gt, isNull, lt, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
-import { emailFingerprint, hmacHex, randomOtp, safeEqual } from '../lib/crypto';
+import { emailFingerprint, hmacHex, normalizeEmail, randomOtp, safeEqual } from '../lib/crypto';
 import { env } from '../lib/env';
 import { AppError } from '../lib/errors';
+import { limitKey } from '../lib/rate-limit';
 import { emailDriver, emailDriverName } from '../lib/notify-drivers';
 import { toUser } from './mappers';
 import { sendSoon } from './notification-dispatch';
@@ -20,8 +21,29 @@ import { enqueue } from './notifications';
 
 export const EMAIL_CODE_TTL_MINUTES = 15;
 export const EMAIL_CODE_MAX_ATTEMPTS = 5;
+/** Per account, and separately per inbox (every account that names it together), in any rolling hour. */
 export const EMAIL_CODE_MAX_SENDS_PER_HOUR = 5;
 const HOUR_MS = 60 * 60_000;
+
+/**
+ * Counts one code mail to this inbox in the shared limits table, inside the send's transaction, and reports whether it
+ * was within the hour's cap. The key is an HMAC of the normalised address (lib/rate-limit.ts `limitKey`, keyed from
+ * OTP_PEPPER), so no address is stored; it outlives address changes and account deletions, so neither resets it.
+ */
+async function countSendToInbox(tx: Pick<ReturnType<typeof getDb>, 'insert'>, email: string, now: Date): Promise<boolean> {
+  const w = schema.rateLimitWindows;
+  const expired = sql`${w.resetAt} <= ${now.toISOString()}::timestamptz`;
+  const counted = await tx
+    .insert(w)
+    .values({ key: limitKey('email-send', normalizeEmail(email)), count: 1, resetAt: new Date(now.getTime() + HOUR_MS) })
+    .onConflictDoUpdate({
+      target: w.key,
+      set: { count: sql`case when ${expired} then 1 else ${w.count} + 1 end`, resetAt: sql`case when ${expired} then excluded.reset_at else ${w.resetAt} end` },
+      setWhere: sql`${expired} or ${w.count} < ${EMAIL_CODE_MAX_SENDS_PER_HOUR}`,
+    })
+    .returning({ key: w.key });
+  return counted.length > 0;
+}
 
 /** Bound to the account and the exact address, so a code can prove nothing else. */
 const hashCode = (userId: string, email: string, code: string) => hmacHex(env.otpPepper, `email:${userId}:${email}:${code}`);
@@ -48,7 +70,7 @@ export async function sendEmailCode(user: User): Promise<EmailCodeSent> {
   const expiresAt = new Date(now.getTime() + EMAIL_CODE_TTL_MINUTES * 60_000);
   const t = schema.emailCodes;
   const windowExpired = sql`${t.sendWindowStart} <= ${new Date(now.getTime() - HOUR_MS).toISOString()}::timestamptz`;
-  const event = `email_verify:${sendId}:${emailFingerprint(email)}`;
+  const event = `email_verify:${sendId}:${emailFingerprint(env.otpPepper, email)}`;
   const ids = await db.transaction(async (tx) => {
     // One conditional upsert, as for phone codes: a new code resets the tries; once the hour's sends are used up the
     // WHERE fails and nothing comes back.
@@ -69,7 +91,9 @@ export async function sendEmailCode(user: User): Promise<EmailCodeSent> {
         setWhere: sql`${windowExpired} or ${t.sendCount} < ${EMAIL_CODE_MAX_SENDS_PER_HOUR}`,
       })
       .returning({ userId: t.userId });
-    if (!saved.length) throw new AppError('otp_rate_limited', 'Too many codes sent to this address. Try again in an hour.');
+    if (!saved.length) throw new AppError('otp_rate_limited', 'Too many codes sent from this account. Try again in an hour.');
+    // Then the inbox's own cap; refusing here rolls the account's count back too.
+    if (!(await countSendToInbox(tx, email, now))) throw new AppError('otp_rate_limited', 'Too many codes sent to this address. Try again in an hour.');
     await enqueue(tx, { userId: user.id, kind: 'email_verify', event, message: emailCode(code, EMAIL_CODE_TTL_MINUTES) });
     const n = schema.notifications;
     return (await tx.select({ id: n.id }).from(n).where(eq(n.dedupeKey, event))).map((r) => r.id);
