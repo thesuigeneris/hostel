@@ -24,5 +24,7 @@ apps/mobile/ios/
 
 # Production settings and backups stay on the server
 deploy/.env.prod
+deploy/free-tier/api.env
+deploy/free-tier/web.env
 deploy/backups/
 deploy/free-tier/backups/

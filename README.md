@@ -126,6 +126,12 @@ That is development without keys. A production standard instance without keys re
 
 ### Environment variables
 
+Each app has a settings example with safe dummy values: `apps/api/.env.example`, `apps/web/.env.example` and
+`apps/mobile/.env.example`. Copied as they are, everything runs with simulated payments and no real email or texts.
+For a launch, `deploy/.env.prod.example` (your own server) and `deploy/free-tier/*.env.example` (free hosts) mark every
+value you supply with `REPLACE_ME`; the API refuses to start while one is left, and `bun run settings:check` checks a
+filled-in copy. [docs/LAUNCH-SETTINGS.md](docs/LAUNCH-SETTINGS.md) lists each value and where it comes from.
+
 **API:** `apps/api/.env`, copied from `apps/api/.env.example`. Bun loads it when you run the root `bun run` scripts.
 
 | Variable | Default if unset | What it does |

@@ -52,7 +52,8 @@ export function storageFromEnv(e: Record<string, string | undefined> = process.e
 
 /** Stores files on local disk; `routes/uploads.ts` serves them. */
 export class LocalStorage implements Storage {
-  constructor(private dir = process.env.UPLOAD_DIR ?? fileURLToPath(new URL('../../uploads', import.meta.url))) {}
+  // An empty UPLOAD_DIR= (as in .env.example) means the default, like an unset one.
+  constructor(private dir = process.env.UPLOAD_DIR?.trim() || fileURLToPath(new URL('../../uploads', import.meta.url))) {}
 
   async put(key: string, data: Uint8Array): Promise<void> {
     await mkdir(this.dir, { recursive: true });

@@ -11,6 +11,31 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 const isSet = (v: string | undefined): v is string => !!v && v.trim().length > 0;
 
+/**
+ * The marker that the settings templates (deploy/.env.prod.example) put in every value the owner still has to supply.
+ * Any setting that still holds it stops production, so a copied template can never go live half filled in.
+ */
+export const PLACEHOLDER = 'REPLACE_ME';
+/**
+ * The stand-in that deploy/free-tier/api.env.example gives the secrets Render generates itself, so that the file can be
+ * checked. Pasted into Render, it would replace a real random secret with a public one, so production refuses it too.
+ */
+export const HOST_MADE = 'MADE_BY_RENDER';
+const PLACEHOLDER_PATTERN = /replace[_-]me/i;
+const HOST_MADE_PATTERN = /made[_-]by[_-]render/i;
+
+/** Settings that still hold the template's marker, by name, in the order given. */
+export function placeholderSettings(e: Env): string[] {
+  const names = Object.keys(e).filter((name) => PLACEHOLDER_PATTERN.test(e[name] ?? ''));
+  // deploy/compose.prod.yml builds DATABASE_URL from POSTGRES_PASSWORD: report the one the owner fills in, once.
+  return names.includes('POSTGRES_PASSWORD') ? names.filter((n) => n !== 'DATABASE_URL') : names;
+}
+
+/** Settings that still hold the free-tier template's stand-in for a secret the host generates. */
+export function hostMadeStandIns(e: Env): string[] {
+  return Object.keys(e).filter((name) => HOST_MADE_PATTERN.test(e[name] ?? ''));
+}
+
 /** A public link must be https, except on this machine (running the production build locally to test it). */
 function linkProblem(name: string, value: string | undefined): string | null {
   if (!isSet(value)) return `${name} is not set. Set it to the public https address.`;
@@ -151,6 +176,14 @@ function clientAddressProblems(e: Env): string[] {
  */
 export function productionConfigProblems(e: Env = process.env): string[] {
   if (e.NODE_ENV !== 'production') return [];
+  // A template value says nothing about the real one, so every other check on it would only add noise. Fill these first.
+  const unfilled = [
+    ...placeholderSettings(e).map(
+      (name) => `${name} still holds the template's ${PLACEHOLDER} value. Put in the real one (an optional section can be left empty instead).`,
+    ),
+    ...hostMadeStandIns(e).map((name) => `${name} holds the template's ${HOST_MADE} stand-in. Delete it here and let Render generate the value.`),
+  ];
+  if (unfilled.length) return unfilled;
   const problems: (string | null)[] = [
     secretProblem('OTP_PEPPER', e.OTP_PEPPER),
     secretProblem('UPLOAD_SIGNING_SECRET', e.UPLOAD_SIGNING_SECRET),
