@@ -27,6 +27,15 @@ bun run settings:check                              # deploy/.env.prod
 bun run settings:check deploy/free-tier/api.env     # the values you will paste into Render
 ```
 
+Placeholders are refused everywhere they could go live:
+
+- **Your own server:** `docker compose` runs the same check first, and stops before the database is created or a
+  certificate is asked for.
+- **Render:** the API refuses to start. The four secrets Render makes itself hold `MADE_BY_RENDER` in the template;
+  pasted into Render, they are refused too, so delete them there and let Render generate them.
+- **Netlify:** the website build stops and names the setting.
+- **Phone app store build:** a production build stops while `apps/mobile/eas.json` still has its example addresses.
+
 ## What you supply
 
 Required for any launch:

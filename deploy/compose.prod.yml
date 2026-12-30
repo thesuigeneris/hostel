@@ -14,9 +14,25 @@ x-api-env: &api-env
   PORT: "4000"
 
 services:
+  # Runs first, once: stops the whole stack before the database is created if a setting still holds the template's
+  # REPLACE_ME value, so a half-filled copy never sets a placeholder database password or asks for certificates.
+  settings-check:
+    image: hostels-api:${TAG:-latest}
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    command: ["bun", "run", "src/scripts/check-settings.ts", "--env"]
+    env_file: .env.prod
+    environment:
+      <<: *api-env
+    restart: "no"
+
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
+    depends_on:
+      settings-check:
+        condition: service_completed_successfully
     environment:
       POSTGRES_USER: hostels
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
@@ -99,8 +115,12 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - web
-      - api
+      settings-check:
+        condition: service_completed_successfully
+      web:
+        condition: service_started
+      api:
+        condition: service_started
 
 volumes:
   pgdata:

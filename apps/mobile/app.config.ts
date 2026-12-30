@@ -7,6 +7,14 @@ const variant = process.env.APP_VARIANT ?? 'development';
 const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:4000';
 const webUrl = process.env.EXPO_PUBLIC_WEB_URL ?? 'http://localhost:3000';
 
+// A production (store) build refuses example or placeholder addresses: eas.json ships with hostels.example.com, which
+// must be replaced with the real site and API before the first release (docs/LAUNCH-SETTINGS.md).
+if (variant === 'production') {
+  const placeholder = (u: string) => /replace[_-]me/i.test(u) || /\.example(\.com)?(:\d+)?(\/|$)/i.test(new URL(u).host + '/');
+  const bad = [apiUrl, webUrl].filter(placeholder);
+  if (bad.length) throw new Error(`The production app will not build with example addresses (${bad.join(', ')}). Put the real ones in eas.json.`);
+}
+
 // Plain http (an API on your laptop's LAN address) is only allowed in non-production builds.
 const cleartext = variant !== 'production' && (apiUrl.startsWith('http://') || webUrl.startsWith('http://'));
 

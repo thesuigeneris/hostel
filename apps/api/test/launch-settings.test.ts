@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { LocalStorage } from '../src/lib/storage';
-import { PLACEHOLDER, placeholderSettings, productionConfigProblems } from '../src/lib/config-check';
+import { HOST_MADE, PLACEHOLDER, placeholderSettings, productionConfigProblems } from '../src/lib/config-check';
 import { parseSettings, settingsAsTheApiSeesThem } from '../src/scripts/check-settings';
 
 // The settings files the owner copies (docs/LAUNCH-SETTINGS.md): every setting the apps read is named in one of them,
@@ -159,6 +159,28 @@ describe.each(API_TEMPLATES)('%s', (file) => {
       ...empty(['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET']),
     };
     expect(productionConfigProblems(settingsAsTheApiSeesThem(withoutExtras))).toEqual([]);
+  });
+});
+
+describe('stand-ins that must never go live', () => {
+  test("pasted into Render as they are, the free-tier file's stand-ins for Render's own secrets are refused", () => {
+    const pasted = { ...parseSettings(read('deploy/free-tier/api.env.example')), NODE_ENV: 'production' };
+    const standIns = productionConfigProblems(pasted).filter((p) => p.includes(HOST_MADE));
+    expect(standIns.map((p) => p.split(' ')[0]).sort()).toEqual(['JOBS_TRIGGER_SECRET', 'OTP_PEPPER', 'UPLOAD_SIGNING_SECRET', 'WEB_FORWARD_SECRET']);
+  });
+
+  test('compose builds DATABASE_URL from POSTGRES_PASSWORD, so an unfilled password is reported once', () => {
+    const e = { NODE_ENV: 'production', POSTGRES_PASSWORD: 'REPLACE_ME_x', DATABASE_URL: 'postgres://hostels:REPLACE_ME_x@postgres:5432/hostels' };
+    expect(productionConfigProblems(e)).toEqual([expect.stringContaining('POSTGRES_PASSWORD still holds')]);
+  });
+
+  test('compose checks the settings before the database, the API or the certificates start', () => {
+    const compose = read('deploy/compose.prod.yml');
+    expect(compose).toContain('command: ["bun", "run", "src/scripts/check-settings.ts", "--env"]');
+    for (const service of ['postgres', 'caddy']) {
+      const block = compose.slice(compose.indexOf(`\n  ${service}:`), compose.indexOf('\n\n', compose.indexOf(`\n  ${service}:`) + 1));
+      expect({ service, gated: /settings-check:\s*\n\s*condition: service_completed_successfully/.test(block) }).toEqual({ service, gated: true });
+    }
   });
 });
 

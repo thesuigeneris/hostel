@@ -1,6 +1,16 @@
 import path from 'node:path';
 import type { NextConfig } from 'next';
 
+// A production build refuses settings that still hold a launch template's marker (deploy/free-tier/web.env.example), so
+// a site built from a half-filled copy never goes live pointing at replace-me addresses. Development is not checked.
+const WEB_SETTINGS = ['API_URL', 'API_PUBLIC_URL', 'NEXT_PUBLIC_SITE_URL', 'WEB_FORWARD_SECRET', 'VISITOR_ADDRESS_HEADER', 'NEXT_PUBLIC_MAP_TILE_URL'];
+if (process.env.NODE_ENV === 'production') {
+  const unfilled = WEB_SETTINGS.filter((name) => /replace[_-]me/i.test(process.env[name] ?? ''));
+  if (unfilled.length) {
+    throw new Error(`The website will not build: ${unfilled.join(', ')} ${unfilled.length === 1 ? 'still holds' : 'still hold'} the template's REPLACE_ME value. See docs/LAUNCH-SETTINGS.md.`);
+  }
+}
+
 // The API's origin, for the images the Content Security Policy allows (lib/csp.ts). Read when the site is built and
 // compiled into the middleware, so changing API_PUBLIC_URL needs a rebuild, as before.
 const api = new URL(process.env.API_PUBLIC_URL ?? process.env.API_URL ?? 'http://localhost:4000').origin;
