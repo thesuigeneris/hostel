@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { LocalStorage } from '../src/lib/storage';
 import { PLACEHOLDER, placeholderSettings, productionConfigProblems } from '../src/lib/config-check';
 import { parseSettings, settingsAsTheApiSeesThem } from '../src/scripts/check-settings';
 
@@ -71,6 +72,19 @@ describe('settings examples', () => {
         // A random secret is long and has no words; the template's dummies all name what goes there.
         expect({ name, random: /^[A-Za-z0-9+/=_-]{32,}$/.test(value) && !/replace|run_|you_choose|made_by_render/i.test(value) }).toEqual({ name, random: false });
       }
+    }
+  });
+
+  test('an empty UPLOAD_DIR, as the API example has it, keeps photos in the default folder', async () => {
+    const before = process.env.UPLOAD_DIR;
+    process.env.UPLOAD_DIR = '';
+    try {
+      const store = new LocalStorage();
+      await store.put('launch_settings_probe.png', new TextEncoder().encode('ok'));
+      expect(await store.get('launch_settings_probe.png')).not.toBeNull();
+      await store.remove('launch_settings_probe.png');
+    } finally {
+      process.env.UPLOAD_DIR = before;
     }
   });
 
