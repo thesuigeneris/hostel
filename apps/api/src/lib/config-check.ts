@@ -11,6 +11,18 @@ const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 
 const isSet = (v: string | undefined): v is string => !!v && v.trim().length > 0;
 
+/**
+ * The marker that the settings templates (deploy/.env.prod.example) put in every value the owner still has to supply.
+ * Any setting that still holds it stops production, so a copied template can never go live half filled in.
+ */
+export const PLACEHOLDER = 'REPLACE_ME';
+const PLACEHOLDER_PATTERN = /replace[_-]me/i;
+
+/** Settings that still hold the template's marker, by name, in the order given. */
+export function placeholderSettings(e: Env): string[] {
+  return Object.keys(e).filter((name) => PLACEHOLDER_PATTERN.test(e[name] ?? ''));
+}
+
 /** A public link must be https, except on this machine (running the production build locally to test it). */
 function linkProblem(name: string, value: string | undefined): string | null {
   if (!isSet(value)) return `${name} is not set. Set it to the public https address.`;
@@ -151,6 +163,13 @@ function clientAddressProblems(e: Env): string[] {
  */
 export function productionConfigProblems(e: Env = process.env): string[] {
   if (e.NODE_ENV !== 'production') return [];
+  // A template value says nothing about the real one, so every other check on it would only add noise. Fill these first.
+  const placeholders = placeholderSettings(e);
+  if (placeholders.length) {
+    return placeholders.map(
+      (name) => `${name} still holds the template's ${PLACEHOLDER} value. Put in the real one (an optional section can be left empty instead).`,
+    );
+  }
   const problems: (string | null)[] = [
     secretProblem('OTP_PEPPER', e.OTP_PEPPER),
     secretProblem('UPLOAD_SIGNING_SECRET', e.UPLOAD_SIGNING_SECRET),

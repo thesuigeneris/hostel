@@ -8,6 +8,7 @@
   ],
   "scripts": {
     "start:demo": "bun run scripts/start-demo.ts",
+    "settings:check": "bun run apps/api/src/scripts/check-settings.ts",
     "db:up": "docker compose up -d --wait",
     "db:migrate": "bun --filter @hostels/api db:migrate",
     "db:seed": "bun --filter @hostels/api db:seed",
