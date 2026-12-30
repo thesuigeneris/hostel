@@ -28,6 +28,17 @@ describe('app build settings', () => {
     await expect(build({ APP_VARIANT: 'production', EXPO_PUBLIC_API_URL: 'https://replace-me.onrender.com', EXPO_PUBLIC_WEB_URL: 'https://hostels.in' })).rejects.toThrow();
   });
 
+  test('other example domains, a trailing dot and this computer are refused too', async () => {
+    for (const api of ['https://example.com', 'https://api.hostels.example.org', 'https://api.hostels.example.com.', 'http://localhost:4000']) {
+      await expect(build({ APP_VARIANT: 'production', EXPO_PUBLIC_API_URL: api, EXPO_PUBLIC_WEB_URL: 'https://hostels.in' })).rejects.toThrow();
+    }
+  });
+
+  test('real domains that merely contain the word build', async () => {
+    const config = await build({ APP_VARIANT: 'production', EXPO_PUBLIC_API_URL: 'https://api.myexample.in', EXPO_PUBLIC_WEB_URL: 'https://examplehostels.com' });
+    expect(config.name).toBe('Hostels');
+  });
+
   test('real addresses build', async () => {
     const config = await build({ APP_VARIANT: 'production', EXPO_PUBLIC_API_URL: 'https://api.hostels.in', EXPO_PUBLIC_WEB_URL: 'https://hostels.in' });
     expect(config.name).toBe('Hostels');

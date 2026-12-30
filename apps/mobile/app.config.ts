@@ -10,7 +10,11 @@ const webUrl = process.env.EXPO_PUBLIC_WEB_URL ?? 'http://localhost:3000';
 // A production (store) build refuses example or placeholder addresses: eas.json ships with hostels.example.com, which
 // must be replaced with the real site and API before the first release (docs/LAUNCH-SETTINGS.md).
 if (variant === 'production') {
-  const placeholder = (u: string) => /replace[_-]me/i.test(u) || /\.example(\.com)?(:\d+)?(\/|$)/i.test(new URL(u).host + '/');
+  // Reserved example domains (RFC 2606), a REPLACE_ME marker, or this computer: none can serve a phone in a store build.
+  const placeholder = (u: string) => {
+    const host = new URL(u).hostname.replace(/\.$/, '').toLowerCase();
+    return /replace[_-]me/i.test(u) || /(^|\.)example(\.(com|org|net))?$/.test(host) || ['localhost', '127.0.0.1', '[::1]'].includes(host);
+  };
   const bad = [apiUrl, webUrl].filter(placeholder);
   if (bad.length) throw new Error(`The production app will not build with example addresses (${bad.join(', ')}). Put the real ones in eas.json.`);
 }
