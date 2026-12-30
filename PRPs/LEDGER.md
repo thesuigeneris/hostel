@@ -1486,3 +1486,18 @@ Reviewer J re-checked `fix/launch-sec` and found one gap still open, closed here
 Left open, by choice: plus-addressing reaches one inbox past the per-inbox code cap (the account cap still holds); a
 stranger can use up an inbox's 5 codes an hour (the holder waits an hour); a keyword=value database string in the
 backup script keeps its password on the command line (use a URL, as the docs say).
+
+## Settings files with dummy values (2026-12-30, `chore/launch-settings`)
+
+The owner asked for one settings file per app with dummy values, to be replaced with real ones once everything works.
+Gates on the merged branch, from a fresh clone with only the example files copied in: typecheck 4/4, biome clean, API
+699/699, web 41/41, mobile 90/90, shared 133/133, scripts 43/43, website build. The API, the website (`next start`) and
+the app's Expo config started on the examples alone. Two independent reviews; the second found nothing above Low.
+
+| Id | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| SETTINGS-EXAMPLES | Every setting the apps read is named in an example file, and the local examples run as copied (simulated payments, logged email and texts) | `apps/{api,web,mobile}/.env.example`, `docs/LAUNCH-SETTINGS.md` | `launch-settings.test.ts` › every setting the apps read… Red: removing `JOBS=on` failed it | verified |
+| SETTINGS-UPLOAD-DIR | An empty `UPLOAD_DIR=` means the default folder | `storage.ts` `LocalStorage` | `launch-settings.test.ts` › an empty UPLOAD_DIR…. Red: seeding failed (ENOENT); the test failed without the fix | verified |
+| SETTINGS-PLACEHOLDER | Production refuses any setting still holding `REPLACE_ME`, and the free-tier stand-ins `MADE_BY_RENDER`; `bun run settings:check` checks a filled-in file | `config-check.ts` `placeholderSettings`, `hostMadeStandIns`; `scripts/check-settings.ts` | `launch-settings.test.ts` (both templates refused as copied, start once filled in, one value left behind stops it, each optional section turns off empty). Red: a 465/STARTTLS template failed it | verified |
+| SETTINGS-COMPOSE | `docker compose` checks the settings before Postgres or Caddy start | `deploy/compose.prod.yml` `settings-check` | `launch-settings.test.ts` › compose checks…; `docker compose config` on the template | verified without a Docker daemon; a real `up` `unverified` |
+| SETTINGS-BUILDS | The website build and the store app build refuse placeholder and example addresses | `apps/web/next.config.ts`; `apps/mobile/app.config.ts` | web `launch-placeholders.test.ts` (3); mobile `app-config.test.ts` (6) | verified |
