@@ -16,7 +16,7 @@ if (variant === 'production') {
     return /replace[_-]me/i.test(u) || /(^|\.)example(\.(com|org|net))?$/.test(host) || ['localhost', '127.0.0.1', '[::1]'].includes(host);
   };
   const bad = [apiUrl, webUrl].filter(placeholder);
-  if (bad.length) throw new Error(`The production app will not build with example addresses (${bad.join(', ')}). Put the real ones in eas.json.`);
+  if (bad.length) throw new Error(`The production app will not build with example addresses (${bad.join(', ')}). Put the real ones in eas.json, or in EXPO_PUBLIC_API_URL and EXPO_PUBLIC_WEB_URL for a local release build.`);
 }
 
 // Plain http (an API on your laptop's LAN address) is only allowed in non-production builds.
