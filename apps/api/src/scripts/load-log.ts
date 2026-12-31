@@ -13,7 +13,7 @@ export type LogScan = {
 const KEEP = 20;
 
 /** Lines the server prints at start-up, before it takes requests. */
-const STARTUP = [/^hostels-api listening on /, /^ {2}(payments|msg91|clients): /, /^Started development server: /];
+const STARTUP = [/^hostels-api listening on /, /^ {2}(payments|msg91|clients|jobs): /, /^Started development server: /];
 
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
 const REQUEST_IN = /^<-- [A-Z]+ \S+$/;

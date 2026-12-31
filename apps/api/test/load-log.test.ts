@@ -6,6 +6,7 @@ const CLEAN = [
   '  payments: stub (no real money moves)',
   '  msg91:    stub, code printed below',
   '  clients:  connection address (X-Forwarded-For ignored)',
+  '  jobs:     timer off; outside trigger off (JOBS_TRIGGER_SECRET unset)',
   'Started development server: http://localhost:4500',
   '<-- POST /auth/otp',
   '[otp:stub] 6123000001 -> 482913',
