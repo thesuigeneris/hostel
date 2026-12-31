@@ -18,7 +18,7 @@ The build follows [the platform design](docs/superpowers/specs/2026-10-12-hostel
 
 Postgres (via Drizzle), MSG91 and Razorpay are wired in. Postgres is required. MSG91 and Razorpay run in stub mode until their keys are set in `apps/api/.env`: OTP is always `123456` without MSG91, and payments are simulated without Razorpay. See [Configuration](#configuration) for every key and how to get it.
 
-**Pulling this to run and test it on your laptop? Follow [`docs/LOCAL-TESTING.md`](docs/LOCAL-TESTING.md)** (setup, logins, a checklist of what to try, the checks, troubleshooting).
+**Where it stands for launch, in plain words: [STATUS.md](STATUS.md).** **Pulling this to run and test it on your laptop? Follow [`docs/LOCAL-TESTING.md`](docs/LOCAL-TESTING.md)** (setup, logins, a checklist of what to try, the checks, troubleshooting).
 
 ## Prerequisites
 
@@ -246,18 +246,127 @@ How a payment goes through:
 
 In stub mode (no keys), orders get `order_stub_…` ids and the key id `rzp_test_stub`, and the pay page shows a "Pay ₹… (simulated)" button that calls `POST /payments/:id/simulate`. Simulated payments are refused once Razorpay keys are set or `NODE_ENV=production`.
 
-## Checks
+## How to test
+
+Every suite below runs the same way on **Linux** and **Windows (PowerShell)**; macOS follows the Linux lines. Run them
+from the repository's folder after [Setup](#setup). The full results of the last run are in [STATUS.md](STATUS.md).
+
+What has been run where: on Linux, every command here (last on 2026-12-31). On Windows, GitHub's CI runs install,
+typecheck, lint, the shared, website, phone app and script unit tests, and the website build on `windows-latest` for
+every push to `dev`. The API suite, the browser suites, the load tests and the backup drill have **not** been run on
+Windows; their Windows lines are written to the same commands but unverified.
+
+The API and browser tests **wipe** the database they point at. Never point them at one with data you want.
+
+### 1. Types, lint and unit tests (no database)
+
+Linux and Windows (same commands):
 
 ```bash
 bun run typecheck
 bun run lint
-bun run test         # API tests run against the hostels_test database
-bun run test:scripts # unit tests of start:demo (scripts/), no database needed
-bun --filter @hostels/web e2e   # Playwright golden path + persona flows (see docs/RUN.md; needs Chromium, below)
-bun --filter @hostels/web e2e:fresh   # same, on a freshly reset hostels_e2e database
+bun run test:scripts
+cd packages/shared; bun run test; cd ../..
+cd apps/web; bun run test; cd ../..
+cd apps/mobile; bun run test; cd ../..
 ```
 
-The browser tests need Chromium once: `cd apps/web` then `bunx playwright install chromium`. `e2e` uses the API on port 4000 and the website on 3000 (it starts them if they aren't running); `e2e:fresh` needs `createdb -h localhost -U postgres hostels_e2e` once (with only Docker: `docker compose exec postgres createdb -U postgres hostels_e2e`) and uses ports 4200 and 3200.
+Expected: every suite ends with `0 fail` (2026-12-31: shared 133, website 42, phone app 90, scripts 43).
+
+### 2. API suite (needs PostgreSQL and the `hostels_test` database)
+
+Linux:
+
+```bash
+cd apps/api
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_test bun test            # about 90 seconds
+TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_test bun test --coverage # with line coverage
+```
+
+Windows (PowerShell, unverified):
+
+```powershell
+cd apps/api
+$env:TEST_DATABASE_URL = "postgres://postgres:postgres@localhost:5432/hostels_test"
+bun test
+bun test --coverage
+```
+
+Expected: `699 pass`, `0 fail`; coverage about 95% of the API's lines. The S3 photo store half runs only with
+`S3_TEST_ENDPOINT` set (docs/LOCAL-TESTING.md, section 6).
+
+### 3. Browser suites: website and phone app (needs Chromium once)
+
+Linux:
+
+```bash
+cd apps/web && ./node_modules/.bin/playwright install chromium && cd ../..   # once
+createdb -h localhost -U postgres hostels_e2e                                 # once
+cd apps/web && bun run e2e:fresh && cd ../..       # website, about 5 minutes, ports 4200 and 3200
+cd apps/mobile && bun run e2e && cd ../..          # phone app (its web build), about 4 minutes
+```
+
+Windows (PowerShell, unverified):
+
+```powershell
+cd apps/web; .\node_modules\.bin\playwright.exe install chromium; cd ../..
+createdb -h localhost -U postgres hostels_e2e
+cd apps/web; bun run e2e:fresh; cd ../..
+cd apps/mobile; bun run e2e; cd ../..
+```
+
+These include the accessibility checks (axe) on the main pages. Last results: GitHub CI on Linux (website 114 of 114,
+phone app 69 of 69).
+
+### 4. Load, stress and endurance (a running API on a throwaway database)
+
+Start the API on a database you may fill with test data, with the request limits raised:
+
+Linux:
+
+```bash
+createdb -h localhost -U postgres hostels_load
+cd apps/api
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_load bun run src/db/seed.ts
+NO_COLOR=1 DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_load RATE_LIMIT_FACTOR=1000 JOBS=off bun run src/index.ts > api.log 2>&1 &
+LOAD_LEVELS=10,50,100,200 bun run load                                   # public pages: search, hostel pages
+LOAD_API_LOG=api.log LOAD_LEVELS=10,50,100 bun run load:journeys         # signed-in seekers, residents, owners, writes too
+LOAD_LEVELS=500,1000 bun run load                                        # stress
+LOAD_LEVELS=100 LOAD_SECONDS=300 bun run load                            # endurance, 5 minutes
+```
+
+Windows (PowerShell, unverified):
+
+```powershell
+createdb -h localhost -U postgres hostels_load
+cd apps/api
+$env:DATABASE_URL = "postgres://postgres:postgres@localhost:5432/hostels_load"
+bun run src/db/seed.ts
+$env:NO_COLOR = "1"; $env:RATE_LIMIT_FACTOR = "1000"; $env:JOBS = "off"
+Start-Process bun -ArgumentList "run","src/index.ts" -RedirectStandardOutput api.log -NoNewWindow
+$env:LOAD_LEVELS = "10,50,100,200"; bun run load
+$env:LOAD_API_LOG = "api.log"; $env:LOAD_LEVELS = "10,50,100"; bun run load:journeys
+$env:LOAD_LEVELS = "500,1000"; bun run load
+$env:LOAD_LEVELS = "100"; $env:LOAD_SECONDS = "300"; bun run load
+```
+
+Each exits 1 when a level breaks its error or speed limit; `load:journeys` also fails on any server error, unexpected
+log line or leaked session token. Search at 5,000 and 20,000 hostels: `bun run bench:search` with
+`BENCH_DATABASE_URL` pointing at a database whose name ends in `_scale` (docs/LOCAL-TESTING.md, section 6).
+
+### 5. Settings, dependencies and backups
+
+```bash
+bun run settings:check deploy/.env.prod     # a filled-in launch settings file (docs/LAUNCH-SETTINGS.md)
+bun audit                                   # known vulnerabilities in dependencies
+```
+
+Backup and restore drill (Linux and macOS; on Windows use WSL or Git Bash):
+
+```bash
+DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_load deploy/free-tier/backup-remote.sh
+SCRATCH_URL=postgres://postgres:postgres@localhost:5432/postgres deploy/free-tier/backup-remote.sh --check deploy/free-tier/backups/<time>
+```
 
 ## Project structure
 
