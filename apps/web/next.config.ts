@@ -20,6 +20,10 @@ const api = new URL(process.env.API_PUBLIC_URL ?? process.env.API_URL ?? 'http:/
 // browser tests keep `next start`.
 const standalone = process.env.NEXT_OUTPUT === 'standalone';
 
+// A site served over https tells browsers to keep to https (the API already sends this header). Read at build time;
+// a local http build leaves it out, so a laptop isn't pinned to https for localhost.
+const httpsSite = (process.env.NEXT_PUBLIC_SITE_URL ?? '').startsWith('https://');
+
 const config: NextConfig = {
   env: { CSP_API_ORIGIN: api },
   ...(standalone ? { output: 'standalone' as const, outputFileTracingRoot: path.resolve(process.cwd(), '../..') } : {}),
@@ -37,6 +41,7 @@ const config: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self)' },
+          ...(httpsSite ? [{ key: 'Strict-Transport-Security', value: 'max-age=15552000; includeSubDomains' }] : []),
         ],
       },
     ];
