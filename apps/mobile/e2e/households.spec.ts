@@ -17,7 +17,7 @@ test('a resident starts a shared home; a housemate joins and adds groceries; the
   await page.goto('/households');
   await page.getByLabel('Name', { exact: true }).fill('Room 4B');
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByText('Who owes whom')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Who owes whom' })).toBeVisible();
   // The router updates the address just after the screen shows; wait for it before keeping it.
   await page.waitForURL(/\/households\/hh_/);
   const home = new URL(page.url()).pathname;
@@ -29,7 +29,7 @@ test('a resident starts a shared home; a housemate joins and adds groceries; the
   await switchTo(page, HOUSEMATE);
   await page.goto('/households');
   await page.getByRole('button', { name: 'Join Room 4B' }).click();
-  await expect(page.getByText('Who owes whom')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Who owes whom' })).toBeVisible();
   await page.getByLabel('What was it').fill('Groceries');
   await page.getByLabel('Amount (₹)').fill('900');
   await page.getByRole('button', { name: 'Add expense' }).click();
@@ -55,7 +55,7 @@ test('a resident starts a shared home; a housemate joins and adds groceries; the
   const leave = page.getByRole('button', { name: 'Leave Room 4B' });
   const question = 'Leave Room 4B? Its shared ledger is no longer visible to you.';
   await answerConfirm(page, leave, question, false);
-  await expect(page.getByText('Who owes whom')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Who owes whom' })).toBeVisible();
   await answerConfirm(page, leave, question, true);
   await page.waitForURL(/\/households$/);
   await expect(page.getByText('Room 4B', { exact: true })).toHaveCount(0);
