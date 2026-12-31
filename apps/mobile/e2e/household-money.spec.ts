@@ -24,7 +24,7 @@ test('a housemate budgets, compares one item across apps, and records a group or
   await page.goto('/households');
   await page.getByLabel('Name', { exact: true }).fill('Room 5C');
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByText('Who owes whom')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Who owes whom' })).toBeVisible();
   await page.waitForURL(/\/households\/hh_/);
   const home = new URL(page.url()).pathname;
   await page.getByLabel('Their name').fill('Meena Rao');
@@ -35,7 +35,7 @@ test('a housemate budgets, compares one item across apps, and records a group or
   await switchTo(page, HOUSEMATE);
   await page.goto('/households');
   await page.getByRole('button', { name: 'Join Room 5C' }).click();
-  await expect(page.getByText('Who owes whom')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Who owes whom' })).toBeVisible();
   await page.getByLabel('What was it').fill('Milk and bread');
   await page.getByLabel('Amount (₹)').fill('300');
   await page.getByRole('button', { name: 'Zepto', exact: true }).click();
@@ -130,7 +130,7 @@ test('an offer matched to groceries shows on the spending screen of a home that 
   await page.goto('/households');
   await page.getByLabel('Name', { exact: true }).fill('Room 6D');
   await page.getByRole('button', { name: 'Create' }).click();
-  await expect(page.getByText('Who owes whom')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Who owes whom' })).toBeVisible();
   await page.waitForURL(/\/households\/hh_/);
   await page.getByLabel('What was it').fill('Vegetables');
   await page.getByLabel('Amount (₹)').fill('400');

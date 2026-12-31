@@ -1501,3 +1501,17 @@ the app's Expo config started on the examples alone. Two independent reviews; th
 | SETTINGS-PLACEHOLDER | Production refuses any setting still holding `REPLACE_ME`, and the free-tier stand-ins `MADE_BY_RENDER`; `bun run settings:check` checks a filled-in file | `config-check.ts` `placeholderSettings`, `hostMadeStandIns`; `scripts/check-settings.ts` | `launch-settings.test.ts` (both templates refused as copied, start once filled in, one value left behind stops it, each optional section turns off empty). Red: a 465/STARTTLS template failed it | verified |
 | SETTINGS-COMPOSE | `docker compose` checks the settings before Postgres or Caddy start | `deploy/compose.prod.yml` `settings-check` | `launch-settings.test.ts` › compose checks…; `docker compose config` on the template | verified without a Docker daemon; a real `up` `unverified` |
 | SETTINGS-BUILDS | The website build and the store app build refuse placeholder and example addresses | `apps/web/next.config.ts`; `apps/mobile/app.config.ts` | web `launch-placeholders.test.ts` (3); mobile `app-config.test.ts` (6) | verified |
+
+## Full testing checklist (2026-12-31, `test/full-checklist`)
+
+All 24 parts of the product testing checklist, on Linux, with GitHub CI on Linux, Windows and macOS. Coverage report
+kept with the project's test notes; plain-words summary in `STATUS.md`; Windows and Linux steps in README, "How to test".
+API 699/699 (95.07% lines), shared 133, web 42, mobile 90, scripts 43; web browser 114/114, app browser 69/69 (CI run
+52946149373); load to 1,000 at once and 5 minutes at 100 with 0 errors; journeys 0 errors at 100.
+
+| Id | Requirement | Implementation | Test | Status |
+|---|---|---|---|---|
+| E2E-HOUSEHOLD-HEADING | The app's shared-home tests find the screen's heading, not the hidden list's description | `apps/mobile/e2e/households.spec.ts`, `household-money.spec.ts` | CI app browser 69/69. Red: 3 failed on dev 74287b8 | verified |
+| AUDIT-TOOLING | Build-tool packages with published fixes are upgraded within range | `bun.lock` (ws, node-forge, js-yaml, ua-parser-js) | `bun audit`: 47 → 8, the rest build-time only; every suite green | verified |
+| LOAD-LOG-JOBS | The journeys load test accepts the API's jobs start-up line | `src/scripts/load-log.ts` `STARTUP` | `load-log.test.ts`. Red: 2 failed; `load:journeys` exits 0 | verified |
+| WEB-HSTS | An https website sends Strict-Transport-Security | `apps/web/next.config.ts` | web `launch-placeholders.test.ts` › an https site sends… | verified |

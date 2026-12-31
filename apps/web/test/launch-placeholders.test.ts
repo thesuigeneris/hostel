@@ -21,6 +21,16 @@ describe('website build settings', () => {
     await expect(load()).resolves.toBeDefined();
   });
 
+  test('an https site sends Strict-Transport-Security; a local http build does not', async () => {
+    const hsts = async (site: string) => {
+      Object.assign(process.env, { NODE_ENV: 'production', NEXT_PUBLIC_SITE_URL: site });
+      const rules = await (await load()).default.headers();
+      return rules[0].headers.find((h: { key: string }) => h.key === 'Strict-Transport-Security')?.value;
+    };
+    expect(await hsts('https://hostels.in')).toBe('max-age=15552000; includeSubDomains');
+    expect(await hsts('http://localhost:3000')).toBeUndefined();
+  });
+
   test('development is not checked', async () => {
     Object.assign(process.env, { NODE_ENV: 'development', API_URL: 'https://replace-me.onrender.com' });
     await expect(load()).resolves.toBeDefined();
