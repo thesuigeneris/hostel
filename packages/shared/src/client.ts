@@ -21,8 +21,10 @@ import type {
   SkipInput,
   SubscribeInput,
   UpdateMeInput,
+  VerifyEmailInput,
   VerifyOtpInput,
   VerifyPaymentInput,
+  VisitFollowUpInput,
   VisitRequestInput,
 } from './schemas';
 import type {
@@ -39,6 +41,7 @@ import type {
   ErrorCode,
   FoodPartner,
   Headcount,
+  ClientAddress,
   Health,
   Hostel,
   HostelDetail,
@@ -48,6 +51,7 @@ import type {
   IssueStatus,
   IssueView,
   MenuWeek,
+  PublicHostelDetail,
   DeletionStatus,
   FoodPlanChange,
   MoveRequest,
@@ -56,7 +60,9 @@ import type {
   MyResidency,
   MySubscription,
   MyVisit,
+  EmailCodeSent,
   OtpSent,
+  OwnerHomeHostel,
   OwnerHostelDetail,
   OwnerInvoice,
   OwnerPayouts,
@@ -73,18 +79,23 @@ import type {
   Review,
   SharingType,
   RoomType,
+  Receipt,
   SearchResult,
+  StaffStats,
   Subscriber,
   Subscription,
   User,
+  VisitOutcome,
   VisitRequest,
   VisitStatus,
+  VisitSummary,
 } from './types';
 import type {
   AdminFlaggedReview,
   AdminHiddenContent,
   AdminHiddenReview,
   AdminHostel,
+  AdminListing,
   AdminOwnerInvoice,
   AdminOwnerPlan,
   AdminPartnerApplication,
@@ -96,8 +107,42 @@ import type {
   OwnerPartnerInfo,
   PartnerApplication,
   PartnerStandardId,
+  TeamHostel,
 } from './owner-admin';
+import type {
+  ExpenseCategory,
+  ExpenseInput,
+  HouseholdCreateInput,
+  HouseholdDetail,
+  HouseholdExpense,
+  HouseholdInviteInput,
+  HouseholdMember,
+  HouseholdMonth,
+  HouseholdPayment,
+  HouseholdPaymentInput,
+  MyHouseholds,
+} from './household';
+import type {
+  BudgetInput,
+  GroupOrder,
+  GroupOrderCreateInput,
+  GroupOrderItemInput,
+  GroupOrderPlaced,
+  HouseholdBudget,
+  HouseholdInsights,
+  PriceBoardItem,
+  PriceInput,
+  PriceQuote,
+} from './household-money';
+import type { Deposit, DepositInput, DepositRefundInput, OwnerDeposits } from './deposits';
+import type { HostelExpense, HostelExpenseInput, MonthProfit } from './hostel-expenses';
+import type { RemindAllResult, RentReminder, RentReminderInput } from './rent-reminders';
+import type { HostelTeamRole, MyTeamHostel, TeamMember, TeamMemberInput } from './hostel-team';
+import type { InviteClaim, InviteInfo, InviteLink } from './invite-links';
+import type { AdminFlat, AdminFlatReport, FlatCard, FlatDetail, FlatInput, FlatSearch, FlatStatus, FlatUpdate, MyFlat, MyFlats } from './flats';
+import type { AdminOffer, Brand, BrandInput, OfferClaim, OfferInput, OfferView } from './offers';
 import type { Meal } from './pricing';
+import type { AdminRoommateReport, MyRoommateProfile, RoommateCard, RoommateProfileInput, RoommateRequestView } from './roommates';
 import type { Suggestions } from './seeker';
 import type { OwnerPlanTier } from './types';
 
@@ -111,6 +156,12 @@ export class ApiError extends Error {
     super(message);
     this.name = 'ApiError';
   }
+}
+
+/** A heading for a failed load: the server answered with a fault, or it could not be reached at all. */
+export function failureTitle(e: unknown): string {
+  if (e instanceof ApiError) return e.status >= 500 ? 'Hostels is having trouble' : 'Something went wrong';
+  return "Can't reach Hostels";
 }
 
 type TokenSource = () => string | null | undefined | Promise<string | null | undefined>;
@@ -133,11 +184,17 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
     const token = await getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
 
-    const res = await fetchImpl(url.toString(), {
-      method: opts.method ?? (opts.body === undefined ? 'GET' : 'POST'),
-      headers,
-      body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
-    });
+    let res: Response;
+    try {
+      res = await fetchImpl(url.toString(), {
+        method: opts.method ?? (opts.body === undefined ? 'GET' : 'POST'),
+        headers,
+        body: opts.body === undefined ? undefined : isForm ? (opts.body as FormData) : JSON.stringify(opts.body),
+      });
+    } catch (e) {
+      // Native fetch on Android rejects with a plain Error, so every request that gets no answer reads as a network TypeError.
+      throw e instanceof TypeError ? e : new TypeError(e instanceof Error ? e.message : 'Network request failed', { cause: e });
+    }
     const text = await res.text();
     const data = text ? safeJson(text) : null;
     if (!res.ok) {
@@ -150,6 +207,8 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
   return {
     request,
     health: () => request<Health>('/'),
+    /** The caller's own address as the API's rate limits count it: a deploy check of the proxy settings. */
+    clientAddress: () => request<ClientAddress>('/client-address'),
     auth: {
       methods: () => request<AuthMethods>('/auth/methods'),
       register: (input: RegisterInput) => request<AuthSession>('/auth/register', { body: input }),
@@ -164,6 +223,9 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
     me: {
       get: () => request<User>('/me'),
       update: (input: UpdateMeInput) => request<User>('/me', { method: 'PATCH', body: input }),
+      /** Mails a code to the account's address; entering it (`verifyEmail`) proves the address, so mail can go there. */
+      sendEmailCode: () => request<EmailCodeSent>('/me/email/code', { method: 'POST' }),
+      verifyEmail: (input: VerifyEmailInput) => request<User>('/me/email/verify', { body: input }),
       setPassword: (input: ChangePasswordInput) => request<{ ok: true }>('/me/password', { body: input }),
       /** Everything we hold about me, as one JSON document (DPDP Act 2023). */
       exportData: () => request<Record<string, unknown>>('/me/export'),
@@ -173,6 +235,8 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       subscription: () => request<MySubscription | null>('/me/subscription'),
       cancelSubscription: () => request<Subscription>('/me/subscription/cancel', { method: 'POST' }),
       invoices: () => request<Invoice[]>('/me/invoices'),
+      /** The receipt for one of my paid bills; 404 for any other bill. */
+      receipt: (invoiceId: string) => request<Receipt>(`/me/invoices/${seg(invoiceId)}/receipt`),
       menu: (days = 7) => request<MyMenu>('/me/menu', { query: { days } }),
       skip: (input: SkipInput) => request('/me/skips', { body: input }),
       unskip: (date: string, meal: Meal) => request<{ ok: true }>(`/me/skips/${date}/${meal}`, { method: 'DELETE' }),
@@ -190,11 +254,19 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       moveOut: (id: string) => request<Residency>(`/me/residencies/${id}/move-out`, { method: 'POST' }),
       setDirectory: (id: string, directoryOptIn: boolean) =>
         request<Residency>(`/me/residencies/${id}`, { method: 'PATCH', body: { directoryOptIn } }),
+      /** "Got it" on rent reminders for this stay; the owner sees them as seen. */
+      rentRemindersSeen: (id: string) => request<{ seen: number }>(`/me/residencies/${seg(id)}/rent-reminders/seen`, { method: 'POST' }),
+      /** What an invite link is for, and claiming it as the signed-in person (PRP-24). */
+      invite: (token: string) => request<InviteInfo>(`/invites/${seg(token)}`),
+      claimInvite: (token: string) => request<InviteClaim>(`/invites/${seg(token)}/claim`, { method: 'POST' }),
+      /** Hostels I help run on an owner's team (PRP-23), and leaving one. */
+      team: () => request<MyTeamHostel[]>('/me/team'),
+      leaveTeam: (memberId: string) => request<{ ok: true; hostelName: string }>(`/me/team/${seg(memberId)}/leave`, { method: 'POST' }),
     },
     hostels: {
       search: (input: SearchInput = {}) => request<SearchResult>('/hostels', { query: input as Query }),
       // Slugs and ids come from URLs and form fields, so each is one encoded path segment.
-      get: (slug: string) => request<HostelDetail>(`/hostels/${seg(slug)}`),
+      get: (slug: string) => request<PublicHostelDetail>(`/hostels/${seg(slug)}`),
       reviews: (slug: string, page = 1) => request<Review[]>(`/hostels/${seg(slug)}/reviews`, { query: { page } }),
       menu: (slug: string, date?: string) => request<MenuWeek | null>(`/hostels/${seg(slug)}/menu`, { query: { date } }),
       /** Areas and hostel names matching what a seeker has typed so far. */
@@ -240,6 +312,7 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
     },
     owner: {
       hostels: () => request<Hostel[]>('/owner/hostels'),
+      home: () => request<OwnerHomeHostel[]>('/owner/home'),
       hostel: (id: string) => request<OwnerHostelDetail>(`/owner/hostels/${seg(id)}`),
       create: (input: HostelInput) => request<Hostel>('/owner/hostels', { body: input }),
       update: (id: string, input: HostelUpdateInput) => request<Hostel>(`/owner/hostels/${seg(id)}`, { method: 'PATCH', body: input }),
@@ -252,14 +325,20 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       addPhoto: (id: string, photo: string) => request<HostelPhoto>(`/owner/hostels/${seg(id)}/photos`, { body: { photo } }),
       deletePhoto: (id: string, photoId: string) => request<{ ok: true }>(`/owner/hostels/${seg(id)}/photos/${seg(photoId)}`, { method: 'DELETE' }),
       reorderPhotos: (id: string, photoIds: string[]) => request<HostelPhoto[]>(`/owner/hostels/${seg(id)}/photos/order`, { method: 'PUT', body: { photoIds } }),
-      visits: (status?: VisitStatus) => request<OwnerVisit[]>('/owner/visits', { query: { status } }),
-      setVisit: (id: string, status: VisitStatus) => request<VisitRequest>(`/owner/visits/${seg(id)}`, { method: 'PATCH', body: { status } }),
+      /** `due`: open enquiries whose call-back date is today or earlier, oldest first (PRP-19). */
+      visits: (status?: VisitStatus, opts: { due?: boolean } = {}) => request<OwnerVisit[]>('/owner/visits', { query: { status, due: opts.due } }),
+      visitSummary: () => request<VisitSummary>('/owner/visits/summary'),
+      setVisit: (id: string, status: VisitStatus, outcome?: VisitOutcome) =>
+        request<VisitRequest>(`/owner/visits/${seg(id)}`, { method: 'PATCH', body: { status, outcome } }),
+      setVisitFollowUp: (id: string, input: VisitFollowUpInput) => request<OwnerVisit>(`/owner/visits/${seg(id)}/follow-up`, { method: 'PUT', body: input }),
       menu: (id: string, weekStart: string) => request<MenuWeek | null>(`/owner/hostels/${seg(id)}/menus/${seg(weekStart)}`),
       saveMenu: (id: string, weekStart: string, input: MenuWeekInput) =>
         request<MenuWeek>(`/owner/hostels/${seg(id)}/menus/${seg(weekStart)}`, { method: 'PUT', body: input }),
       copyLastWeek: (id: string, weekStart: string) => request<MenuWeek>(`/owner/hostels/${seg(id)}/menus/${seg(weekStart)}/copy-last`, { method: 'POST' }),
       headcount: (id: string, date?: string) => request<Headcount>(`/owner/hostels/${seg(id)}/headcount`, { query: { date } }),
       subscribers: (id: string) => request<Subscriber[]>(`/owner/hostels/${seg(id)}/subscribers`),
+      endUnpaidPlan: (id: string, subscriptionId: string) =>
+        request<Subscription>(`/owner/hostels/${seg(id)}/subscribers/${seg(subscriptionId)}/end-unpaid`, { method: 'POST' }),
       payouts: () => request<OwnerPayouts>('/owner/payouts'),
       plan: (id: string) => request<OwnerPlanInfo>(`/owner/hostels/${seg(id)}/plan`),
       changePlan: (id: string, plan: OwnerPlanTier) => request<OwnerPlanInfo>(`/owner/hostels/${seg(id)}/plan`, { body: { plan } }),
@@ -269,6 +348,28 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
         request<Residency>(`/owner/hostels/${seg(id)}/residents/${seg(rid)}/end`, { body: { endDate } }),
       rent: (id: string, month?: string) => request<RentSheet>(`/owner/hostels/${seg(id)}/rent`, { query: { month } }),
       recordRent: (id: string, rid: string, input: RentRecordInput) => request(`/owner/hostels/${seg(id)}/rent/${seg(rid)}`, { method: 'PUT', body: input }),
+      remindRent: (id: string, rid: string, input: RentReminderInput) =>
+        request<RentReminder>(`/owner/hostels/${seg(id)}/rent/${seg(rid)}/remind`, { body: input }),
+      remindAllRent: (id: string, input: RentReminderInput) => request<RemindAllResult>(`/owner/hostels/${seg(id)}/rent/remind`, { body: input }),
+      /** The hostel's team: a manager or warden with their own login (PRP-23). */
+      team: (id: string) => request<TeamMember[]>(`/owner/hostels/${seg(id)}/team`),
+      addTeamMember: (id: string, input: TeamMemberInput) => request<TeamMember>(`/owner/hostels/${seg(id)}/team`, { body: input }),
+      setTeamRole: (id: string, mid: string, role: HostelTeamRole) => request<TeamMember>(`/owner/hostels/${seg(id)}/team/${seg(mid)}`, { method: 'PATCH', body: { role } }),
+      removeTeamMember: (id: string, mid: string) => request<{ ok: true }>(`/owner/hostels/${seg(id)}/team/${seg(mid)}`, { method: 'DELETE' }),
+      /** A private link to claim an invited stay or a team place without SMS (PRP-24); a new one replaces the old. */
+      stayInviteLink: (id: string, rid: string) => request<InviteLink>(`/owner/hostels/${seg(id)}/residents/${seg(rid)}/invite-link`, { method: 'POST' }),
+      teamInviteLink: (id: string, mid: string) => request<InviteLink>(`/owner/hostels/${seg(id)}/team/${seg(mid)}/invite-link`, { method: 'POST' }),
+      /** Deposits for residents the owner added (PRP-20); a refund is final. */
+      deposits: (id: string) => request<OwnerDeposits>(`/owner/hostels/${seg(id)}/deposits`),
+      recordDeposit: (id: string, rid: string, input: DepositInput) =>
+        request<Deposit>(`/owner/hostels/${seg(id)}/residents/${seg(rid)}/deposit`, { method: 'PUT', body: input }),
+      refundDeposit: (id: string, rid: string, input: DepositRefundInput) =>
+        request<Deposit>(`/owner/hostels/${seg(id)}/residents/${seg(rid)}/deposit/refund`, { body: input }),
+      /** Expenses and a month's profit (PRP-21); the month defaults to this one. */
+      expenses: (id: string, month?: string) => request<HostelExpense[]>(`/owner/hostels/${seg(id)}/expenses`, { query: { month } }),
+      addExpense: (id: string, input: HostelExpenseInput) => request<HostelExpense>(`/owner/hostels/${seg(id)}/expenses`, { body: input }),
+      deleteExpense: (id: string, expenseId: string) => request<{ ok: true }>(`/owner/hostels/${seg(id)}/expenses/${seg(expenseId)}`, { method: 'DELETE' }),
+      profit: (id: string, month?: string) => request<MonthProfit>(`/owner/hostels/${seg(id)}/profit`, { query: { month } }),
       issues: () => request<IssueView[]>('/owner/issues'),
       issueSummary: () => request<OwnerIssueSummary>('/owner/issues/summary'),
       reports: () => request<{ id: string; targetType: string; targetId: string; reason: string; hostelName: string; createdAt: string }[]>('/owner/reports'),
@@ -281,14 +382,82 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
       partnerInfo: (id: string) => request<OwnerPartnerInfo>(`/owner/hostels/${seg(id)}/partner`),
       brandKit: (id: string) => request<BrandKit>(`/owner/hostels/${seg(id)}/brand-kit`),
     },
+    /** Partner offers (PRP-18): brands appear only once a deal is signed. */
+    offers: {
+      mine: () => request<OfferView[]>('/offers'),
+      claim: (id: string) => request<OfferClaim>(`/offers/${seg(id)}/claim`, { method: 'POST' }),
+    },
+    /** Finding a roommate (PRP-16): phones show only after both people accept. */
+    roommates: {
+      browse: () => request<RoommateCard[]>('/roommates'),
+      me: () => request<MyRoommateProfile>('/roommates/me'),
+      save: (input: RoommateProfileInput) => request<MyRoommateProfile>('/roommates/me', { method: 'PUT', body: input }),
+      remove: () => request<{ ok: true }>('/roommates/me', { method: 'DELETE' }),
+      pause: (paused: boolean) => request<MyRoommateProfile>('/roommates/me/pause', { body: { paused } }),
+      requests: () => request<RoommateRequestView[]>('/roommates/requests'),
+      ask: (profileId: string, note = '') => request<{ id: string }>(`/roommates/${seg(profileId)}/request`, { body: { note } }),
+      accept: (requestId: string) => request<{ ok: true }>(`/roommates/requests/${seg(requestId)}/accept`, { method: 'POST' }),
+      decline: (requestId: string) => request<{ ok: true }>(`/roommates/requests/${seg(requestId)}/decline`, { method: 'POST' }),
+      block: (profileId: string) => request<{ ok: true }>(`/roommates/${seg(profileId)}/block`, { method: 'POST' }),
+      report: (profileId: string, reason: string) => request<{ id: string }>(`/roommates/${seg(profileId)}/report`, { body: { reason } }),
+    },
+    /** Flats and rooms to rent (PRP-17): reviewed before going live; the address is never public. */
+    flats: {
+      search: (q: FlatSearch = {}) => request<FlatCard[]>('/flats', { query: q }),
+      get: (id: string) => request<FlatDetail>(`/flats/${seg(id)}`),
+      mine: () => request<MyFlats>('/flats/mine'),
+      create: (input: FlatInput) => request<MyFlat>('/flats', { body: input }),
+      update: (id: string, input: FlatUpdate) => request<MyFlat>(`/flats/${seg(id)}`, { method: 'PUT', body: input }),
+      renew: (id: string) => request<MyFlat>(`/flats/${seg(id)}/renew`, { method: 'POST' }),
+      withdraw: (id: string) => request<MyFlat>(`/flats/${seg(id)}/withdraw`, { method: 'POST' }),
+      ask: (id: string, input: { preferredDate: string; message?: string }) => request<{ id: string }>(`/flats/${seg(id)}/requests`, { body: input }),
+      accept: (requestId: string) => request<{ ok: true }>(`/flats/requests/${seg(requestId)}/accept`, { method: 'POST' }),
+      decline: (requestId: string) => request<{ ok: true }>(`/flats/requests/${seg(requestId)}/decline`, { method: 'POST' }),
+      report: (id: string, reason: string) => request<{ id: string }>(`/flats/${seg(id)}/report`, { body: { reason } }),
+    },
+    /** Shared homes (PRP-15): who paid, who owes whom. Records only; money moves in people's own UPI apps. */
+    households: {
+      mine: () => request<MyHouseholds>('/households'),
+      create: (input: HouseholdCreateInput) => request<HouseholdDetail>('/households', { body: input }),
+      get: (id: string) => request<HouseholdDetail>(`/households/${seg(id)}`),
+      invite: (id: string, input: HouseholdInviteInput) => request<HouseholdMember>(`/households/${seg(id)}/members`, { body: input }),
+      accept: (memberId: string) => request<HouseholdDetail>(`/households/invites/${seg(memberId)}/accept`, { method: 'POST' }),
+      decline: (memberId: string) => request<{ ok: true }>(`/households/invites/${seg(memberId)}/decline`, { method: 'POST' }),
+      leave: (id: string) => request<{ ok: true }>(`/households/${seg(id)}/leave`, { method: 'POST' }),
+      setUpi: (id: string, upiId: string | null) => request<HouseholdMember>(`/households/${seg(id)}/upi`, { method: 'PUT', body: { upiId } }),
+      addExpense: (id: string, input: ExpenseInput) => request<HouseholdExpense>(`/households/${seg(id)}/expenses`, { body: input }),
+      removeExpense: (id: string, expenseId: string) => request<{ ok: true }>(`/households/${seg(id)}/expenses/${seg(expenseId)}`, { method: 'DELETE' }),
+      recordPayment: (id: string, input: HouseholdPaymentInput) => request<HouseholdPayment>(`/households/${seg(id)}/payments`, { body: input }),
+      month: (id: string, month?: string) => request<HouseholdMonth>(`/households/${seg(id)}/month`, { query: { month } }),
+      setBudget: (id: string, category: ExpenseCategory, input: BudgetInput) =>
+        request<HouseholdBudget[]>(`/households/${seg(id)}/budgets/${seg(category)}`, { method: 'PUT', body: input }),
+      removeBudget: (id: string, category: ExpenseCategory) => request<HouseholdBudget[]>(`/households/${seg(id)}/budgets/${seg(category)}`, { method: 'DELETE' }),
+      insights: (id: string, month?: string) => request<HouseholdInsights>(`/households/${seg(id)}/insights`, { query: { month } }),
+      prices: (id: string, q?: string) => request<PriceBoardItem[]>(`/households/${seg(id)}/prices`, { query: { q } }),
+      notePrice: (id: string, input: PriceInput) => request<PriceQuote>(`/households/${seg(id)}/prices`, { body: input }),
+      removePrice: (id: string, priceId: string) => request<{ ok: true }>(`/households/${seg(id)}/prices/${seg(priceId)}`, { method: 'DELETE' }),
+      groupOrders: (id: string) => request<GroupOrder[]>(`/households/${seg(id)}/group-orders`),
+      openGroupOrder: (id: string, input: GroupOrderCreateInput) => request<GroupOrder>(`/households/${seg(id)}/group-orders`, { body: input }),
+      addOrderItem: (id: string, orderId: string, input: GroupOrderItemInput) =>
+        request<GroupOrder>(`/households/${seg(id)}/group-orders/${seg(orderId)}/items`, { body: input }),
+      removeOrderItem: (id: string, orderId: string, itemId: string) =>
+        request<GroupOrder>(`/households/${seg(id)}/group-orders/${seg(orderId)}/items/${seg(itemId)}`, { method: 'DELETE' }),
+      placeGroupOrder: (id: string, orderId: string, deliveryFee: number) =>
+        request<GroupOrderPlaced>(`/households/${seg(id)}/group-orders/${seg(orderId)}/place`, { body: { deliveryFee } }),
+      cancelGroupOrder: (id: string, orderId: string) => request<GroupOrder>(`/households/${seg(id)}/group-orders/${seg(orderId)}/cancel`, { method: 'POST' }),
+    },
     admin: {
-      stats: () => request<AdminStats>('/admin/stats'),
+      /** Staff get the work-queue counts only; `'revenue' in stats` tells the two apart. */
+      stats: () => request<AdminStats | StaffStats>('/admin/stats'),
       escalatedIssues: () => request<EscalatedIssue[]>('/admin/issues/escalated'),
       hostels: (filter: { status?: string; partnerStatus?: string; q?: string; recheck?: boolean; limit?: number; offset?: number } = {}) =>
         request<AdminHostel[]>('/admin/hostels', { query: filter }),
-      hostel: (id: string) => request<HostelDetail>(`/admin/hostels/${id}`),
-      approve: (id: string) => request<Hostel>(`/admin/hostels/${id}/approve`, { method: 'POST' }),
-      reject: (id: string, reason: string) => request<Hostel>(`/admin/hostels/${id}/reject`, { body: { reason } }),
+      /** Like `hostels`, with each one's photos and rooms: the review queue in one call. */
+      listingQueue: (filter: { status?: string; q?: string; limit?: number; offset?: number } = {}) =>
+        request<AdminListing[]>('/admin/listing-queue', { query: filter }),
+      hostel: (id: string) => request<TeamHostel<HostelDetail>>(`/admin/hostels/${id}`),
+      approve: (id: string) => request<TeamHostel>(`/admin/hostels/${id}/approve`, { method: 'POST' }),
+      reject: (id: string, reason: string) => request<TeamHostel>(`/admin/hostels/${id}/reject`, { body: { reason } }),
       verifyPartner: (id: string, platformFeePct: number, inspection?: { checklist: PartnerStandardId[]; note?: string }) =>
         request<Hostel>(`/admin/hostels/${id}/partner/verify`, { body: { platformFeePct, ...inspection } }),
       partnerApplications: (status?: 'applied' | 'verified' | 'rejected') =>
@@ -300,6 +469,22 @@ export function createApiClient(baseUrl: string, getToken: TokenSource = () => n
         request<ListingChange[]>('/admin/listing-changes', { query: filter }),
       recheckPartner: (id: string, checklist: PartnerStandardId[], note: string) =>
         request<AdminHostel>(`/admin/hostels/${seg(id)}/partner/recheck`, { body: { checklist, note } }),
+      brands: () => request<Brand[]>('/admin/brands'),
+      addBrand: (input: BrandInput) => request<Brand>('/admin/brands', { body: input }),
+      setBrandActive: (id: string, active: boolean) => request<Brand>(`/admin/brands/${seg(id)}`, { method: 'PATCH', body: { active } }),
+      offers: () => request<AdminOffer[]>('/admin/offers'),
+      addOffer: (input: OfferInput) => request<AdminOffer>('/admin/offers', { body: input }),
+      setOfferActive: (id: string, active: boolean) => request<AdminOffer>(`/admin/offers/${seg(id)}`, { method: 'PATCH', body: { active } }),
+      roommateReports: () => request<AdminRoommateReport[]>('/admin/roommate-reports'),
+      hideRoommate: (reportId: string) => request<{ ok: true }>(`/admin/roommate-reports/${seg(reportId)}/hide`, { method: 'POST' }),
+      dismissRoommateReport: (reportId: string) => request<{ ok: true }>(`/admin/roommate-reports/${seg(reportId)}/dismiss`, { method: 'POST' }),
+      flats: (status: FlatStatus = 'pending') => request<AdminFlat[]>('/admin/flats', { query: { status } }),
+      approveFlat: (id: string) => request<MyFlat>(`/admin/flats/${seg(id)}/approve`, { method: 'POST' }),
+      rejectFlat: (id: string, reason: string) => request<MyFlat>(`/admin/flats/${seg(id)}/reject`, { body: { reason } }),
+      flatVisited: (id: string) => request<MyFlat>(`/admin/flats/${seg(id)}/visited`, { method: 'POST' }),
+      flatReports: () => request<AdminFlatReport[]>('/admin/flat-reports'),
+      takeDownFlat: (reportId: string) => request<MyFlat>(`/admin/flat-reports/${seg(reportId)}/takedown`, { method: 'POST' }),
+      dismissFlatReport: (reportId: string) => request<{ ok: true }>(`/admin/flat-reports/${seg(reportId)}/dismiss`, { method: 'POST' }),
       setFee: (id: string, platformFeePct: number) => request<Hostel>(`/admin/hostels/${id}/fee`, { method: 'PATCH', body: { platformFeePct } }),
       foodPartners: () => request<FoodPartner[]>('/admin/food-partners'),
       addFoodPartner: (input: { name: string; cuisine?: string; logoUrl?: string | null; active?: boolean }) =>

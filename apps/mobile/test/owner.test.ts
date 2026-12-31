@@ -43,14 +43,25 @@ describe('plans and sections', () => {
 
   test('sections lock below their plan', () => {
     const locked = (p: 'free' | 'pro' | 'partner') => HOSTEL_SECTIONS.filter((s) => sectionLocked(s, { plan: p, effective: p })).map((s) => s.path);
-    expect(locked('free')).toEqual(['residents', 'rent', 'menu', 'kitchen']);
+    expect(locked('free')).toEqual(['residents', 'rent', 'money', 'menu', 'kitchen', 'team']);
     expect(locked('pro')).toEqual(['menu', 'kitchen']);
     expect(locked('partner')).toEqual([]);
   });
 
+  test('a manager and a warden see only their sections; the owner sees every one (PRP-23)', async () => {
+    const { sectionsFor } = await import('../lib/owner');
+    const paths = (a: Parameters<typeof sectionsFor>[0]) => sectionsFor(a).map((s) => s.path);
+    expect(paths('owner')).toEqual(HOSTEL_SECTIONS.map((s) => s.path));
+    expect(paths('manager')).toEqual(['residents', 'rent', 'community', 'menu', 'kitchen']);
+    expect(paths('warden')).toEqual(['residents', 'community', 'kitchen']);
+    // A warden can only read the register, so its row does not promise invites.
+    expect(sectionsFor('warden').find((s) => s.path === 'residents')?.hint).toBe('Who lives here, and since when');
+    expect(sectionsFor('manager').find((s) => s.path === 'residents')?.hint).toBe('Resident register with phone invites');
+  });
+
   test('a paused Partner keeps the menu and kitchen for its existing subscribers, not the Pro tools (M10)', () => {
     const paused = HOSTEL_SECTIONS.filter((s) => sectionLocked(s, { plan: 'partner', effective: 'free' })).map((s) => s.path);
-    expect(paused).toEqual(['residents', 'rent']);
+    expect(paused).toEqual(['residents', 'rent', 'money', 'team']);
   });
 
   const info = (plan: OwnerPlanInfo['plan'], partnerStatus: OwnerPlanInfo['partnerStatus'] = 'none') => ({ plan, partnerStatus });
@@ -139,9 +150,11 @@ describe('rooms, rent and months', () => {
     expect(roomNumbers({ monthlyRent: '9000', advanceAmount: '0', totalBeds: '0', bedsAvailable: '0' }).ok).toBe(false);
   });
 
-  test('rent rows default to paid in full today by UPI', () => {
+  test('an unpaid rent row starts empty, so saving it records nothing as paid', () => {
     const row = { residencyId: 'res_1', name: 'Ravi', phone: '9876543210', amountDue: 8000, amountPaid: 0, paidOn: null, method: null, note: '', status: 'unpaid' as const };
-    expect(rentDraft(row, '2026-10-24')).toEqual({ amountPaid: '8000', paidOn: '2026-10-24', method: 'upi', note: '' });
+    expect(rentDraft(row)).toEqual({ amountPaid: '', paidOn: '', method: 'upi', note: '' });
+    expect(rentInput({ ...rentDraft(row), note: 'Pays on the 5th' }, '2026-10')).toEqual({ ok: true, value: { month: '2026-10', amountPaid: 0, paidOn: null, method: 'upi', note: 'Pays on the 5th' } });
+    expect(rentDraft({ ...row, amountPaid: 3000, paidOn: '2026-10-02', method: 'cash', status: 'partial' })).toEqual({ amountPaid: '3000', paidOn: '2026-10-02', method: 'cash', note: '' });
     expect(rentInput({ amountPaid: '8000', paidOn: '2026-10-24', method: 'cash', note: '' }, '2026-10')).toEqual({ ok: true, value: { month: '2026-10', amountPaid: 8000, paidOn: '2026-10-24', method: 'cash', note: '' } });
     expect(rentInput({ amountPaid: '8000', paidOn: '24/10/2026', method: 'cash', note: '' }, '2026-10')).toEqual({ ok: false, error: expect.stringContaining('Paid on') });
     expect(rentInput({ amountPaid: 'abc', paidOn: '', method: 'cash', note: '' }, '2026-10').ok).toBe(false);

@@ -1,5 +1,5 @@
 import { type AdminPaymentException, dateLabel, FOOD_PLANS, OWNER_PLANS, PAYMENT_MODE_LABEL, phoneLabel, REFUND_REASON_LABEL, rupees } from '@hostels/shared';
-import { Stack } from 'expo-router';
+import { Stack, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { Text } from 'react-native';
 import { RoleGate } from '@/components/owner/Gate';
@@ -10,7 +10,9 @@ import { confirm, useAction } from '@/lib/ownerAction';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
 
-type Tab = 'overdue' | 'subs' | 'moves' | 'owner' | 'refunds';
+const TABS = ['overdue', 'subs', 'moves', 'owner', 'refunds'] as const;
+type Tab = (typeof TABS)[number];
+const isTab = (v: unknown): v is Tab => TABS.includes(v as Tab);
 
 export default function AdminBillingScreen() {
   return (
@@ -24,7 +26,8 @@ export default function AdminBillingScreen() {
 const Title = ({ children }: { children: ReactNode }) => <Text style={{ fontWeight: '600', color: theme.colors.text, flex: 1 }}>{children}</Text>;
 
 function AdminBilling() {
-  const [tab, setTab] = useState<Tab>('overdue');
+  const asked = useLocalSearchParams<{ tab?: string }>().tab;
+  const [tab, setTab] = useState<Tab>(isTab(asked) ? asked : 'overdue');
   const s = useLoad(async () => {
     const [subs, overdue, ownerBills, moves, refunds] = await Promise.all([
       api.admin.subscriptions(),
@@ -114,7 +117,6 @@ function RefundCard({ refund: r, onDone }: { refund: AdminPaymentException; onDo
         <>
           <Field label="Refund reference" value={note} onChangeText={setNote} placeholder="Razorpay refund id or how it was paid back" />
           <ErrorText>{a.error}</ErrorText>
-          <Notice>{a.ok}</Notice>
           <Button
             small
             variant="secondary"
@@ -129,6 +131,7 @@ function RefundCard({ refund: r, onDone }: { refund: AdminPaymentException; onDo
           />
         </>
       )}
+      <Notice>{a.ok}</Notice>
     </Card>
   );
 }

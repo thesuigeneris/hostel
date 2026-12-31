@@ -1,6 +1,6 @@
 import { REFUND_WITHIN_DAYS } from './pricing';
 import { istDate } from './time';
-import type { GenderType, NotCounted, PaymentException, PaymentExceptionReason, PaymentMode, SharingType } from './types';
+import type { GenderType, NotCounted, PaymentException, PaymentExceptionReason, PaymentMode, RentChangeNotice, SharingType } from './types';
 
 /** Display helpers shared by the website and the app. Dates are ISO `YYYY-MM-DD` strings in IST. */
 
@@ -64,6 +64,12 @@ export function notCountedLabel(n: NotCounted): string | null {
   return parts.length ? `Not counted: ${parts.join(' · ')} (no real money moved)` : null;
 }
 
+/** The result of generating a month's payouts, saying plainly when no real money came in to pay out. */
+export function payoutsGeneratedText(count: number, month: string): string {
+  if (!count) return `Nothing to pay out for ${monthLabel(month)}: no bills were paid through live Razorpay that month.`;
+  return `${count} ${count === 1 ? 'payout' : 'payouts'} for ${monthLabel(month)}`;
+}
+
 /** Why a payment could not be used, for the admin list. */
 export const REFUND_REASON_LABEL: Record<PaymentExceptionReason, string> = {
   bed_taken: 'Bed hold ran out and the bed was taken',
@@ -98,8 +104,24 @@ export function refundMessage(r: Pick<PaymentException, 'amount' | 'reason' | 's
   return `${what} We'll refund it to the account you paid from within ${REFUND_WITHIN_DAYS} days.`;
 }
 
+/** A hostel's address with its city, naming the city once when the owner already typed it into the address. */
+export function addressLabel(h: { address: string; area: string; city: string }): string {
+  const place = (h.address || h.area).trim().replace(/[,\s]+$/, '');
+  const city = h.city.trim();
+  if (!city || place.toLowerCase().endsWith(city.toLowerCase())) return place;
+  return place ? `${place}, ${city}` : city;
+}
+
 /** A person's phone for staff screens: "+91 98…", or what is left of it after they deleted their account. */
 export function phoneLabel(phone: string | null | undefined): string {
   if (!phone) return 'No number';
   return phone.startsWith('deleted:') ? 'Deleted account' : `+91 ${phone}`;
+}
+
+/** The notice of a changed rent, as the website and the app show it. */
+export function rentChangeText(c: RentChangeNotice) {
+  const day = dateLabel(c.from);
+  if (c.room === 'new') return `The rent of the room you are moving to changes from ${rupees(c.was)} to ${rupees(c.rent)} /month. You pay the new rent there from your bill of ${day}.`;
+  if (c.room === 'if_staying') return `If your move doesn't happen, your rent here is ${rupees(c.rent)} /month from your bill of ${day}, and ${rupees(c.was)} until then.`;
+  return `Your rent changes: you pay ${rupees(c.rent)} /month from your bill of ${day}, and ${rupees(c.was)} until then.`;
 }

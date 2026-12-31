@@ -3,7 +3,7 @@ import { awaitingReplySince, issueNeedsResponse } from '@hostels/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
-import { hostelIdsOwnedBy } from './access';
+import { hostelIdsFor } from './access';
 
 type IssueRow = Pick<typeof schema.issues.$inferSelect, 'id' | 'status' | 'createdAt' | 'acknowledgedAt'>;
 export type ResponseState = { needsResponse: boolean; awaitingReplySince: string | null };
@@ -13,6 +13,9 @@ export type ResponseState = { needsResponse: boolean; awaitingReplySince: string
  * comment or status move answers it; a reopen asks again, timed from the reopen. Read from the timeline, so it needs
  * no extra state on the issue. Only open issues can need a response, so only their timelines are read.
  */
+/** The update's author was on the hostel's team when they wrote it (PRP-23), so it answers for the hostel. */
+const byHostelTeam = sql`exists (select 1 from ${schema.hostelTeam} where ${schema.hostelTeam.hostelId} = ${schema.issues.hostelId} and ${schema.hostelTeam.userId} = ${schema.issueUpdates.authorId} and ${schema.hostelTeam.createdAt} <= ${schema.issueUpdates.createdAt} and (${schema.hostelTeam.removedAt} is null or ${schema.hostelTeam.removedAt} > ${schema.issueUpdates.createdAt}))`;
+
 export async function responseStates(rows: IssueRow[], now = clock.now()): Promise<Map<string, ResponseState>> {
   const out = new Map<string, ResponseState>();
   const open = rows.filter((r) => r.status === 'open');
@@ -24,7 +27,7 @@ export async function responseStates(rows: IssueRow[], now = clock.now()): Promi
     .select({
       issueId: u.issueId,
       reopenedAt: epochMs(sql`max(${u.createdAt}) filter (where ${u.toStatus} = 'open')`),
-      ownerRespondedAt: epochMs(sql`max(${u.createdAt}) filter (where ${u.authorId} = ${schema.hostels.ownerId})`),
+      ownerRespondedAt: epochMs(sql`max(${u.createdAt}) filter (where ${u.authorId} = ${schema.hostels.ownerId} or ${byHostelTeam})`),
     })
     .from(u)
     .innerJoin(schema.issues, eq(schema.issues.id, u.issueId))
@@ -48,7 +51,7 @@ export async function responseStates(rows: IssueRow[], now = clock.now()): Promi
 
 /** The count behind the owner's Issues tab badges: open issues waiting over a day for the hostel's answer. */
 export async function ownerIssueSummary(user: User): Promise<OwnerIssueSummary> {
-  const ids = await hostelIdsOwnedBy(user.id);
+  const ids = await hostelIdsFor(user, 'issues');
   if (!ids.length) return { needsResponse: 0, byHostel: {} };
   const i = schema.issues;
   const rows = await getDb()

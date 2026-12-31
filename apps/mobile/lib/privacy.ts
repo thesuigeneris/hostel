@@ -9,8 +9,10 @@ export function exportText(data: unknown): string {
 }
 
 /** What stops the delete button: null when the form is ready to send. */
-export function deleteFormProblem(confirm: string, password: string, hasPassword: boolean): string | null {
+export function deleteFormProblem(confirm: string, password: string, hasPassword: boolean, code = ''): string | null {
   if (confirm.trim() !== 'DELETE') return 'Type DELETE to confirm.';
   if (hasPassword && !password) return 'Enter your password.';
+  // No password to check, so the code we text is the proof it's you.
+  if (!hasPassword && !code.trim()) return 'Send a code to your phone and enter it.';
   return null;
 }

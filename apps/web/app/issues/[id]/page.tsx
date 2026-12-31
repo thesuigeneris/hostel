@@ -122,8 +122,7 @@ export default async function IssuePage({ params, searchParams }: Props) {
         {issue.updates.map((u) => (
           <li key={u.id} className="rounded-2xl border border-line bg-surface p-4 text-sm">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-medium">{u.author}</span>
-              {u.byOwner && <Badge tone="green">Hostel</Badge>}
+              <span className={u.byOwner ? 'font-medium text-brand' : 'font-medium'}>{u.author}</span>
               {u.isNew && <Badge tone="info">New</Badge>}
               {u.toStatus && <span className="text-ink-muted">moved it to <StatusBadge kind="issue" status={u.toStatus} /></span>}
               <span className="text-xs text-ink-muted">{timeAgo(u.createdAt)}</span>

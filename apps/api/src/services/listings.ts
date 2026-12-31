@@ -1,6 +1,9 @@
 import type {
+  HostelAccess,
+  Hostel,
   HostelDetail,
   HostelUpdateInput,
+  PublicHostelDetail,
   RatingBreakdown,
   RoomTypeUpdateInput,
   TransparencyStats,
@@ -20,17 +23,19 @@ import {
 } from '@hostels/shared';
 import { and, asc, desc, eq, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
-import { countsTowardRating } from './review-rating';
-import { getDb, schema } from '../db';
+import { countsTowardRating } from '../db/hostel-ratings';
+import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { claimUpload } from '../lib/uploads';
-import { isBookable, ownedHostel, planFor } from './access';
+import { isBookable, ownedHostel, planFor, teamRoleAt } from './access';
+import { plansEatingAt } from './food-plan-state';
 import { toHostel, toPhoto, toRoomType } from './mappers';
 import { recordMaterialEdit } from './listing-changes';
+import { notifyRentRise } from './notification-events';
 import { closeApplication, openApplication } from './partners';
-import { switchPlan } from './plans';
+import { switchPlan } from './plan-switch';
 
 export function slugify(value: string): string {
   return value
@@ -79,11 +84,17 @@ export async function updateHostel(user: User, hostelId: string, patch: HostelUp
   return getDb().transaction(async (tx) => {
     // Locked, so the trail of a live listing's edits records what each save really replaced (edge case O3).
     const [before] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, h.id)).for('update');
-    const [row] = await tx
-      .update(schema.hostels)
-      .set({ ...patch, ...(before!.status === 'rejected' ? { status: 'draft' as const, rejectionReason: null } : {}) })
-      .where(eq(schema.hostels.id, h.id))
-      .returning();
+    const fields = { ...patch, ...(before!.status === 'rejected' ? { status: 'draft' as const, rejectionReason: null } : {}) };
+    if (!Object.keys(fields).length) return toHostel(before!);
+    if (before!.foodAvailable && patch.foodAvailable === false) {
+      // The row lock above makes a new plan, food change or move with food wait for this save (they read it shared).
+      const eating = await plansEatingAt(tx, h.id);
+      if (eating) {
+        const who = eating === 1 ? '1 resident has' : `${eating} residents have`;
+        throw new AppError('invalid_state', `${who} food on their plan here, now or after a move or plan change. Food can be turned off once their plans are without food, so nobody is billed for meals that aren't served.`, 409);
+      }
+    }
+    const [row] = await tx.update(schema.hostels).set(fields).where(eq(schema.hostels.id, h.id)).returning();
     await recordMaterialEdit(tx, before!, row!, user.id);
     return toHostel(row!);
   });
@@ -169,26 +180,43 @@ export async function updateRoomType(user: User, roomTypeId: string, patch: Room
   );
   const rt = schema.roomTypes;
   return getDb().transaction(async (tx) => {
+    // Wait for any booking that is taking a bed right now, so the held count below includes it.
+    const [locked] = await tx.select().from(rt).where(eq(rt.id, room.id)).for('update');
+    const rentChange = patch.monthlyRent !== undefined && patch.monthlyRent !== locked!.monthlyRent ? { rentBefore: locked!.monthlyRent, rentAfter: patch.monthlyRent } : null;
     if (dTotal === 0 && dFree === 0) {
-      const [row] = Object.keys(fields).length
-        ? await tx.update(rt).set(fields).where(eq(rt.id, room.id)).returning()
-        : await tx.select().from(rt).where(eq(rt.id, room.id));
+      if (!Object.keys(fields).length) return toRoomType(locked!);
+      const [row] = await tx.update(rt).set(fields).where(eq(rt.id, room.id)).returning();
+      // After the update: residents are told the rent their bills will show, read from the room as it now is.
+      if (rentChange) await recordRentChange(tx, room.id, rentChange);
       return toRoomType(row!);
     }
-    // Wait for any booking that is taking a bed right now, so the held count below includes it.
-    await tx.select({ id: rt.id }).from(rt).where(eq(rt.id, room.id)).for('update');
+    if (patch.saveId && locked!.lastSaveId === patch.saveId) return toRoomType(locked!);
     const total = sql`(${rt.totalBeds} + ${dTotal})`;
     const free = sql`(${rt.bedsAvailable} + ${dFree})`;
     const [row] = await tx
       .update(rt)
-      .set({ ...fields, totalBeds: total, bedsAvailable: free, bedsUpdatedAt: clock.now() })
+      .set({ ...fields, totalBeds: total, bedsAvailable: free, bedsUpdatedAt: clock.now(), lastSaveId: patch.saveId ?? null })
       .where(and(eq(rt.id, room.id), sql`${total} >= 1`, sql`${free} >= 0`, sql`${total} - ${free} >= ${heldBeds(room.id)}`))
       .returning();
-    if (row) return toRoomType(row);
+    if (row) {
+      if (rentChange) await recordRentChange(tx, room.id, rentChange);
+      return toRoomType(row);
+    }
     const [now] = await tx.select().from(rt).where(eq(rt.id, room.id));
     const [counted] = await tx.execute<{ held: number }>(sql`select ${heldBeds(room.id)} as held`);
     throw bedChangeRefused(now!.totalBeds + dTotal, now!.bedsAvailable + dFree, counted!.held, now!.bedsAvailable);
   });
+}
+
+/**
+ * Kept so residents with a plan get notice of a rise (services/plan-rent.ts). Written while the room's row is held, after
+ * the room's new rent is saved.
+ */
+async function recordRentChange(tx: Tx, roomTypeId: string, change: { rentBefore: number; rentAfter: number }) {
+  const id = newId('rch');
+  await tx.insert(schema.rentChanges).values({ id, roomTypeId, ...change, changedOn: clock.today(), createdAt: clock.now() });
+  // Residents there hear of a rise outside the app too, with the bill it first reaches.
+  await notifyRentRise(tx, { id, roomTypeId, ...change });
 }
 
 function bedChangeRefused(total: number, free: number, held: number, freeNow: number) {
@@ -429,19 +457,35 @@ export async function hostelDetail(hostel: typeof schema.hostels.$inferSelect): 
   };
 }
 
-export async function publicHostelBySlug(slug: string) {
+/** A live hostel's row by its slug; anything else is not found. */
+export async function liveHostelRow(slug: string) {
   const [h] = await getDb()
     .select()
     .from(schema.hostels)
     .where(and(eq(schema.hostels.slug, slug), eq(schema.hostels.status, 'live')));
   if (!h) throw notFound('Hostel');
-  return hostelDetail(h);
+  return h;
+}
+
+export async function publicHostelBySlug(slug: string): Promise<PublicHostelDetail> {
+  // The commission we negotiated and the admin's decline note are not the public's business.
+  const { platformFeePct: _fee, rejectionReason: _note, ...publicFields } = await hostelDetail(await liveHostelRow(slug));
+  return publicFields;
+}
+
+/** The signed-in owner's hostels, oldest first. */
+export async function ownerHostels(user: User): Promise<Hostel[]> {
+  const rows = await getDb().select().from(schema.hostels).where(eq(schema.hostels.ownerId, user.id)).orderBy(asc(schema.hostels.createdAt));
+  return rows.map(toHostel);
 }
 
 export async function ownerHostelDetail(user: User, hostelId: string) {
   const h = await ownedHostel(user, hostelId);
-  const [detail, plan] = await Promise.all([hostelDetail(h), planFor(h.id)]);
-  return { ...detail, plan };
+  const [detail, plan, role] = await Promise.all([hostelDetail(h), planFor(h.id), h.ownerId === user.id ? null : teamRoleAt(user, h.id)]);
+  // Who is looking decides which parts of the workspace the screens show (PRP-23).
+  const access: HostelAccess | null = h.ownerId === user.id ? 'owner' : user.role === 'admin' ? 'admin' : role;
+  if (!access) throw notFound('Hostel');
+  return { ...detail, plan, access };
 }
 
 export async function listAreas() {

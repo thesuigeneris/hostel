@@ -12,6 +12,11 @@ const SESSION_COOKIE = 'hostels_session';
 // and later sign-ins reuse that session.
 const sessions = new Map<string, string>();
 
+/** Chooses every required review score, since a new review form starts unscored. */
+export async function scoreReview(page: Page, score: string) {
+  for (const name of ['rating', 'cleanliness', 'safety', 'responsiveness']) await page.locator(`select[name=${name}]`).selectOption(score);
+}
+
 /** Opens a new browser context signed in as `phone`, landing on `next` (default: the role's home). */
 export async function signIn(browser: Browser, phone: string, opts: { owner?: boolean; name?: string; next?: string } = {}): Promise<Page> {
   const context = await browser.newContext();

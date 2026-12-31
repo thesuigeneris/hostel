@@ -1,9 +1,10 @@
 import { SubmitButton } from '@/components/SubmitButton';
 import { Card, Field, Flash, Input, PageHeader, StatusBadge, Table, Td } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireAdmin } from '@/lib/api';
 import { addFoodPartnerAction, toggleFoodPartnerAction } from '../actions';
 
 export default async function AdminFood({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
+  await requireAdmin('/admin/food');
   const q = await searchParams;
   const partners = await (await api()).admin.foodPartners();
   return (

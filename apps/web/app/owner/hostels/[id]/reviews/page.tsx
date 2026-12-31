@@ -5,7 +5,7 @@ import { Upsell } from '@/components/Upsell';
 import { Back, Badge, Card, cx, Empty, Flash, focusRing, Stars, Textarea } from '@/components/ui';
 import { api } from '@/lib/api';
 import { dateLabel, monthLabel, reviewSource } from '@/lib/format';
-import { hasPlan, ownerHostel } from '@/lib/owner';
+import { hasPlan, ownerOnlyHostel } from '@/lib/owner';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string; page?: string }> };
 
@@ -15,7 +15,7 @@ export default async function OwnerReviewsPage({ params, searchParams }: Props) 
   const { id } = await params;
   const q = await searchParams;
   const page = Math.max(1, Math.min(500, Number.parseInt(q.page ?? '1', 10) || 1));
-  const h = await ownerHostel(id);
+  const h = await ownerOnlyHostel(id);
   const reviews = await (await api()).owner.reviews(id, page);
   const canReply = hasPlan(h.plan.effective, 'pro');
   const path = `/owner/hostels/${id}/reviews${page > 1 ? `?page=${page}` : ''}`;

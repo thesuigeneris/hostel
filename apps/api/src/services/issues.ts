@@ -6,7 +6,7 @@ import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { AppError, forbidden, notFound } from '../lib/errors';
 import { claimUpload, photoUrl } from '../lib/uploads';
-import { hostelIdsOwnedBy, requireMember } from './access';
+import { hostelIdsFor, hostelVoice, requireMember, teamHistory, teamSpanAt } from './access';
 import { lastSeen, markSeen, unreadCounts } from './issue-reads';
 import { type ResponseState, responseStates } from './issue-response';
 
@@ -141,9 +141,9 @@ export async function myIssues(user: User) {
   return decorate(user, rows, () => false, (hostelId) => !here.has(hostelId));
 }
 
-/** Every issue across the owner's hostels, open ones first. */
+/** Every issue across the owner's hostels (and those their hostel team role covers), open ones first. */
 export async function ownerIssues(user: User) {
-  const ids = await hostelIdsOwnedBy(user.id);
+  const ids = await hostelIdsFor(user, 'issues');
   if (!ids.length) return [];
   const rows = await getDb()
     .select()
@@ -184,13 +184,15 @@ export async function issueDetail(user: User, issueId: string) {
     .leftJoin(schema.users, eq(schema.users.id, schema.issueUpdates.authorId))
     .where(eq(schema.issueUpdates.issueId, issueId))
     .orderBy(asc(schema.issueUpdates.createdAt), asc(schema.issueUpdates.id));
+  const team = await teamHistory([hostel.id]);
   return {
     ...decorated!,
     // Read now: the count that brought them here is cleared (the timeline still marks what was new).
     unreadUpdates: 0,
     updates: updates.map(({ update, authorName, authorRole }) => {
       const bySystem = update.authorId === null;
-      const byOwner = !bySystem && update.authorId === hostel.ownerId;
+      const span = teamSpanAt(team, hostel.id, update.authorId, update.createdAt);
+      const byOwner = !bySystem && (update.authorId === hostel.ownerId || !!span);
       const byTeam = !bySystem && !byOwner && authorRole === 'admin';
       // Other residents see "Resident" for anyone but the hostel and our team: comments never reveal who reported.
       const visible = isOwner || update.authorId === user.id;
@@ -200,7 +202,7 @@ export async function issueDetail(user: User, issueId: string) {
         fromStatus: update.fromStatus,
         toStatus: update.toStatus,
         createdAt: update.createdAt.toISOString(),
-        author: bySystem ? 'Automatic' : byOwner ? 'Hostel' : byTeam ? 'Hostels team' : visible ? publicFirstName(authorName) : 'Resident',
+        author: bySystem ? 'Automatic' : byOwner ? hostelVoice(span, publicFirstName) : byTeam ? 'Hostels team' : visible ? publicFirstName(authorName) : 'Resident',
         byOwner,
         bySystem,
         isNew: seenBefore !== null && update.authorId !== user.id && update.createdAt > seenBefore,
@@ -228,7 +230,8 @@ export async function updateIssue(user: User, issueId: string, input: { status?:
   if (input.from && input.from !== issue.status) throw changed();
   // Only the hostel answering counts as its response (the public response time and "needs response"). An admin acts
   // with the owner's powers, but their comments and moves show as the Hostels team's, never as the hostel's.
-  const byHostel = hostel.ownerId === user.id;
+  // A manager or warden on the hostel's team answers for it too (PRP-23); an admin never does.
+  const byHostel = hostel.ownerId === user.id || (isOwner && user.role !== 'admin');
   const now = clock.now();
   const set: Partial<IssueRow> = {};
   const to = input.status;

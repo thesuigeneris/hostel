@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { apiGet, DEMO_TENANT, publicGet, signIn } from './helpers';
+import { apiGet, DEMO_TENANT, publicGet, scoreReview, signIn } from './helpers';
 
 /**
  * Seeker and resident details: review cards (how the stay was confirmed, stay dates, sub-ratings, dated
@@ -78,7 +78,7 @@ test('a resident edits their own review in place', async ({ browser }) => {
 
   const resident = await signIn(browser, REVIEWER, { next: `/stay/${home.id}?tab=review` });
   await expect(resident.getByRole('heading', { name: 'Review your stay' })).toBeVisible();
-  await resident.locator('select[name=rating]').selectOption('4');
+  await scoreReview(resident, '4');
   await resident.locator('textarea[name=body]').fill(first);
   await resident.getByRole('button', { name: 'Post review' }).click();
   await expect(resident.getByText('Thanks! Your review is live.')).toBeVisible();

@@ -1,30 +1,35 @@
 import 'server-only';
-import { ApiError, createApiClient, type User } from '@hostels/shared';
+import { ApiError, type AuthSession, createApiClient, type User } from '@hostels/shared';
 import { unstable_cache } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { cache } from 'react';
+import { pickVisitorAddress, visitorHeaders } from './visitor';
 
 export const SESSION_COOKIE = 'hostels_session';
 export const API_URL = process.env.API_URL ?? 'http://localhost:4000';
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000';
 
-/**
- * The visitor's network address: the last X-Forwarded-For entry, which Caddy writes in production (and Next.js fills
- * with the connection's address when nothing is in front). The API counts its limits per address for people who are
- * signed out, and believes this header only when it runs with TRUST_PROXY=1, so every call this server makes for a
- * visitor carries it; otherwise all visitors would share the limits of this one server.
- */
-export async function visitorAddress(): Promise<string | null> {
-  const forwarded = (await headers()).get('x-forwarded-for');
-  return forwarded?.split(',').map((s) => s.trim()).filter(Boolean).pop() ?? null;
+/** The one place the session cookie is written, and the one place a sign-in decides where to land. */
+export async function startSession(session: AuthSession, next: string): Promise<string> {
+  (await cookies()).set(SESSION_COOKIE, session.token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    expires: new Date(session.expiresAt),
+  });
+  const role = session.user.role;
+  const home = role === 'admin' || role === 'staff' ? '/admin' : role === 'owner' ? '/owner' : '/account';
+  return next || home;
 }
 
-function withVisitor(init: RequestInit | undefined, address: string | null): HeadersInit {
-  const h = new Headers(init?.headers);
-  if (address) h.set('X-Forwarded-For', address);
-  return h;
+/** The visitor's network address, as `lib/visitor.ts` explains. */
+export async function visitorAddress(): Promise<string | null> {
+  return pickVisitorAddress(await headers());
 }
+
+const withVisitor = (init: RequestInit | undefined, address: string | null): HeadersInit => visitorHeaders(init?.headers, address);
 
 /** API client for server components and actions. The session token lives in an httpOnly cookie and never reaches the browser. */
 export async function api() {
@@ -89,16 +94,19 @@ export function publicApi(revalidate = 60) {
   return createApiClient(API_URL, () => null, (input, init) => fetch(input, { ...init, next: { revalidate, tags: [PUBLIC_DATA_TAG] } }));
 }
 
-export const currentUser = cache(async (): Promise<User | null> => {
+/** The signed-in user, and whether the API refused the session cookie because the session expired or was ended elsewhere. */
+export const sessionCheck = cache(async (): Promise<{ user: User | null; refused: boolean }> => {
   const jar = await cookies();
-  if (!jar.get(SESSION_COOKIE)) return null;
+  if (!jar.get(SESSION_COOKIE)) return { user: null, refused: false };
   try {
-    return await (await api()).me.get();
+    return { user: await (await api()).me.get(), refused: false };
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) return null;
+    if (e instanceof ApiError && e.status === 401) return { user: null, refused: true };
     throw e;
   }
 });
+
+export const currentUser = cache(async (): Promise<User | null> => (await sessionCheck()).user);
 
 /** Redirects to login unless signed in with one of the roles (admins pass every check). */
 export async function requireUser(path: string, ...roles: User['role'][]): Promise<User> {
@@ -109,6 +117,13 @@ export async function requireUser(path: string, ...roles: User['role'][]): Promi
     redirect(`/login?next=${encodeURIComponent(path)}${expired ? '&expired=1' : ''}`);
   }
   if (roles.length && user.role !== 'admin' && !roles.includes(user.role)) redirect(`/login?next=${encodeURIComponent(path)}&role=${roles[0]}`);
+  return user;
+}
+
+/** For admin-only console pages: staff go back to their overview; anyone else is asked to log in. */
+export async function requireAdmin(path: string): Promise<User> {
+  const user = await requireUser(path, 'admin', 'staff');
+  if (user.role !== 'admin') redirect('/admin');
   return user;
 }
 

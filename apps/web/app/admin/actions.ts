@@ -1,8 +1,8 @@
 'use server';
 
-import { ApiError, moderationReason, type PartnerStandardId } from '@hostels/shared';
+import { ApiError, moderationReason, type PartnerStandardId, payoutsGeneratedText } from '@hostels/shared';
 import { revalidatePath } from 'next/cache';
-import { num, run, safePath, str } from '@/lib/actions';
+import { num, run, safePath, str, withParam } from '@/lib/actions';
 import { api } from '@/lib/api';
 
 const back = (form: FormData, fallback = '/admin') => safePath(str(form, '_back'), fallback);
@@ -54,7 +54,8 @@ export async function toggleFoodPartnerAction(form: FormData) {
 }
 export async function generatePayoutsAction(form: FormData) {
   const month = str(form, 'month');
-  await run(`/admin/payouts?month=${month}`, async () => (await api()).admin.generatePayouts(month), { ok: 'Payouts generated' });
+  const back = `/admin/payouts?month=${month}`;
+  await run(back, async () => (await api()).admin.generatePayouts(month), { to: (rows) => withParam(back, 'ok', payoutsGeneratedText(rows.length, month)) });
 }
 export async function markPayoutPaidAction(form: FormData) {
   await run(back(form, '/admin/payouts'), async () => (await api()).admin.markPayoutPaid(str(form, 'id')), { ok: 'Marked as paid' });

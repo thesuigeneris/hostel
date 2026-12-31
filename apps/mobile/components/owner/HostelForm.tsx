@@ -11,9 +11,12 @@ import { PinPicker } from './PinPicker';
 export function HostelForm({ hostel, submitLabel, busy, onSubmit }: { hostel?: Hostel | null; submitLabel: string; busy?: boolean; onSubmit: (input: HostelInput) => void }) {
   const [d, setD] = useState<HostelDraft>(() => draftFromHostel(hostel));
   const [err, setErr] = useState<string | null>(null);
+  // A new listing starts on the city centre, so it cannot be sent until the owner has placed the pin themselves.
+  const [pinned, setPinned] = useState(!!hostel);
   const set = <K extends keyof HostelDraft>(k: K, v: HostelDraft[K]) => setD((x) => ({ ...x, [k]: v }));
 
   function submit() {
+    if (!pinned) return setErr('Map pin: tap the map, drag the pin to your gate, or use your current location.');
     const r = draftToInput(d);
     if (!r.ok) return setErr(r.error);
     setErr(null);
@@ -34,7 +37,14 @@ export function HostelForm({ hostel, submitLabel, busy, onSubmit }: { hostel?: H
       <View style={{ gap: theme.spacing.xs }}>
         <Text style={{ fontSize: 14, fontWeight: '600', color: theme.colors.text }}>Pin the location</Text>
         <Muted>Tap the map or drag the pin to your gate. Tenants searching nearby find you by this point.</Muted>
-        <PinPicker lat={d.lat} lng={d.lng} onChange={(lat, lng) => setD((x) => ({ ...x, lat, lng }))} />
+        <PinPicker
+          lat={d.lat}
+          lng={d.lng}
+          onChange={(lat, lng) => {
+            setPinned(true);
+            setD((x) => ({ ...x, lat, lng }));
+          }}
+        />
       </View>
 
       <View style={{ gap: theme.spacing.xs }}>

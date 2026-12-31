@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ISODate } from './time';
-import type { Hostel, OwnerInvoice, OwnerPlanTier, PartnerStatus } from './types';
+import type { Hostel, HostelPhoto, OwnerInvoice, OwnerPlanTier, PartnerStatus, RoomType } from './types';
 
 // ---------------------------------------------------------------------------
 // Partner brand standards: what our team checks in person before a hostel carries the brand.
@@ -36,7 +36,7 @@ export const partnerChecklistSchema = z.object({
 
 /** Verifying records the inspection; when a checklist is sent it must cover every standard that applies. */
 export const partnerVerifySchema = z.object({
-  platformFeePct: z.coerce.number().min(0).max(50).default(10),
+  platformFeePct: z.coerce.number<number>().min(0).max(50).default(10),
   checklist: z.array(z.enum(PARTNER_STANDARD_IDS)).max(PARTNER_STANDARDS.length).optional(),
   note: z.string().trim().max(1000).optional(),
 });
@@ -124,6 +124,18 @@ export const AUDIT_ACTIONS = [
   'payment.refunded',
   'jobs.run',
   'owner.admin_action',
+  'brand.add',
+  'brand.update',
+  'offer.add',
+  'offer.update',
+  'roommate.hide',
+  'roommate.dismiss',
+  'flat.approve',
+  'flat.reject',
+  'flat.visited',
+  'flat.takedown',
+  'flat.dismiss',
+  'team.action',
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 
@@ -150,6 +162,18 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'payment.refunded': 'Payment refunded',
   'jobs.run': 'Jobs run',
   'owner.admin_action': "Acted in an owner's workspace",
+  'brand.add': 'Partner brand added',
+  'brand.update': 'Partner brand switched on or off',
+  'offer.add': 'Offer added',
+  'offer.update': 'Offer switched on or off',
+  'roommate.hide': 'Roommate profile hidden',
+  'roommate.dismiss': 'Roommate report dismissed',
+  'flat.approve': 'Flat or room approved',
+  'flat.reject': 'Flat or room not approved',
+  'flat.visited': 'Flat or room visited by our team',
+  'flat.takedown': 'Flat or room taken down after a report',
+  'flat.dismiss': 'Flat or room report dismissed',
+  'team.action': 'Change by a hostel’s manager or warden',
 };
 
 // ---------------------------------------------------------------------------
@@ -215,8 +239,14 @@ export const MATERIAL_LISTING_FIELDS = {
 } as const;
 export type MaterialListingField = keyof typeof MATERIAL_LISTING_FIELDS;
 
-/** A hostel as admins see it: with the partner re-check flag (set when a verified partner moved). */
-export type AdminHostel = Hostel & { partnerRecheckSince: string | null };
+/** A hostel in the team console. The fee is null for staff, who never see what we charge (PRP-13). */
+export type TeamHostel<T extends Hostel = Hostel> = Omit<T, 'platformFeePct'> & { platformFeePct: number | null };
+
+/** A hostel as the team sees it: with the partner re-check flag (set when a verified partner moved). */
+export type AdminHostel = TeamHostel & { partnerRecheckSince: string | null };
+
+/** A hostel in the review queue, with what a reviewer looks at. */
+export type AdminListing = AdminHostel & { photos: HostelPhoto[]; roomTypes: RoomType[] };
 
 export type ListingChange = {
   id: string;

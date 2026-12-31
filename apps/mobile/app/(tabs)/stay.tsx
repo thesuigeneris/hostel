@@ -10,21 +10,23 @@ import {
   rupees,
   SHARING_LABEL,
   weekday,
+  rentChangeText,
 } from '@hostels/shared';
-import { router } from 'expo-router';
-import { useState } from 'react';
+import { router } from '@/lib/router';
+import { useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Badge, Button, Card, Empty, ErrorState, ErrorText, H2, Loading, Notice, P, Row, Screen, StatusBadge } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
 import { openPayment } from '@/lib/pay';
-import { newUpdatesAt } from '@/lib/signals';
+import { hasUnseenRent, newUpdatesAt } from '@/lib/signals';
 import { groupStays, skipControl } from '@/lib/stay';
 import { theme } from '@/lib/theme';
-import { useLoad } from '@/lib/useLoad';
+import { useClearOnLeave } from '@/lib/useClearOnLeave';
+import { useLoad, useReloadOnReturn } from '@/lib/useLoad';
 
-type Data = { mine: MySubscription | null; menu: MyMenu | null; invoices: Invoice[]; stays: MyResidency[]; myIssues: IssueView[] };
+type Data = { mine: MySubscription | null; menu: MyMenu | null; invoices: Invoice[]; stays: MyResidency[]; myIssues: IssueView[]; userId: string };
 
 const lifeTab = (hostelId: string, tab: string) => router.push({ pathname: '/home/[hostelId]', params: { hostelId, tab } });
 
@@ -41,13 +43,19 @@ export default function MyStay() {
     ]);
     const active = mine?.subscription.status === 'active';
     const menu = active && mine.subscription.mealPlan !== 'none' ? await api.me.menu(7).catch(() => null) : null;
-    return { mine, menu, invoices, stays, myIssues };
+    return { mine, menu, invoices, stays, myIssues, userId: user.id };
   }, [user?.id]);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  useClearOnLeave(setActionError, setOk);
+  useReloadOnReturn(reload);
+  const inFlight = useRef(false);
 
   async function act(key: string, fn: () => Promise<unknown>, done?: string) {
+    // One change at a time: a second tap, or another button, waits until this one has finished.
+    if (inFlight.current) return;
+    inFlight.current = true;
     setBusyKey(key);
     setActionError(null);
     setOk(null);
@@ -60,11 +68,14 @@ export default function MyStay() {
       // The screen may be out of date (answered elsewhere, cut-off passed): show what is true now.
       await reload();
     } finally {
+      inFlight.current = false;
       setBusyKey(null);
     }
   }
 
-  if (!ready || (user && loading)) return <Loading />;
+  // Data loaded for someone else, such as before this person logged in, is not shown while theirs loads.
+  const stale = !!user && data?.userId !== user.id;
+  if (!ready || (user && loading) || (stale && !error)) return <Loading />;
   if (!user) {
     return (
       <Screen>
@@ -73,7 +84,7 @@ export default function MyStay() {
       </Screen>
     );
   }
-  if (!data) return <Screen refreshing={refreshing} onRefresh={refresh}><ErrorState message={error} onRetry={reload} /></Screen>;
+  if (!data || stale) return <Screen refreshing={refreshing} onRefresh={refresh}><ErrorState message={error} onRetry={reload} /></Screen>;
   const { mine, menu, invoices, stays } = data;
   const sub = mine?.subscription;
   const due = invoices.find((i) => i.status === 'due');
@@ -90,7 +101,7 @@ export default function MyStay() {
         <Card tone="food">
           <Text style={{ fontWeight: '700', color: theme.colors.text }}>{due.isOverdue ? 'Your bill is overdue' : 'A bill is ready'}</Text>
           <P>{rupees(due.totalAmount)} for {dateLabel(due.periodStart)} – {dateLabel(due.periodEnd)}, due {dateLabel(due.dueDate)}</P>
-          <Button title={`Pay ${rupees(due.totalAmount)}`} variant="food" busy={busyKey === `pay${due.id}`} onPress={() => pay(due)} />
+          <Button title={`Pay ${rupees(due.totalAmount)}`} variant="food" busy={busyKey === `pay${due.id}`} disabled={!!busyKey} onPress={() => pay(due)} />
           <P muted>Payment opens in your browser. Pull down to refresh when you're back.</P>
         </Card>
       )}
@@ -130,8 +141,30 @@ export default function MyStay() {
             <StatusBadge status={sub.status} />
           </Row>
           <P>{mine.hostel.area} · {SHARING_LABEL[mine.roomType.sharing]} · {FOOD_PLANS[sub.mealPlan].label}{sub.mealPlan !== 'none' ? ` (${sub.diet})` : ''}</P>
-          <P muted>Member since {dateLabel(sub.startDate)} · this period {dateLabel(mine.currentPeriod.start)} – {dateLabel(mine.currentPeriod.end)} · rent {rupees(mine.roomType.monthlyRent)} /month</P>
-          {sub.cancelAt && <Badge label={`Ends ${dateLabel(sub.cancelAt)} · no more bills`} tone="food" />}
+          <P muted>Member since {dateLabel(sub.startDate)} · this period {dateLabel(mine.currentPeriod.start)} – {dateLabel(mine.currentPeriod.end)} · rent {rupees(mine.rent)} /month</P>
+          {mine.rentChanges.map((c) => (
+            <Card key={`${c.room} ${c.from}`} tone="brand">
+              <P>{rentChangeText(c)}</P>
+            </Card>
+          ))}
+          {sub.cancelAt && <Badge label={`Ends ${dateLabel(sub.cancelAt)} · ${sub.endReason === 'unpaid' ? 'unpaid bills' : 'no more bills'}`} tone="food" />}
+          {sub.endReason === 'unpaid' && <P>The hostel ended your plan for unpaid bills. Pay every overdue bill by that day and your plan goes on.</P>}
+          {sub.status === 'active' && sub.endReason === 'unpaid' && (
+            <Row>
+              <Button
+                small
+                variant="ghost"
+                title="Leave anyway"
+                busy={busyKey === 'cancel'}
+                disabled={!!busyKey}
+                onPress={() =>
+                  confirm('Leave on that day anyway?', "Paying what you owe then settles it and won't keep your plan.", () =>
+                    act('cancel', () => api.me.cancelSubscription(), 'Your plan ends on that day.'),
+                  )
+                }
+              />
+            </Row>
+          )}
           {sub.status === 'pending' && due && <P>Pay the first bill to confirm your bed. Unpaid holds are released after 30 minutes.</P>}
           {mine.cancelledMove && (
             <Card tone="brand">
@@ -153,6 +186,7 @@ export default function MyStay() {
                   variant="secondary"
                   title="Cancel move"
                   busy={busyKey === 'move'}
+                  disabled={!!busyKey}
                   onPress={() =>
                     confirm('Cancel this move?', 'The bed held for you there is released.', () => act('move', () => api.me.cancelMove(mine.scheduledMove!.id), 'Move cancelled'), 'Cancel move')
                   }
@@ -174,6 +208,7 @@ export default function MyStay() {
                 variant="secondary"
                 title="Keep my current plan"
                 busy={busyKey === 'food'}
+                disabled={!!busyKey}
                 onPress={() => act('food', () => api.me.cancelFoodPlanChange(mine.scheduledFoodChange!.id), 'Food plan change cancelled. Your plan stays as it is.')}
               />
             </Row>
@@ -188,6 +223,7 @@ export default function MyStay() {
                 variant="ghost"
                 title="Cancel plan"
                 busy={busyKey === 'cancel'}
+                disabled={!!busyKey}
                 onPress={() => confirm('Cancel your plan?', 'It ends at the close of this billing period. Your bed is released then.', () => act('cancel', () => api.me.cancelSubscription(), 'Your plan will end at the close of the current billing period.'))}
               />
             </Row>
@@ -233,6 +269,7 @@ export default function MyStay() {
                         title={skip.title}
                         label={skip.a11y}
                         busy={busyKey === key}
+                        disabled={!!busyKey}
                         onPress={() => act(key, () => (m.skipped ? api.me.unskip(d.date, m.meal) : api.me.skip({ date: d.date, meal: m.meal })))}
                       />
                     ) : (
@@ -260,6 +297,7 @@ export default function MyStay() {
               </Pressable>
               <Row>
                 <Button small title="Open" label={`Open ${s.hostel.name}`} onPress={() => router.push(`/home/${s.hostel.id}`)} />
+                {hasUnseenRent(s) && <Button small variant="food" title="Rent reminder" label={`Rent reminder from ${s.hostel.name}`} onPress={() => router.push(`/home/${s.hostel.id}`)} />}
                 {newUpdatesAt(data.myIssues, s.hostel.id) > 0 && (
                   <Button
                     small
@@ -276,6 +314,7 @@ export default function MyStay() {
                     variant="ghost"
                     title="I've moved out"
                     busy={busyKey === `out${s.id}`}
+                    disabled={!!busyKey}
                     onPress={() =>
                       confirm(
                         `Mark yourself as moved out of ${s.hostel.name}?`,
@@ -305,11 +344,14 @@ export default function MyStay() {
               <Row style={{ justifyContent: 'space-between' }}>
                 <Text style={{ fontWeight: '700', color: theme.colors.text }}>{rupees(i.totalAmount)}</Text>
                 {i.status === 'due' ? (
-                  <Button small variant="food" title="Pay" label={`Pay ${rupees(i.totalAmount)} for ${dateLabel(i.periodStart)} – ${dateLabel(i.periodEnd)}`} busy={busyKey === `pay${i.id}`} onPress={() => pay(i)} />
+                  <Button small variant="food" title="Pay" label={`Pay ${rupees(i.totalAmount)} for ${dateLabel(i.periodStart)} – ${dateLabel(i.periodEnd)}`} busy={busyKey === `pay${i.id}`} disabled={!!busyKey} onPress={() => pay(i)} />
                 ) : (
                   <P muted>{i.status === 'paid' ? `Paid${i.paidAt ? ` ${dateLabel(i.paidAt)}` : ''}` : 'Replaced by a newer bill'}</P>
                 )}
               </Row>
+              {i.status === 'paid' && (
+                <Button small variant="ghost" title="Receipt" label={`Receipt for ${dateLabel(i.periodStart)} – ${dateLabel(i.periodEnd)}`} onPress={() => router.push(`/receipt/${i.id}`)} />
+              )}
             </Card>
           ))}
         </View>
@@ -325,6 +367,7 @@ export default function MyStay() {
                 <P muted>{dateLabel(s.startDate)} – {dateLabel(s.endDate)}</P>
               </Pressable>
               <Row>
+                {hasUnseenRent(s) && <Button small variant="food" title="Rent reminder" label={`Rent reminder from ${s.hostel.name}`} onPress={() => router.push(`/home/${s.hostel.id}`)} />}
                 <Button
                   small
                   variant={newUpdatesAt(data.myIssues, s.hostel.id) > 0 ? 'secondary' : 'ghost'}

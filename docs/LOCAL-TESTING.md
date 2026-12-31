@@ -20,21 +20,23 @@ Free ports: **5432** (Postgres), **4000** (API), **3000** (website), 8081 (Expo)
 ## 2. First time
 
 ```bash
-git clone https://github.com/thesuigeneris/hostel.git
+git clone <this repository's address> hostel
 cd hostel
 git checkout dev
 bun install
 cp apps/api/.env.example apps/api/.env
 cp apps/web/.env.example apps/web/.env.local
 bun run db:up        # Postgres 16 in Docker, with the hostels and hostels_test databases
-bun run db:reset     # creates all tables (17 migrations) and loads the Hyderabad demo data
+bun run db:reset     # creates all tables and loads the Hyderabad demo data
 ```
 
 The example settings are ready for local use: OTP texts and payments are simulated (no SMS, no money), and the demo
 logins are on.
 
 **Without Docker:** install Postgres 16 with user `postgres` / password `postgres` on port 5432, then
-`createdb hostels` and `createdb hostels_test`, and skip `bun run db:up`.
+`createdb -h localhost -U postgres hostels` and `createdb -h localhost -U postgres hostels_test` (password `postgres`;
+on Windows `createdb` is in Postgres's `bin` folder), and skip `bun run db:up`. A bare `createdb hostels` connects as
+your own login name and fails with `role "<you>" does not exist`.
 
 ## 3. Start it
 
@@ -51,6 +53,8 @@ For the app on a phone, use your laptop's LAN address (find it with `ipconfig ge
 ```bash
 EXPO_PUBLIC_API_URL=http://192.168.1.10:4000 EXPO_PUBLIC_WEB_URL=http://192.168.1.10:3000 bun run dev:mobile
 ```
+
+In PowerShell, set each variable first: `$env:EXPO_PUBLIC_API_URL="http://192.168.1.10:4000"`, the same for `EXPO_PUBLIC_WEB_URL`, then `bun run dev:mobile`.
 
 ## 4. Log in
 
@@ -83,8 +87,8 @@ Tick these off as you go. Each line says where, what to do, and what you should 
 - [ ] **New: change food plan.** `/account` → "Change food plan" → pick Breakfast + dinner and Non-veg → Save.
       You should see "It starts with your bill from …" and a notice with "Keep my current plan". Saving the plan you
       already have says so. "Keep my current plan" cancels it.
-- [ ] Move: "Move hostel or room" → schedule → cancel. If next month is already paid, a move date inside it is refused
-      with the first date that works.
+- [ ] Move: "Move hostel or room" → pick one of the dates offered (the first day of a billing month not paid yet) →
+      schedule → cancel.
 - [ ] `/stay` → open the hostel: post on the board, like, join the neighbour list, report an issue (with a photo).
 - [ ] **New: unread updates.** Log in as the owner in another browser (or a private window), answer that issue. Back as
       the resident: the menu shows "My hostel" with a count, `/stay` shows "N new", the issue list shows "1 new update",
@@ -135,15 +139,42 @@ bun run lint
 (cd apps/api && TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_test bun test)   # about a minute
 ```
 
+The S3 photo store contract runs against a local MinIO when `S3_TEST_ENDPOINT` is set; without it the test prints that the S3 half did not run:
+
+```bash
+docker compose --profile s3 up -d minio minio-bucket                 # MinIO on port 9100 with the hostels-test bucket
+(cd apps/api && S3_TEST_ENDPOINT=http://localhost:9100 TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_test bun test test/storage.test.ts)
+```
+
+Load and scale. `bun run load` drives the public read paths against a running API and exits 1 when a level breaks its p95 or error limit. `bun run bench:search` fills a database whose name ends in `_scale` with synthetic hostels at each size and prints the median time of each search shape; it refuses any other database because it replaces every hostel:
+
+```bash
+(cd apps/api && LOAD_API_URL=http://localhost:4000 LOAD_LEVELS=10,50,100 bun run load)
+```
+
+`bun run load:journeys` signs seekers, residents and owners in and drives what their screens request, writes included (visit requests, issues, posts, expenses), with timings per step. It runs only against an API whose OTP is stubbed, so it never sends a text message. Point the API at a disposable database, raise the request limits, and pass the API's log file so the run also fails on any 5xx answer, unexpected log line or leaked session token:
+
+```bash
+(cd apps/api && NO_COLOR=1 RATE_LIMIT_FACTOR=1000 JOBS=off bun run src/index.ts > api.log 2>&1 &)
+(cd apps/api && LOAD_API_URL=http://localhost:4000 LOAD_API_LOG=api.log LOAD_LEVELS=10,50,100 bun run load:journeys)
+```
+
+Search at size:
+
+```bash
+docker compose exec postgres createdb -U postgres hostels_scale    # once
+(cd apps/api && BENCH_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_scale BENCH_SIZES=5000,20000 bun run bench:search)
+```
+
 Browser tests (about 5 minutes; they build the website and use their own database and ports, so your data is safe):
 
 ```bash
-(cd apps/web && ./node_modules/.bin/playwright install chromium)   # once; the pinned Playwright, not bunx
-docker compose exec postgres createdb -U postgres hostels_e2e     # once (or: createdb hostels_e2e)
+(cd apps/web && ./node_modules/.bin/playwright install chromium)   # once; the pinned Playwright (from apps/web, `bunx playwright install chromium` runs the same one)
+docker compose exec postgres createdb -U postgres hostels_e2e     # once (or: createdb -h localhost -U postgres hostels_e2e)
 (cd apps/web && bun run e2e:fresh)
 ```
 
-Expected on `dev` today: API 294 pass, shared 65, web unit 21, mobile 58, browser 87 pass, typecheck and lint clean.
+Expected on `dev`: every suite ends with `0 fail`, and typecheck and lint are clean. The number of tests grows with each change (2026-12-25: API 495, shared 113, web unit 29, mobile 80).
 The API and browser tests **wipe** the database they point at: never point them at one with data you want.
 
 ## 7. Optional: the production setup on your laptop
@@ -182,4 +213,5 @@ docker compose -f deploy/compose.prod.yml --env-file deploy/.env.prod down -v   
 | Maps show no tiles | They load from OpenStreetMap (free, no key; the app also loads Leaflet from unpkg.com); check your internet connection |
 | The app can't reach the API on a phone | Use the LAN address (§3), same Wi-Fi; allow ports 4000/3000 through the laptop's firewall |
 | Ports 3000/4000 in use | Stop the other process, or set `PORT` in `apps/api/.env` and `API_URL` in `apps/web/.env.local` to match |
+| On Windows, pages fail to hydrate or browser tests time out | Next was started from a lower case or Git Bash path (`e:\…`, `/e/…`), so it bundles its router twice and warns of modules that only differ in casing. Install and run from a path with an upper case drive letter, such as PowerShell in `E:\hostels`; after an install from a lower case path, run `bun install --frozen-lockfile --force` there |
 | Want a clean slate | `bun run db:reset` (all demo data back); `docker compose down -v` removes the database entirely |

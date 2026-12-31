@@ -2,6 +2,7 @@ import { inArray } from 'drizzle-orm';
 import { createMiddleware } from 'hono/factory';
 import { routePath } from 'hono/route';
 import { getDb, schema } from '../db';
+import { loggable } from '../lib/db-errors';
 import { type RequestContext, runInRequestContext } from '../lib/request-context';
 import { audit } from '../services/audit';
 import type { AppEnv } from './auth';
@@ -24,6 +25,15 @@ const DESCRIBE: Record<string, string> = {
   'POST /owner/hostels/:id/residents': 'Added a resident',
   'POST /owner/hostels/:id/residents/:rid/end': "Ended a resident's stay",
   'PUT /owner/hostels/:id/rent/:rid': 'Recorded rent',
+  'POST /owner/hostels/:id/rent/:rid/remind': 'Sent a rent reminder',
+  'POST /owner/hostels/:id/rent/remind': 'Sent rent reminders to every unpaid resident',
+  'PUT /owner/visits/:id/follow-up': 'Noted a call-back on an enquiry',
+  'PUT /owner/hostels/:id/residents/:rid/deposit': 'Recorded a deposit',
+  'POST /owner/hostels/:id/residents/:rid/deposit/refund': 'Recorded a deposit refund',
+  'POST /owner/hostels/:id/expenses': 'Added an expense',
+  'DELETE /owner/hostels/:id/expenses/:eid': 'Deleted an expense',
+  'POST /owner/hostels/:id/residents/:rid/invite-link': 'Made an invite link for a resident',
+  'POST /owner/hostels/:id/team/:mid/invite-link': 'Made an invite link for a team member',
   'POST /owner/reviews/:id/reply': 'Replied to a review',
   'POST /issues/:id/updates': 'Updated an issue',
   'PATCH /posts/:id': 'Hid, showed or pinned a post',
@@ -45,11 +55,21 @@ const READS = new Set(['GET', 'HEAD', 'OPTIONS']);
 export const auditAdminActing = createMiddleware<AppEnv>(async (c, next) => {
   const ctx: RequestContext = { actingFor: new Map() };
   await runInRequestContext(ctx, () => next());
-  if (READS.has(c.req.method) || c.res.status >= 400 || !ctx.actingFor.size || c.req.path.startsWith('/admin/')) return;
-  const admin = c.get('user');
-  if (!admin) return;
+  if (READS.has(c.req.method) || c.res.status >= 400 || c.req.path.startsWith('/admin/')) return;
+  const actor = c.get('user');
+  if (!actor) return;
   const route = `${c.req.method} ${routePath(c)}`;
   const what = DESCRIBE[route] ?? route;
+  // A hostel's manager or warden acting for it (PRP-23): one line per hostel, with their role.
+  for (const t of ctx.teamActing?.values() ?? []) {
+    try {
+      await audit(actor.id, 'team.action', { type: 'hostel', id: t.hostelId }, `${what} as ${t.role} at ${t.hostelName} · ${c.req.method} ${c.req.path}`);
+    } catch (e) {
+      console.error('[audit] could not record a hostel team action', loggable(e));
+    }
+  }
+  if (!ctx.actingFor.size) return;
+  const admin = actor;
   try {
     const targets = [...ctx.actingFor.values()];
     const owners = await getDb()
@@ -63,6 +83,6 @@ export const auditAdminActing = createMiddleware<AppEnv>(async (c, next) => {
     }
   } catch (e) {
     // The change itself succeeded; a failed log line must not turn it into an error for the admin.
-    console.error('[audit] could not record an admin action in an owner workspace', e);
+    console.error('[audit] could not record an admin action in an owner workspace', loggable(e));
   }
 });

@@ -1,13 +1,16 @@
-import { ApiError, type CommunityPost, dateLabel, EDITED_AFTER_REPLY, type IssueView, type MyResidency, reviewEdits, SHARING_LABEL } from '@hostels/shared';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { ApiError, type CommunityPost, dateLabel, depositSummary, EDITED_AFTER_REPLY, type IssueView, type MyResidency, rentDueSummary, reviewEdits, SHARING_LABEL } from '@hostels/shared';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { type Act, Feed, IssueForm, IssueList } from '@/components/Community';
+import { SignInGate } from '@/components/SignInGate';
 import { Button, Card, Chip, Empty, ErrorState, ErrorText, Field, H2, Loading, Notice, P, Row, Screen, Segmented } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { confirm } from '@/lib/confirm';
 import { buildReview, charCount, type HomeTab, pickTab, type Scores, scoresFrom, tabsFor } from '@/lib/stay';
 import { theme } from '@/lib/theme';
+import { useClearOnLeave } from '@/lib/useClearOnLeave';
 import { useLoad } from '@/lib/useLoad';
 
 type Data = {
@@ -21,7 +24,16 @@ type Data = {
 const RATINGS = [['rating', 'Overall'], ['cleanliness', 'Cleanliness'], ['food', 'Food'], ['safety', 'Safety'], ['responsiveness', 'Owner response']] as const;
 const TAB_LABEL: Record<HomeTab, string> = { community: 'Community', issues: 'Issues', neighbours: 'People', review: 'Review' };
 
-export default function HostelLife() {
+export default function HostelLifeScreen() {
+  const { hostelId } = useLocalSearchParams<{ hostelId: string }>();
+  return (
+    <SignInGate next={`/home/${hostelId}`}>
+      <HostelLife />
+    </SignInGate>
+  );
+}
+
+function HostelLife() {
   const { hostelId, tab: askedTab } = useLocalSearchParams<{ hostelId: string; tab?: string }>();
   const [tab, setTab] = useState<HomeTab | null>(null);
   const { data, error, loading, refreshing, refresh, reload } = useLoad<Data | null>(async () => {
@@ -48,9 +60,13 @@ export default function HostelLife() {
 
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // The review form ends far below the top banner, so its result shows beside its own button.
+  const [last, setLast] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  useClearOnLeave(setErr, setMsg);
   const [scores, setScores] = useState<Scores | null>(null);
   const [review, setReview] = useState<string | null>(null);
+  const inFlight = useRef(false);
   // The review form starts from the review you already wrote, if any.
   useEffect(() => {
     if (data?.stay.review && scores === null) {
@@ -60,7 +76,11 @@ export default function HostelLife() {
   }, [data?.stay.review, scores]);
 
   const act: Act = async (key, fn, done) => {
+    // One change at a time, so a double tap on Report issue or Post sends once.
+    if (inFlight.current) return false;
+    inFlight.current = true;
     setBusy(key);
+    setLast(key);
     setErr(null);
     setMsg(null);
     try {
@@ -73,6 +93,25 @@ export default function HostelLife() {
       await reload();
       return false;
     } finally {
+      inFlight.current = false;
+      setBusy(null);
+    }
+  };
+
+  // Declining leaves the screen at once, so the screen does not reload to an empty state first.
+  const decline = async (id: string) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy('decline');
+    setErr(null);
+    try {
+      await api.me.declineResidency(id);
+      router.dismissTo('/stay');
+    } catch (e) {
+      setErr(errorMessage(e));
+      await reload();
+    } finally {
+      inFlight.current = false;
       setBusy(null);
     }
   };
@@ -105,7 +144,7 @@ export default function HostelLife() {
               busy={busy === 'decline'}
               disabled={!!busy}
               onPress={() =>
-                confirm(`Decline the invite from ${stay.hostel.name}?`, 'They would have to add you again.', () => act('decline', async () => { await api.me.declineResidency(stay.id); router.back(); }), 'Decline')
+                confirm(`Decline the invite from ${stay.hostel.name}?`, 'They would have to add you again.', () => decline(stay.id), 'Decline')
               }
             />
           </Row>
@@ -116,13 +155,18 @@ export default function HostelLife() {
   }
 
   const active = stay.status === 'active';
-  const current = tab ?? pickTab(askedTab, active);
+  // A tab chosen while living here falls back once the stay has ended and that tab is gone.
+  const current = tab && tabsFor(active).includes(tab) ? tab : pickTab(askedTab, active);
   const form = scores ?? scoresFrom(stay.review);
   const body = review ?? stay.review?.body ?? '';
   const edits = stay.review ? reviewEdits(stay.review) : null;
   const sendReview = () => {
     const built = buildReview(form, body);
-    if (!built.ok) return setErr(built.error);
+    setLast('review');
+    if (!built.ok) {
+      setMsg(null);
+      return setErr(built.error);
+    }
     act('review', () => api.hostels.review(hostelId, built.input), 'Thanks! Your review is live.');
   };
 
@@ -135,9 +179,36 @@ export default function HostelLife() {
           <Text style={{ color: theme.colors.brand, fontSize: 13, textDecorationLine: 'underline' }}>Public page</Text>
         </Pressable>
       </Row>
+      {stay.rentDue.length > 0 ? (
+        <Card tone="food">
+          <H2>Rent due</H2>
+          {stay.rentDue.map((d) => {
+            const s = rentDueSummary(d);
+            return (
+              <View key={d.month} style={{ gap: 2 }}>
+                <Text style={{ fontWeight: '600', color: theme.colors.text }}>{s.title}</Text>
+                <P muted>{s.amounts} {s.reminded}</P>
+                {d.message ? <P>Note from the hostel: {d.message}</P> : null}
+              </View>
+            );
+          })}
+          <P muted>Hostels does not collect this rent. Pay the hostel as you usually do; if you have already paid, ask them to record it.</P>
+          {stay.rentDue.some((d) => !d.seen) ? (
+            <Button small title="Got it" busy={busy === 'rent'} disabled={!!busy} onPress={() => act('rent', () => api.me.rentRemindersSeen(stay.id), 'Thanks. The hostel can see you have seen it.')} />
+          ) : null}
+        </Card>
+      ) : null}
+      {stay.deposit ? (
+        <Card>
+          <H2>Your deposit</H2>
+          <P>{depositSummary(stay.deposit).received}</P>
+          <P muted>{depositSummary(stay.deposit).outcome}</P>
+        </Card>
+      ) : null}
+      <ErrorText>{error}</ErrorText>
       <Segmented value={current} onChange={setTab} options={tabsFor(active).map((t) => ({ value: t, label: TAB_LABEL[t] }))} />
-      <ErrorText>{err}</ErrorText>
-      <Notice>{msg}</Notice>
+      <ErrorText>{last === 'review' ? null : err}</ErrorText>
+      <Notice>{last === 'review' ? null : msg}</Notice>
 
       {current === 'issues' &&
         (active ? (
@@ -227,6 +298,8 @@ export default function HostelLife() {
               placeholder="What was it like to live here?"
               hint={`20 to 2,000 characters. Be fair and specific. ${charCount(body, 2000)}`}
             />
+            <ErrorText>{last === 'review' ? err : null}</ErrorText>
+            <Notice>{last === 'review' ? msg : null}</Notice>
             <Button title={stay.review ? 'Update review' : 'Post review'} busy={busy === 'review'} disabled={!!busy} onPress={sendReview} />
             {stay.review && (
               <P muted>Posted {dateLabel(stay.review.createdAt)}{edits?.edited ? `, last edited ${dateLabel(stay.review.updatedAt)}` : ''}</P>

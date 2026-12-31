@@ -1,13 +1,19 @@
+import type { StaffStats } from '@hostels/shared';
 import Link from 'next/link';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Card, Flash, PageHeader, Stat } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireUser } from '@/lib/api';
 import { monthLabel, notCountedLabel, rupees } from '@/lib/format';
 import { runJobsAction } from './actions';
 
 export default async function AdminHome({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
+  await requireUser('/admin', 'admin', 'staff');
   const q = await searchParams;
-  const s = await (await api()).admin.stats();
+  const client = await api();
+  // The address check is a deploy aid only: the page never waits on it failing.
+  const [s, seen] = await Promise.all([client.admin.stats(), client.clientAddress().catch(() => null)]);
+  // Staff get the work-queue counts only.
+  if (!('revenue' in s)) return <StaffHome s={s} q={q} />;
   const r = s.revenue;
   const leftOut = notCountedLabel({
     simulated: r.notCounted.tenant.simulated + r.notCounted.owner.simulated,
@@ -50,6 +56,39 @@ export default async function AdminHome({ searchParams }: { searchParams: Promis
         </div>
         <form action={runJobsAction}><SubmitButton variant="secondary">Run jobs now</SubmitButton></form>
       </Card>
+      {seen && (
+        <Card className="mt-4">
+          <div className="font-medium">Connection check</div>
+          <p className="text-sm text-ink-soft">
+            The API counts your requests from this site as <span className="font-mono">{seen.address}</span> ({SOURCE_LABEL[seen.source]}). It should be
+            your own network address. If every visitor would share one address, sign-in limits would be shared too. Also send the API a forged
+            X-Forwarded-For and check it is ignored: see docs/DEPLOY-FREE.md, "Check the client address". Don&apos;t launch until both pass.
+          </p>
+        </Card>
+      )}
+    </>
+  );
+}
+
+const SOURCE_LABEL = {
+  website: 'named by this website',
+  forwarded: 'from the proxy in front of the API',
+  connection: 'from the connection',
+} as const;
+
+/** A field rep's overview: listings to review and hostels to visit, with nothing about money (PRP-13). */
+function StaffHome({ s, q }: { s: StaffStats; q: { error?: string; ok?: string } }) {
+  return (
+    <>
+      <PageHeader title="Overview" subtitle="Listings to review and hostels to visit." />
+      <Flash error={q.error} ok={q.ok} />
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Listings to review" value={<Link href="/admin/listings">{s.listingsPending}</Link>} />
+        <Stat label="Partner applications" value={<Link href="/admin/partners">{s.partnersApplied}</Link>} />
+        <Stat label="Partners to check again" value={<Link href="/admin/partners">{s.partnerRechecks}</Link>} hint="Moved address or map pin" />
+        <Stat label="Listing changes, 7 days" value={<Link href="/admin/changes">{s.listingChanges7d}</Link>} />
+        <Stat label="Live hostels" value={s.liveHostels} />
+      </div>
     </>
   );
 }

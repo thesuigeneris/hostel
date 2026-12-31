@@ -1,6 +1,6 @@
 import type { User } from '@hostels/shared';
-import { addDays, dateLabel, newId } from '@hostels/shared';
-import { and, desc, eq, gte, lte } from 'drizzle-orm';
+import { addDays, dateLabel, moveDates, newId, periodContaining, rupees } from '@hostels/shared';
+import { and, asc, desc, eq, gte, lt, lte } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
@@ -8,8 +8,12 @@ import { AppError, notFound } from '../lib/errors';
 import type { ReceivedMode } from '../lib/razorpay';
 import { isBookable, type PlanState, planFor } from './access';
 import { openSubscription, regenerateUnpaidFrom, releaseBed, reserveBed } from './billing';
-import { scheduledFoodChange } from './food-plan-state';
+import { dropSkipsOutside, scheduledFoodChange } from './food-plan-state';
+import { notifyMoveCancelled } from './notification-events';
+import { lockPlan } from './plan-locks';
+import { placeOn, rentOn } from './plan-rent';
 import { recordPaymentException } from './refunds';
+import { refuseWhileOverdue } from './unpaid-plans';
 
 type MoveRow = typeof schema.moveRequests.$inferSelect;
 
@@ -17,10 +21,11 @@ type MoveRow = typeof schema.moveRequests.$inferSelect;
  * A move was cancelled after bills for periods from the move date on were already paid at the new room's rent. Those
  * bills go back to the hostel the payer stays in (so its payout counts them), with the rent cut to the room they are
  * actually in, and any rent paid above that is owed back as a `move_cancelled` refund. A room that costs more than
- * the one they paid for is never charged extra: the bill keeps what was paid. Runs in the cancelling transaction,
- * which only one caller can win, so it happens once per move.
+ * the one they paid for is never charged extra: the bill keeps what was paid. Food paid for there is owed back too when
+ * the hostel they stay in serves none (`noFood`). Runs in the cancelling transaction, which only one caller can win, so
+ * it happens once per move.
  */
-async function settlePaidBillsOfCancelledMove(tx: Tx, move: MoveRow) {
+async function settlePaidBillsOfCancelledMove(tx: Tx, move: MoveRow, noFood = false) {
   const paid = await tx
     .select()
     .from(schema.invoices)
@@ -34,13 +39,15 @@ async function settlePaidBillsOfCancelledMove(tx: Tx, move: MoveRow) {
     )
     .for('update');
   if (!paid.length) return;
-  const [room] = await tx.select().from(schema.roomTypes).where(eq(schema.roomTypes.id, move.fromRoomTypeId));
-  if (!room) throw new Error(`room ${move.fromRoomTypeId} missing`);
-  for (const bill of paid) {
-    const over = Math.max(0, bill.rentAmount - room.monthlyRent);
+  const [sub] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, move.subscriptionId));
+  for (const bill of paid.sort((a, b) => a.periodStart.localeCompare(b.periodStart))) {
+    // The move is cancelled by now, so this is the room they stay in, at the rent they would have been billed.
+    const rentOver = Math.max(0, bill.rentAmount - (await rentOn(tx, sub!, await placeOn(tx, sub!, bill.periodStart), bill.periodStart)));
+    const foodOver = noFood ? bill.foodAmount : 0;
+    const over = Math.min(rentOver + foodOver, bill.totalAmount);
     const [row] = await tx
       .update(schema.invoices)
-      .set({ hostelId: move.fromHostelId, rentAmount: bill.rentAmount - over, totalAmount: bill.totalAmount - over })
+      .set({ hostelId: move.fromHostelId, rentAmount: bill.rentAmount - rentOver, foodAmount: bill.foodAmount - foodOver, totalAmount: bill.totalAmount - over })
       .where(and(eq(schema.invoices.id, bill.id), eq(schema.invoices.hostelId, move.toHostelId)))
       .returning();
     // Waived bills took no money, so there is nothing to give back.
@@ -59,16 +66,26 @@ function toMove(m: typeof schema.moveRequests.$inferSelect) {
   return { ...m, createdAt: m.createdAt.toISOString() };
 }
 
-/** Reserves a bed at the destination now; the move itself happens on the move date. */
+/**
+ * Reserves a bed at the destination now; the move itself happens on the move date, which is the first day of a billing
+ * month. Bills are for whole months, so any other day would leave part of a month charged at a room nobody lives in,
+ * and moving away for just the day a bill starts would avoid a dearer room's rent for good.
+ */
 export async function scheduleMove(user: User, input: { toRoomTypeId: string; moveDate: string }) {
   const db = getDb();
   const tomorrow = addDays(clock.today(), 1);
   if (input.moveDate < tomorrow) throw new AppError('move_not_allowed', 'Pick a move date from tomorrow on');
+  // A bed is held from now until then.
+  if (input.moveDate > addDays(tomorrow, 365)) throw new AppError('move_not_allowed', 'Pick a move date within the next 12 months');
   try {
     return await db.transaction(async (tx) => {
-      const sub = await openSubscription(user.id, tx);
+      const found = await openSubscription(user.id, tx);
+      if (found) await lockPlan(tx, found.id);
+      // Read again once it is held: it may have been cancelled a moment ago, and its bed must not be freed twice.
+      const sub = found && (await openSubscription(user.id, tx));
       if (!sub || sub.status !== 'active') throw new AppError('move_not_allowed', 'You need an active plan to move');
       if (sub.cancelAt && input.moveDate > sub.cancelAt) throw new AppError('move_not_allowed', 'Your plan ends before that date');
+      await refuseWhileOverdue(tx, user.id, 'schedule your move');
       if (input.toRoomTypeId === sub.roomTypeId) throw new AppError('move_not_allowed', 'You are already in this room type');
       // A month already paid for this room, starting on or after the move date, would stay with this hostel at this
       // rent while they live elsewhere. Until moving a paid month is supported, the move waits for it to end.
@@ -84,9 +101,20 @@ export async function scheduleMove(user: User, input: { toRoomTypeId: string; mo
           `You've already paid for ${dateLabel(paidAhead.periodStart)} to ${dateLabel(paidAhead.periodEnd)} here. Pick a move date after ${dateLabel(paidAhead.periodEnd)}.`,
         );
       }
+      if (periodContaining(sub.startDate, input.moveDate).start !== input.moveDate) {
+        const bills = await tx.select().from(schema.invoices).where(eq(schema.invoices.subscriptionId, sub.id));
+        const dates = moveDates(sub, bills, clock.today(), 2).map(dateLabel);
+        throw new AppError(
+          'move_not_allowed',
+          dates.length
+            ? `A move starts on the first day of a billing month, so each month is paid at the room you live in. Pick ${dates.join(' or ')}.`
+            : 'Your plan ends before a move could start. Subscribe at the new hostel when it ends.',
+        );
+      }
       const [room] = await tx.select().from(schema.roomTypes).where(eq(schema.roomTypes.id, input.toRoomTypeId));
       if (!room) throw notFound('Room type');
-      const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, room.hostelId));
+      // Read shared, so the destination can't turn food off between this check and the move being recorded.
+      const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, room.hostelId)).for('share');
       if (!hostel || !isBookable(hostel, await planFor(hostel.id, tx))) {
         throw new AppError('not_verified', 'You can only move to a verified partner hostel');
       }
@@ -127,11 +155,36 @@ export async function scheduleMove(user: User, input: { toRoomTypeId: string; mo
 export async function cancelMove(user: User, moveId: string) {
   const db = getDb();
   return db.transaction(async (tx) => {
-    const sub = await openSubscription(user.id, tx);
+    const found = await openSubscription(user.id, tx);
+    if (found) await lockPlan(tx, found.id);
+    const sub = found && (await openSubscription(user.id, tx));
     const [move] = await tx.select().from(schema.moveRequests).where(eq(schema.moveRequests.id, moveId));
     if (!sub || !move || move.subscriptionId !== sub.id) throw notFound('Move');
     if (move.status !== 'scheduled') throw new AppError('move_not_allowed', 'This move is no longer scheduled');
     if (move.moveDate <= clock.today()) throw new AppError('move_not_allowed', 'Moves can be cancelled until the day before');
+    const change = await scheduledFoodChange(tx, sub.id);
+    if (change && change.mealPlan !== 'none') {
+      const [home] = await tx.select({ name: schema.hostels.name, foodAvailable: schema.hostels.foodAvailable }).from(schema.hostels).where(eq(schema.hostels.id, move.fromHostelId));
+      if (home && !home.foodAvailable) {
+        throw new AppError('move_not_allowed', `${home.name} does not serve food, and your new food plan needs this move. Cancel the food change first; once its bill is paid, the move goes ahead.`);
+      }
+    }
+    // Paying the cheaper room's bill and then staying would be the dearer room at the cheaper rent, month after month.
+    // "Dearer" is what they would pay here on that bill, which during the notice of a rise is less than the room's price.
+    const ahead = await tx
+      .select({ rent: schema.invoices.rentAmount, start: schema.invoices.periodStart })
+      .from(schema.invoices)
+      .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'paid'), gte(schema.invoices.periodStart, move.moveDate)))
+      .orderBy(asc(schema.invoices.periodStart));
+    const here = await placeOn(tx, sub, addDays(move.moveDate, -1));
+    let cheaper: { rent: number } | undefined;
+    for (const bill of ahead) if (!cheaper && bill.rent < (await rentOn(tx, sub, here, bill.start))) cheaper = bill;
+    if (cheaper) {
+      throw new AppError(
+        'move_not_allowed',
+        `You've already paid the new room's rent (${rupees(cheaper.rent)}), which is less than your present room's, so this move can't be cancelled. You can plan another move from the month after.`,
+      );
+    }
     const [cancelled] = await tx
       .update(schema.moveRequests)
       .set({ status: 'cancelled' })
@@ -175,6 +228,7 @@ export async function completeDueMoves(today = clock.today()) {
   let cancelled = 0;
   for (const m of due) {
     await db.transaction(async (tx) => {
+      await lockPlan(tx, m.subscriptionId);
       const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, m.toHostelId));
       const reason = closedReason(hostel, await planFor(m.toHostelId, tx));
       if (reason) {
@@ -185,10 +239,20 @@ export async function completeDueMoves(today = clock.today()) {
           .returning();
         if (!row) return;
         await releaseBed(tx, m.toRoomTypeId);
+        await notifyMoveCancelled(tx, row);
         const [sub] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, m.subscriptionId));
+        // A food plan chosen for the new hostel goes too when this one serves none.
+        const [home] = await tx.select({ foodAvailable: schema.hostels.foodAvailable }).from(schema.hostels).where(eq(schema.hostels.id, m.fromHostelId));
+        const change = await scheduledFoodChange(tx, m.subscriptionId);
+        const noFood = !home?.foodAvailable && change !== null && change.mealPlan !== 'none';
+        if (noFood) {
+          await tx.update(schema.foodPlanChanges).set({ status: 'cancelled' }).where(eq(schema.foodPlanChanges.id, change.id));
+          // Skips booked for that food go with it, as when the resident cancels it.
+          if (sub) await dropSkipsOutside(tx, sub.id, sub.mealPlan, change.effectiveFrom);
+        }
         // With the move gone, bills from the move date on are made again for the room they're in now.
         if (sub) await regenerateUnpaidFrom(tx, sub, m.moveDate);
-        await settlePaidBillsOfCancelledMove(tx, m);
+        await settlePaidBillsOfCancelledMove(tx, m, noFood);
         cancelled++;
         return;
       }

@@ -1,5 +1,19 @@
 import { describe, expect, test } from 'bun:test';
-import { issueInputSchema, photoInputSchema, postInputSchema } from '../src/schemas';
+import { newSaveId } from '../src/ids';
+import { issueInputSchema, photoInputSchema, postInputSchema, roomTypeUpdateSchema } from '../src/schemas';
+
+describe('room save ids', () => {
+  test('every generated id is accepted, and ids differ between forms', () => {
+    const ids = Array.from({ length: 1000 }, newSaveId);
+    expect(new Set(ids).size).toBe(1000);
+    for (const saveId of ids) expect(roomTypeUpdateSchema.safeParse({ saveId }).success).toBe(true);
+  });
+
+  test('a blank, short or over-long id is refused', () => {
+    for (const saveId of ['', '       ', 'abc1234', 'x'.repeat(65)]) expect(roomTypeUpdateSchema.safeParse({ saveId }).success).toBe(false);
+    expect(roomTypeUpdateSchema.safeParse({}).success).toBe(true);
+  });
+});
 
 describe('photos', () => {
   const receipt = 'pho_0123456789abcdef.jpg.0123456789abcdef0123456789abcdef';

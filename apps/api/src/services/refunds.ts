@@ -5,6 +5,7 @@ import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
 import { AppError, notFound } from '../lib/errors';
 import type { ReceivedMode } from '../lib/razorpay';
+import { notifyRefundDue } from './notification-events';
 
 type ExceptionRow = typeof schema.paymentExceptions.$inferSelect;
 type Bill =
@@ -47,7 +48,7 @@ export async function recordPaymentException(
   amount?: number,
 ) {
   const t = schema.paymentExceptions;
-  await tx
+  const [row] = await tx
     .insert(t)
     .values({
       id: newId('pex'),
@@ -61,7 +62,10 @@ export async function recordPaymentException(
       razorpayOrderId: payment.orderId,
       razorpayPaymentId: payment.paymentId,
     })
-    .onConflictDoNothing({ target: t.razorpayPaymentId });
+    .onConflictDoNothing({ target: t.razorpayPaymentId })
+    .returning();
+  // Only the first delivery of a payment records it, so the payer is told once.
+  if (row) await notifyRefundDue(tx, row);
   console.warn(`[payments] payment ${payment.paymentId} for bill ${bill.row.id}: refund due (${reason})`);
 }
 

@@ -46,7 +46,7 @@ const FAQ: { q: string; a: string }[] = [
   },
   {
     q: 'Can I move to another hostel?',
-    a: 'Yes, between partner hostels. The new room’s rent applies from your next bill. There’s no fee.',
+    a: 'Yes, between partner hostels. You move on the first day of one of your billing months, and that month’s bill is for the new room. There’s no fee.',
   },
   {
     q: 'How do I cancel?',
@@ -102,6 +102,9 @@ export default async function Home() {
               </label>
             </form>
             </search>
+            <p className="mt-3 text-sm text-ink-soft">
+              Want an apartment, or a room in a shared flat? <Link href="/flats">See flats and rooms to rent</Link>
+            </p>
 
             {!!areas?.length && (
               <nav aria-label="Popular areas" className="mt-5 flex flex-wrap gap-2">

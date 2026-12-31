@@ -4,11 +4,11 @@ import { buttonClass, Card } from '@/components/ui';
 import { api } from '@/lib/api';
 import { BRAND_FILES, type BrandFile, brandSvg } from '@/lib/brand-kit';
 import { dateLabel } from '@/lib/format';
-import { ownerHostel } from '@/lib/owner';
+import { ownerOnlyHostel } from '@/lib/owner';
 
 export default async function BrandKitPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const h = await ownerHostel(id);
+  const h = await ownerOnlyHostel(id);
   const kit = await (await api()).owner.brandKit(id).catch((e) =>
     e instanceof ApiError && (e.code === 'plan_required' || e.code === 'not_verified') ? null : Promise.reject(e),
   );

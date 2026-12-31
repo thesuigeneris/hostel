@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Card, Field, Flash, Input } from '@/components/ui';
 import { API_URL } from '@/lib/api';
+import { shownDevCode } from '@/lib/dev-code';
 import { demoLoginAction, passwordLoginAction, registerAction, requestOtpAction, verifyOtpAction } from './actions';
 
 export const metadata: Metadata = { title: 'Log in', robots: { index: false } };
@@ -24,6 +25,8 @@ function PhoneInput({ defaultValue, autoFocus }: { defaultValue?: string; autoFo
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<Search> }) {
   const q = await searchParams;
+  // Shown only outside production, and only a real code: the address is anyone's to write.
+  const devCode = shownDevCode(q.dev);
   const methods = await createApiClient(API_URL)
     .auth.methods()
     .catch(() => OFF);
@@ -65,8 +68,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <input type="hidden" name="phone" value={q.phone} />
             <input type="hidden" name="next" value={q.next ?? ''} />
             <input type="hidden" name="role" value={q.role ?? ''} />
-            <Field label="One-time code" hint={q.dev ? `Dev mode: the code is ${q.dev}` : undefined}>
-              <Input name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required autoFocus defaultValue={q.dev ?? ''} />
+            <Field label="One-time code" hint={devCode ? `Dev mode: the code is ${devCode}` : undefined}>
+              <Input name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} required autoFocus defaultValue={devCode ?? ''} />
             </Field>
             <Field label="Your name" hint="New here? We'll use this on your account.">
               <Input name="name" autoComplete="name" maxLength={80} />
@@ -148,7 +151,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <div className={methods.mode === 'demo' ? '' : 'mt-6 border-t border-line pt-4'}>
             <h2 className="text-sm font-semibold">Try a demo account</h2>
             <p className="mt-1 text-xs text-ink-muted">Sample data only. Demo accounts are never available on the live site.</p>
-            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {methods.demo.accounts.map((a) => (
                 <form key={a.phone} action={demoLoginAction}>
                   <input type="hidden" name="demoPhone" value={a.phone} />

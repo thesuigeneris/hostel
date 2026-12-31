@@ -175,6 +175,51 @@ describe('T3 and T4: editing a review', () => {
   });
 });
 
+describe('a declined invite and the directory switch', () => {
+  test('a declined invite stays declined and cannot be accepted later; only the invited person answers it', async () => {
+    const r = await invite('2026-11-09');
+    const answer = (token: string | undefined, action: 'accept' | 'decline', id = r.residencyId) => call(`/me/residencies/${id}/${action}`, { token, method: 'POST' });
+    expect((await answer((await newTenant()).token, 'decline')).status).toBe(404);
+    expect((await answer(ownerToken, 'decline')).status).toBe(404);
+    expect((await answer(r.token, 'decline', 'res_missing')).status).toBe(404);
+    expect((await answer(undefined, 'decline')).status).toBe(401);
+    expect((await stayOf(r.token, r.residencyId)).status).toBe('invited');
+
+    const declined = await answer(r.token, 'decline');
+    expect(declined.status).toBe(200);
+    expect(declined.body).toMatchObject({ id: r.residencyId, status: 'declined' });
+    expect(await stayOf(r.token, r.residencyId)).toMatchObject({ status: 'declined', canReview: false });
+    for (const action of ['accept', 'decline'] as const) {
+      const again = await answer(r.token, action);
+      expect(again.status).toBe(409);
+      expect(again.body.message).toContain('already answered');
+    }
+  });
+
+  test('only the resident switches their directory listing; a bad body, another person or an unknown stay is refused', async () => {
+    const r = await invite('2026-11-09', 'Ravi Kumar');
+    await call(`/me/residencies/${r.residencyId}/accept`, { token: r.token, method: 'POST' });
+    const neighbour = await invite('2026-11-09', 'Sita Devi');
+    await call(`/me/residencies/${neighbour.residencyId}/accept`, { token: neighbour.token, method: 'POST' });
+    const opt = (token: string | undefined, body: unknown, id = r.residencyId) => call(`/me/residencies/${id}`, { token, method: 'PATCH', body });
+    const directory = (token: string) => call(`/hostels/${pro.hostel.id}/directory`, { token });
+    expect((await directory(neighbour.token)).body).toEqual([]);
+
+    for (const body of [{}, { directoryOptIn: 'yes' }, { directoryOptIn: null }]) expect((await opt(r.token, body)).status).toBe(400);
+    expect((await opt(neighbour.token, { directoryOptIn: true })).status).toBe(404);
+    expect((await opt(r.token, { directoryOptIn: true }, 'res_missing')).status).toBe(404);
+    expect((await opt(undefined, { directoryOptIn: true })).status).toBe(401);
+    expect((await directory(neighbour.token)).body).toEqual([]);
+
+    expect((await opt(r.token, { directoryOptIn: true })).body).toMatchObject({ id: r.residencyId, directoryOptIn: true });
+    expect((await directory(neighbour.token)).body).toEqual([{ name: 'Ravi K.', sharing: null, since: '2026-11-09' }]);
+    expect((await directory(ownerToken)).body).toHaveLength(1);
+    expect((await directory((await newTenant()).token)).status).toBe(403);
+    expect((await opt(r.token, { directoryOptIn: false })).body).toMatchObject({ directoryOptIn: false });
+    expect((await directory(neighbour.token)).body).toEqual([]);
+  });
+});
+
 describe('T9: an invite or a move-out answered twice at once', () => {
   test('accepting and declining together: one answer wins, the rest are told it was already answered', async () => {
     const r = await invite('2026-11-09');
@@ -271,5 +316,31 @@ describe('An owner-added review counts toward the rating only once a rent record
     expect(rent.status).toBe(200);
 
     expect(await ratingsOf()).toMatchObject({ rating: 4, reviewCount: 1 });
+  });
+
+  test('search shows the same stars as the page: counted once rent backs the stay, dropped while hidden, back when shown', async () => {
+    const searchedOf = async () => {
+      const items = ((await call('/hostels')).body as { items: { id: string; rating: number | null; reviewCount: number }[] }).items;
+      const { rating, reviewCount } = items.find((i) => i.id === pro.hostel.id)!;
+      return { rating, reviewCount };
+    };
+    const r = await invite('2026-11-09');
+    expect((await call(`/me/residencies/${r.residencyId}/accept`, { token: r.token, method: 'POST' })).status).toBe(200);
+    setClock('2026-11-23T06:00:00Z');
+    const posted = await review(r.token);
+    expect(posted.status).toBe(200);
+    expect(await searchedOf()).toEqual({ rating: null, reviewCount: 0 });
+
+    const rent = { token: ownerToken, method: 'PUT', body: { month: '2026-11', amountPaid: 7000 } };
+    expect((await call(`/owner/hostels/${pro.hostel.id}/rent/${r.residencyId}`, rent)).status).toBe(200);
+    expect(await searchedOf()).toEqual({ rating: 4, reviewCount: 1 });
+
+    const hide = await call(`/admin/reviews/${posted.body.id}/hide`, { token: adminToken, body: { reason: 'Shares personal details' } });
+    expect(hide.status).toBe(200);
+    expect(await searchedOf()).toEqual({ rating: null, reviewCount: 0 });
+    expect(await ratingsOf()).toMatchObject({ rating: null, reviewCount: 0 });
+
+    expect((await call(`/admin/reviews/${posted.body.id}/unhide`, { token: adminToken, method: 'POST' })).status).toBe(200);
+    expect(await searchedOf()).toEqual({ rating: 4, reviewCount: 1 });
   });
 });

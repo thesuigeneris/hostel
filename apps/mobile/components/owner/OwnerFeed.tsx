@@ -94,7 +94,7 @@ export function OwnerFeed({ hostelId, posts, a, onChanged }: { hostelId: string;
           ))}
           <Row style={{ flexWrap: 'nowrap' }}>
             <View style={{ flex: 1 }}>
-              <Field label="Reply" value={replies[p.id] ?? ''} onChangeText={(v) => setReplies({ ...replies, [p.id]: v })} maxLength={500} />
+              <Field label="Reply" value={replies[p.id] ?? ''} onChangeText={(v) => setReplies((prev) => ({ ...prev, [p.id]: v }))} maxLength={500} />
             </View>
           </Row>
           <Button
@@ -105,7 +105,7 @@ export function OwnerFeed({ hostelId, posts, a, onChanged }: { hostelId: string;
             disabled={!(replies[p.id] ?? '').trim()}
             onPress={() => act(`reply-${p.id}`, async () => {
               await api.resident.comment(p.id, replies[p.id]!.trim());
-              setReplies({ ...replies, [p.id]: '' });
+              setReplies((prev) => ({ ...prev, [p.id]: '' }));
             })}
           />
         </Card>

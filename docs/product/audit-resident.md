@@ -46,7 +46,7 @@ Test files referred to below:
 | Skip / undo a meal | `account/actions.ts` `skipMealAction` | `stay.tsx` | `me.skip` / `me.unskip` | `POST /me/skips`, `DELETE /me/skips/:date/:meal` | `skipSchema` | `food.ts` `skipMeal`/`unskipMeal`: active plan, meal in plan, inside the plan, before the IST cut-off; credit 0 when no bill will carry it (`noCreditFrom`, using `creditWindow`) |
 | Menu | server component | `stay.tsx` | `me.menu` | `GET /me/menu?days` | `days` 1–14 | `myMenu`: dishes, cut-off instant, `canChange`, credit, `noCreditFrom` |
 | Move: schedule / cancel | `scheduleMoveAction`, `cancelMoveAction` | `move.tsx`, `stay.tsx` | `me.move`, `me.cancelMove` | `POST /me/moves`, `DELETE /me/moves/:id` | `moveSchema` | `moves.ts` `scheduleMove` (bookable destination, bed reserved atomically), `cancelMove` (conditional); job `completeDueMoves` cancels moves into hostels that stopped taking residents |
-| Cancel plan | `cancelSubscriptionAction` | `stay.tsx` | `me.cancelSubscription` | `POST /me/subscription/cancel` | — | `billing.ts` `cancelSubscription` (unchanged; conditional for pending) |
+| Cancel plan | `cancelSubscriptionAction` | `stay.tsx` | `me.cancelSubscription` | `POST /me/subscription/cancel` | — | `subscription-end.ts` `cancelSubscription` (unchanged; conditional for pending) |
 | My plan, bills | server component | `stay.tsx` | `me.subscription`, `me.invoices` | `GET /me/subscription`, `/me/invoices` | — | `mySubscription` (now with move views and the cancelled-move notice), `myInvoices` |
 | Pay a bill | `/pay/[invoiceId]` (payments agent's page; resident view checked) | `lib/pay.ts` → website via hand-off code | `payments.*` | `/payments/:id/*` | — | `payments.ts` (not edited here) |
 

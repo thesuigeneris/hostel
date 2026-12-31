@@ -2,7 +2,7 @@ import { AUDIT_ACTIONS, type AuditAction } from '@hostels/shared';
 import Link from 'next/link';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Empty, Field, Input, PageHeader, Select, Table, Td } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireAdmin } from '@/lib/api';
 import { titleCase } from '@/lib/format';
 
 type Props = { searchParams: Promise<{ action?: string; q?: string; before?: string }> };
@@ -11,6 +11,7 @@ const PAGE = 50;
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 export default async function AdminAudit({ searchParams }: Props) {
+  await requireAdmin('/admin/audit');
   const q = await searchParams;
   const action = AUDIT_ACTIONS.includes(q.action as AuditAction) ? (q.action as AuditAction) : undefined;
   const before = q.before && !Number.isNaN(Date.parse(q.before)) ? q.before : undefined;

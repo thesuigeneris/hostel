@@ -9,7 +9,18 @@ import { buttonClass, focusRing } from './ui';
  * inert. The dialog stays inside the <form>, so "Show results" submits every field together.
  * Without JavaScript the fields simply show inline (see the <noscript> rule).
  */
-export function FilterDrawer({ count, clearHref, children }: { count: number; clearHref: string; children: ReactNode }) {
+export function FilterDrawer({
+  count,
+  clearHref,
+  inlineClass = '',
+  children,
+}: {
+  count: number;
+  clearHref: string;
+  /** Where the inline (large screen) fields sit in the parent's layout. The form owns that, not the drawer. */
+  inlineClass?: string;
+  children: ReactNode;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -49,7 +60,7 @@ export function FilterDrawer({ count, clearHref, children }: { count: number; cl
       </button>
 
       {/* The fields render in one place at a time: inline, or in the sheet while it is open. */}
-      {!open && <div className="js-filters-more hidden lg:block">{children}</div>}
+      {!open && <div className={`js-filters-more hidden lg:block ${inlineClass}`}>{children}</div>}
       {open && (
         // biome-ignore lint/a11y/useKeyWithClickEvents: a backdrop click is a pointer shortcut; Escape and the Close button cover the keyboard
         <dialog

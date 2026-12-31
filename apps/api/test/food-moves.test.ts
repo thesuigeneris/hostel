@@ -58,6 +58,59 @@ describe('menus', () => {
     expect(res.status).toBe(402);
     expect(res.body.error).toBe('plan_required');
   });
+
+  test('the owner reads a saved week, or null for an empty one; not a Tuesday, a bad date, another owner or a tenant', async () => {
+    const read = (token: string | undefined, weekStart: string, hostelId = hostel.id) => call(`/owner/hostels/${hostelId}/menus/${weekStart}`, { token });
+    const empty = await read(ownerToken, '2026-11-09');
+    expect(empty.status).toBe(200);
+    expect(empty.body).toBeNull();
+    await call(`/owner/hostels/${hostel.id}/menus/2026-11-09`, { token: ownerToken, method: 'PUT', body: week('South Indian week') });
+    const saved = (await read(ownerToken, '2026-11-09')).body;
+    expect(saved).toMatchObject({ hostelId: hostel.id, weekStart: '2026-11-09', theme: 'South Indian week' });
+    expect(saved.items.map((i: { date: string; meal: string }) => `${i.date} ${i.meal}`).slice(0, 4)).toEqual(['2026-11-09 breakfast', '2026-11-09 lunch', '2026-11-09 dinner', '2026-11-10 breakfast']);
+    expect((await read(ownerToken, '2026-11-16')).body).toBeNull();
+
+    expect((await read(ownerToken, '2026-11-10')).status).toBe(400);
+    for (const bad of ['2026-02-30', '09-11-2026', 'monday']) expect({ bad, status: (await read(ownerToken, bad)).status }).toEqual({ bad, status: 400 });
+    expect((await read(await newOwner(), '2026-11-09')).status).toBe(404);
+    expect((await read((await newTenant()).token, '2026-11-09')).status).toBe(403);
+    expect((await read(undefined, '2026-11-09')).status).toBe(401);
+    expect((await read(ownerToken, '2026-11-09', 'hst_missing')).status).toBe(404);
+  });
+
+  test('the headcount is for the hostel’s own owner only, on a real date', async () => {
+    const count = (token: string | undefined, query = '') => call(`/owner/hostels/${hostel.id}/headcount${query}`, { token });
+    expect((await count(ownerToken)).status).toBe(200);
+    expect((await count(ownerToken, '?date=2026-11-31')).status).toBe(400);
+    expect((await count(ownerToken, '?date=tomorrow')).status).toBe(400);
+    expect((await count(await newOwner())).status).toBe(404);
+    expect((await count((await newTenant()).token)).status).toBe(403);
+    expect((await count(undefined)).status).toBe(401);
+  });
+});
+
+describe('room types', () => {
+  test('an owner deletes an unused room type; another owner, a tenant, an unknown room or a room in use cannot', async () => {
+    const added = await call(`/owner/hostels/${hostel.id}/rooms`, { token: ownerToken, body: { sharing: '3-sharing', monthlyRent: 8000, totalBeds: 6, bedsAvailable: 6 } });
+    expect(added.status).toBe(201);
+    const extra = added.body.id as string;
+    const remove = (token: string | undefined, roomId: string) => call(`/owner/rooms/${roomId}`, { token, method: 'DELETE' });
+
+    expect((await remove(await newOwner(), extra)).status).toBe(404);
+    expect((await remove((await newTenant()).token, extra)).status).toBe(403);
+    expect((await remove(undefined, extra)).status).toBe(401);
+    expect((await remove(ownerToken, 'rmt_missing')).status).toBe(404);
+    expect((await call(`/hostels/${hostel.slug}`)).body.roomTypes.map((r: { id: string }) => r.id)).toContain(extra);
+
+    expect((await remove(ownerToken, extra)).body).toEqual({ ok: true });
+    expect((await remove(ownerToken, extra)).status).toBe(404);
+    expect((await call(`/hostels/${hostel.slug}`)).body.roomTypes.map((r: { id: string }) => r.id)).toEqual([room.id]);
+
+    await activeSubscriber((await newTenant()).token, hostel.id, room.id);
+    const inUse = await remove(ownerToken, room.id);
+    expect(inUse.status).toBe(409);
+    expect(inUse.body).toMatchObject({ error: 'invalid_state', message: 'This room type has subscriptions; set beds free to 0 instead' });
+  });
 });
 
 describe('meal skips and headcount', () => {
@@ -114,7 +167,7 @@ describe('moves', () => {
     const t = await newTenant();
     await activeSubscriber(t.token, hostel.id, room.id, 'full');
     setClock('2026-12-05T06:00:00Z');
-    expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-15' } })).status).toBe(201);
+    expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } })).status).toBe(201);
     const del = await call(`/owner/rooms/${dest.rooms[0].id}`, { token: ownerToken, method: 'DELETE' });
     expect(del.body.error).toBe('invalid_state');
   });
@@ -132,16 +185,16 @@ describe('moves', () => {
     expect((await call('/me/invoices', { token: t.token })).body[0].rentAmount).toBe(10000);
 
     expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-05' } })).body.error).toBe('move_not_allowed');
-    const move = await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-08' } });
+    const move = await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } });
     expect(move.status).toBe(201);
     expect(await roomBeds(ownerToken, dest.hostel.id, dest.rooms[0].id)).toBe(0);
     const bills = (await call('/me/invoices', { token: t.token })).body;
     expect(bills[0]).toMatchObject({ periodStart: '2026-12-09', rentAmount: 15000, hostelId: dest.hostel.id });
 
-    const second = await call('/me/moves', { token: t.token, body: { toRoomTypeId: room.id, moveDate: '2026-12-20' } });
+    const second = await call('/me/moves', { token: t.token, body: { toRoomTypeId: room.id, moveDate: '2027-01-09' } });
     expect(second.body.error).toBe('move_not_allowed');
 
-    setClock('2026-12-08T06:00:00Z');
+    setClock('2026-12-09T06:00:00Z');
     expect((await runJobs()).completedMoves).toBe(1);
     expect((await runJobs()).completedMoves).toBe(0);
     const me = await call('/me/subscription', { token: t.token });
@@ -163,12 +216,12 @@ describe('moves', () => {
     await activeSubscriber(t.token, hostel.id, room.id, 'full');
     setClock('2026-12-05T06:00:00Z');
     await runJobs();
-    const move = await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-15' } });
-    // A move inside a period changes that period's room only from the next bill.
-    expect((await call('/me/invoices', { token: t.token })).body[0].rentAmount).toBe(10000);
+    const move = await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } });
+    expect((await call('/me/invoices', { token: t.token })).body[0].rentAmount).toBe(15000);
     expect(await roomBeds(ownerToken, dest.hostel.id, dest.rooms[0].id)).toBe(1);
     const cancelled = await call(`/me/moves/${move.body.id}`, { token: t.token, method: 'DELETE' });
     expect(cancelled.body.status).toBe('cancelled');
+    expect((await call('/me/invoices', { token: t.token })).body[0].rentAmount).toBe(10000);
     expect(await roomBeds(ownerToken, dest.hostel.id, dest.rooms[0].id)).toBe(2);
     expect((await call(`/me/moves/${move.body.id}`, { token: t.token, method: 'DELETE' })).body.error).toBe('move_not_allowed');
   });
@@ -177,8 +230,39 @@ describe('moves', () => {
     const free = await liveHostel(ownerToken, adminToken);
     const t = await newTenant();
     await activeSubscriber(t.token, hostel.id, room.id, 'full');
-    const res = await call('/me/moves', { token: t.token, body: { toRoomTypeId: free.rooms[0].id, moveDate: '2026-11-20' } });
+    const res = await call('/me/moves', { token: t.token, body: { toRoomTypeId: free.rooms[0].id, moveDate: '2026-12-09' } });
     expect(res.body.error).toBe('not_verified');
+  });
+
+  test('the menu follows a scheduled move from its date, across a week boundary', async () => {
+    const dest = await liveHostel(ownerToken, adminToken, { partner: true, area: 'Madhapur' });
+    const lunches = (theme: string, dates: string[]) => ({ theme, items: dates.map((date) => ({ date, meal: 'lunch', vegDish: `${theme} thali` })) });
+    await call(`/owner/hostels/${hostel.id}/menus/2026-11-30`, { token: ownerToken, method: 'PUT', body: lunches('Origin first week', ['2026-12-05', '2026-12-06']) });
+    await call(`/owner/hostels/${hostel.id}/menus/2026-12-07`, { token: ownerToken, method: 'PUT', body: lunches('Origin second week', ['2026-12-07', '2026-12-08']) });
+    await call(`/owner/hostels/${dest.hostel.id}/menus/2026-12-07`, { token: ownerToken, method: 'PUT', body: lunches('Destination', ['2026-12-07', '2026-12-08', '2026-12-11']) });
+    const t = await newTenant();
+    await activeSubscriber(t.token, hostel.id, room.id, 'full');
+    setClock('2026-12-05T06:00:00Z');
+    await runJobs();
+    expect((await call('/me/moves', { token: t.token, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } })).status).toBe(201);
+
+    const menu = await call('/me/menu?days=7', { token: t.token });
+    expect(menu.status).toBe(200);
+    const days = menu.body.days.map((d: { date: string; hostelId: string; theme: string | null; meals: { meal: string; vegDish: string | null }[] }) => [
+      d.date,
+      d.hostelId === dest.hostel.id ? 'destination' : d.hostelId === hostel.id ? 'origin' : d.hostelId,
+      d.theme,
+      d.meals.find((m) => m.meal === 'lunch')?.vegDish ?? null,
+    ]);
+    expect(days).toEqual([
+      ['2026-12-05', 'origin', 'Origin first week', 'Origin first week thali'],
+      ['2026-12-06', 'origin', 'Origin first week', 'Origin first week thali'],
+      ['2026-12-07', 'origin', 'Origin second week', 'Origin second week thali'],
+      ['2026-12-08', 'origin', 'Origin second week', 'Origin second week thali'],
+      ['2026-12-09', 'destination', 'Destination', null],
+      ['2026-12-10', 'destination', 'Destination', null],
+      ['2026-12-11', 'destination', 'Destination', 'Destination thali'],
+    ]);
   });
 });
 
@@ -202,6 +286,9 @@ describe('payouts', () => {
 
     const paid = await call(`/admin/payouts/${gen.body[0].id}/paid`, { token: adminToken, method: 'POST' });
     expect(paid.body.status).toBe('paid');
+    // A second click must say so, not report success and write a second audit entry.
+    const twice = await call(`/admin/payouts/${gen.body[0].id}/paid`, { token: adminToken, method: 'POST' });
+    expect(twice.status).toBe(409);
     const mine = await call('/owner/payouts', { token: ownerToken });
     expect(mine.body.history[0]).toMatchObject({ status: 'paid', netAmount: 23400 });
     expect((await call('/admin/payouts/generate', { token: adminToken, body: { month: '2026-11' } })).body[0].status).toBe('paid');

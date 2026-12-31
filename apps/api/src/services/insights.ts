@@ -3,7 +3,7 @@ import { addDays, computePayout, isOverdue, istInstant, pausesOn, TRANSPARENCY_W
 import { and, asc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
-import { seenWithin } from '../lib/rate-limit';
+import { seenWithin } from './request-limits';
 import { ownedHostel, planFor } from './access';
 import { responseStates } from './issue-response';
 import { ratingsFor } from './listings';
@@ -28,7 +28,7 @@ export async function recordView(slug: string, visitor: { userId: string | null;
     .from(schema.hostels)
     .where(and(eq(schema.hostels.slug, slug), eq(schema.hostels.status, 'live')));
   if (!h || h.ownerId === visitor.userId) return false;
-  if (seenWithin(`view:${h.id}`, visitor.userId ? `user:${visitor.userId}` : `ip:${visitor.ip}`, VIEW_DEDUPE_SECONDS)) return false;
+  if (await seenWithin(`view:${h.id}`, visitor.userId ? `user:${visitor.userId}` : `ip:${visitor.ip}`, VIEW_DEDUPE_SECONDS)) return false;
   const v = schema.hostelViews;
   await db
     .insert(v)
@@ -120,15 +120,17 @@ export async function ownerInsights(user: User, hostelId: string, month = clock.
   let revenue: OwnerInsights['revenue'] = null;
   if (!locked) {
     const { from, to } = monthBounds(month);
-    const [[subscribers], [gross], [planDue], rent, leftOut] = await Promise.all([
+    const [[subscribers], grossByFee, [planDue], rent, leftOut] = await Promise.all([
       db
         .select({ n: sql<number>`count(*)::int` })
         .from(schema.subscriptions)
         .where(and(eq(schema.subscriptions.hostelId, h.id), eq(schema.subscriptions.status, 'active'))),
+      // Grouped by the fee frozen on each bill, so money already taken keeps the rate it was taken at.
       db
-        .select({ n: sql<number>`coalesce(sum(${schema.invoices.totalAmount}), 0)::int` })
+        .select({ pct: schema.invoices.platformFeePct, n: sql<number>`sum(${schema.invoices.totalAmount})::int` })
         .from(schema.invoices)
-        .where(and(eq(schema.invoices.hostelId, h.id), realTenantMoney(), gte(schema.invoices.paidAt, from), lt(schema.invoices.paidAt, to))),
+        .where(and(eq(schema.invoices.hostelId, h.id), realTenantMoney(), gte(schema.invoices.paidAt, from), lt(schema.invoices.paidAt, to)))
+        .groupBy(schema.invoices.platformFeePct),
       db
         .select({ n: sql<number>`coalesce(sum(${schema.ownerInvoices.amount}), 0)::int` })
         .from(schema.ownerInvoices)
@@ -145,7 +147,14 @@ export async function ownerInsights(user: User, hostelId: string, month = clock.
       activeSubscribers: subscribers?.n ?? 0,
       rooms: rooms.map((r) => ({ roomTypeId: r.id, sharing: r.sharing, totalBeds: r.totalBeds, bedsAvailable: r.bedsAvailable, monthlyRent: r.monthlyRent })),
     };
-    const payout = computePayout(gross?.n ?? 0, h.platformFeePct);
+    // Bills paid before the fee was frozen fall back to the hostel's current one.
+    let grossAmount = 0;
+    let platformFee = 0;
+    for (const g of grossByFee) {
+      grossAmount += g.n;
+      platformFee += computePayout(g.n, g.pct ?? h.platformFeePct).platformFee;
+    }
+    const payout = { grossAmount, platformFee, netAmount: grossAmount - platformFee };
     revenue = {
       subscriptionGross: payout.grossAmount,
       platformFeePct: h.platformFeePct,

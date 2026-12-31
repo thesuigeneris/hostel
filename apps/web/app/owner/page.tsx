@@ -1,7 +1,8 @@
 import { istDate, type NextStep, OWNER_PLANS, type OwnerInsights, ownerNextStep } from '@hostels/shared';
 import Link from 'next/link';
 import { Badge, Card, cx, Empty, LinkButton, PageHeader, Stat, StatusBadge } from '@/components/ui';
-import { api } from '@/lib/api';
+import { TeamHostels } from '@/components/TeamHostels';
+import { api, requireUser } from '@/lib/api';
 import { rupees } from '@/lib/format';
 import { issueSummary, sectionHref, waitingLabel } from '@/lib/owner';
 
@@ -13,21 +14,35 @@ const STEP_TONE: Record<NextStep['tone'], string> = {
 };
 
 export default async function OwnerHome() {
+  const user = await requireUser('/owner');
   const client = await api();
-  const [hostels, visits, issues, summary] = await Promise.all([client.owner.hostels(), client.owner.visits('new'), client.owner.issues(), issueSummary()]);
-  const [details, insights] = await Promise.all([
-    Promise.all(hostels.map((h) => client.owner.hostel(h.id))),
-    Promise.all(hostels.map((h) => client.owner.insights(h.id))),
+  const team = await client.me.team();
+  // A manager or warden who owns no hostel sees only the hostels they help run (PRP-23).
+  if (user.role !== 'owner' && user.role !== 'admin') {
+    return (
+      <>
+        <PageHeader title="Hostels you help run" subtitle="Your role decides what you can see and change at each hostel. The owner can change it at any time." />
+        <TeamHostels team={team} />
+      </>
+    );
+  }
+  const [home, visits, issues, summary, enquiries] = await Promise.all([
+    client.owner.home(),
+    client.owner.visits('new'),
+    client.owner.issues(),
+    issueSummary(),
+    client.owner.visitSummary(),
   ]);
-  const insightFor = new Map(insights.map((i) => [i.hostelId, i]));
   const openIssues = issues.filter((i) => i.status !== 'resolved' && i.status !== 'closed');
-  const freeBeds = details.reduce((n, h) => n + h.roomTypes.reduce((m, r) => m + r.bedsAvailable, 0), 0);
+  const freeBeds = home.reduce((n, { detail }) => n + (detail?.roomTypes.reduce((m, r) => m + r.bedsAvailable, 0) ?? 0), 0);
+  // A hostel whose detail or insights failed to load is marked on its own card instead of failing the whole page.
+  const partial = home.some((r) => !r.detail || !r.insights);
   const today = istDate();
 
   return (
     <>
       <PageHeader title="Your hostels" actions={<LinkButton href="/owner/hostels/new">Add a hostel</LinkButton>} />
-      {hostels.length === 0 ? (
+      {home.length === 0 ? (
         <Empty
           title="List your first hostel"
           action={<LinkButton href="/owner/hostels/new">List your hostel free</LinkButton>}
@@ -37,10 +52,19 @@ export default async function OwnerHome() {
         </Empty>
       ) : (
         <>
+          {partial && (
+            <p className="mb-4 rounded-xl border border-food/50 bg-food-soft px-3 py-2 text-sm text-ink">
+              Some hostel details did not load, so the figures may be incomplete. <Link href="/owner">Try again</Link>
+            </p>
+          )}
           <div className="mb-8 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <Stat label="Hostels" value={hostels.length} hint={`${hostels.filter((h) => h.status === 'live').length} live`} />
+            <Stat label="Hostels" value={home.length} hint={`${home.filter((r) => r.hostel.status === 'live').length} live`} />
             <Stat label="Free beds" value={freeBeds} hint="Keep this current so tenants call at the right time" />
-            <Stat label="New visit requests" value={<Link href="/owner/visits">{visits.length}</Link>} />
+            <Stat
+              label="New visit requests"
+              value={<Link href="/owner/visits">{visits.length}</Link>}
+              hint={enquiries.due > 0 ? <Link href="/owner/visits?due=true">{enquiries.due} to call back today</Link> : `${enquiries.joined} of ${enquiries.received} joined in 90 days`}
+            />
             <Stat
               label="Open issues"
               value={<Link href="/owner/issues">{openIssues.length}</Link>}
@@ -48,8 +72,20 @@ export default async function OwnerHome() {
             />
           </div>
           <div className="grid gap-4 md:grid-cols-2">
-            {details.map((h) => {
-              const i = insightFor.get(h.id);
+            {home.map(({ hostel, detail: h, insights: i }) => {
+              if (!h) {
+                return (
+                  <Card key={hostel.id} className="flex flex-col">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <Link href={`/owner/hostels/${hostel.id}`} className="text-lg font-semibold [overflow-wrap:anywhere]">{hostel.name}</Link>
+                        <div className="text-sm text-ink-soft">{hostel.area} · details did not load</div>
+                      </div>
+                      <StatusBadge kind="hostel" status={hostel.status} />
+                    </div>
+                  </Card>
+                );
+              }
               const step = ownerNextStep(
                 {
                   status: h.status,
@@ -79,11 +115,12 @@ export default async function OwnerHome() {
                     {h.partnerStatus === 'applied' && <Badge tone="food">Partner review pending</Badge>}
                   </div>
                   <div className="mt-3 text-sm text-ink-soft">
-                    {h.roomTypes.length} room types · {h.roomTypes.reduce((n, r) => n + r.bedsAvailable, 0)} beds free · from{' '}
+                    {h.roomTypes.length} {h.roomTypes.length === 1 ? 'room type' : 'room types'} · {h.roomTypes.reduce((n, r) => n + r.bedsAvailable, 0)} beds free · from{' '}
                     {rupees(h.roomTypes.length ? Math.min(...h.roomTypes.map((r) => r.monthlyRent)) : null)}
                     {h.ratings.rating !== null && ` · ★ ${h.ratings.rating.toFixed(1)} (${h.ratings.reviewCount})`}
                   </div>
                   {h.status === 'live' && i && <InsightsRow hostelId={h.id} insights={i} />}
+                  {!i && <p className="mt-3 text-sm text-ink-soft">The plan bill could not be checked just now.</p>}
                   <div className={cx('mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm', STEP_TONE[step.tone])}>
                     <p className="min-w-0 [overflow-wrap:anywhere]">
                       <span className="sr-only">Next step: </span>
@@ -118,6 +155,12 @@ export default async function OwnerHome() {
             <Link href="/owner/payouts">Payouts</Link>
           </nav>
         </>
+      )}
+      {team.length > 0 && (
+        <section className="mt-10" aria-labelledby="team-heading">
+          <h2 id="team-heading" className="mb-3 text-lg font-semibold">Hostels you help run</h2>
+          <TeamHostels team={team} />
+        </section>
       )}
     </>
   );

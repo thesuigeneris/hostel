@@ -1,15 +1,23 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Alert, Platform } from 'react-native';
 import { errorMessage } from './api';
+import { useClearOnLeave } from './useClearOnLeave';
 
-/** Runs owner and admin actions one at a time, with a busy key, an error and a success message for the screen. */
+/** Runs screen actions with a busy key, an error and a success message, never sending one key twice at once. */
 export function useAction() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const [last, setLast] = useState<string | null>(null);
+  const inFlight = useRef(new Set<string>());
+  useClearOnLeave(setError, setOk);
 
   const run = useCallback(async <T,>(key: string, fn: () => Promise<T>, done?: string): Promise<T | undefined> => {
+    // A second tap before the first request returns is dropped, so one press never sends the same change twice.
+    if (inFlight.current.has(key)) return undefined;
+    inFlight.current.add(key);
     setBusy(key);
+    setLast(key);
     setError(null);
     setOk(null);
     try {
@@ -20,11 +28,20 @@ export function useAction() {
       setError(errorMessage(e));
       return undefined;
     } finally {
-      setBusy(null);
+      inFlight.current.delete(key);
+      setBusy((current) => (current === key ? null : current));
     }
   }, []);
 
-  return { busy, error, ok, run, setError, setOk };
+  // A form check belongs to the screen and replaces any earlier result, as a new action does.
+  const fail = useCallback((message: string | null) => {
+    setLast(null);
+    setOk(null);
+    setError(message);
+  }, []);
+
+  // `last` lets a row on a long list show its own result beside the button that was pressed.
+  return { busy, error, ok, last, run, setError: fail, setOk };
 }
 
 /** Asks before a step that is hard to undo. Alert buttons do nothing on web, so the preview uses the browser's dialog. */

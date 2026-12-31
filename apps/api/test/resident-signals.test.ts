@@ -59,7 +59,7 @@ describe('unread updates on my issues (1b)', () => {
   test('the hostel answering shows as unread until I open the issue; writing on it myself reads it too', async () => {
     const me = await resident('Anil Kumar');
     const id = await report(me);
-    expect(await signals(me)).toEqual({ issuesWithUpdates: 0, issueUpdates: 0 });
+    expect(await signals(me)).toEqual({ issuesWithUpdates: 0, issueUpdates: 0, rentReminders: 0 });
 
     expect((await comment(me, id, 'Still cold this morning')).status).toBe(200);
     expect(await unreadOf(me, id)).toBe(0);
@@ -67,7 +67,7 @@ describe('unread updates on my issues (1b)', () => {
     expect((await comment(ownerToken, id, 'Plumber coming at 5')).status).toBe(200);
     expect((await comment(ownerToken, id, 'He is here')).status).toBe(200);
     expect(await unreadOf(me, id)).toBe(2);
-    expect(await signals(me)).toEqual({ issuesWithUpdates: 1, issueUpdates: 2 });
+    expect(await signals(me)).toEqual({ issuesWithUpdates: 1, issueUpdates: 2, rentReminders: 0 });
 
     // Opening it marks the two as new, once, and clears the badge.
     const first = await open(me, id);
@@ -77,7 +77,7 @@ describe('unread updates on my issues (1b)', () => {
       ['Plumber coming at 5', true],
       ['He is here', true],
     ]);
-    expect(await signals(me)).toEqual({ issuesWithUpdates: 0, issueUpdates: 0 });
+    expect(await signals(me)).toEqual({ issuesWithUpdates: 0, issueUpdates: 0, rentReminders: 0 });
     expect((await open(me, id)).updates.some((u: { isNew: boolean }) => u.isNew)).toBe(false);
 
     // Replying without opening first (the reply returns the issue) reads it too.
@@ -89,7 +89,7 @@ describe('unread updates on my issues (1b)', () => {
     // A later status change is new again.
     tick();
     expect((await call(`/issues/${id}/updates`, { token: ownerToken, body: { status: 'resolved', from: 'open' } })).status).toBe(200);
-    expect(await signals(me)).toEqual({ issuesWithUpdates: 1, issueUpdates: 1 });
+    expect(await signals(me)).toEqual({ issuesWithUpdates: 1, issueUpdates: 1, rentReminders: 0 });
   });
 
   test('only the reporter gets the signal; others opening the issue do not clear it', async () => {
@@ -104,8 +104,8 @@ describe('unread updates on my issues (1b)', () => {
     expect(seenByNeighbour.unreadUpdates).toBe(0);
     expect((await open(neighbour, id)).updates.every((u: { isNew: boolean }) => !u.isNew)).toBe(true);
     await open(ownerToken, id);
-    expect(await signals(neighbour)).toEqual({ issuesWithUpdates: 0, issueUpdates: 0 });
-    expect(await signals(me)).toEqual({ issuesWithUpdates: 1, issueUpdates: 1 });
+    expect(await signals(neighbour)).toEqual({ issuesWithUpdates: 0, issueUpdates: 0, rentReminders: 0 });
+    expect(await signals(me)).toEqual({ issuesWithUpdates: 1, issueUpdates: 1, rentReminders: 0 });
   });
 
   test('an issue closing on its own is an update too', async () => {
@@ -114,10 +114,10 @@ describe('unread updates on my issues (1b)', () => {
     tick();
     await call(`/issues/${id}/updates`, { token: ownerToken, body: { status: 'resolved', from: 'open' } });
     await open(me, id);
-    expect(await signals(me)).toEqual({ issuesWithUpdates: 0, issueUpdates: 0 });
+    expect(await signals(me)).toEqual({ issuesWithUpdates: 0, issueUpdates: 0, rentReminders: 0 });
     setClock('2026-11-17T06:00:00Z');
     expect((await runJobs()).closedIssues).toBe(1);
-    expect(await signals(me)).toEqual({ issuesWithUpdates: 1, issueUpdates: 1 });
+    expect(await signals(me)).toEqual({ issuesWithUpdates: 1, issueUpdates: 1, rentReminders: 0 });
   });
 
   test('signals need a signed-in user', async () => {

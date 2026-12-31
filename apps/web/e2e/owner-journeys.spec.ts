@@ -224,12 +224,14 @@ test('S4: the visit inbox only moves forward, and a closed request has nothing l
   await owner.goto('/owner/visits?status=contacted');
   const contacted = owner.locator('div.rounded-2xl', { hasText: `Evening visit ${run}` });
   await expect(contacted.getByRole('button', { name: 'Mark contacted' })).toHaveCount(0);
+  owner.once('dialog', (d) => void d.accept());
   await contacted.getByRole('button', { name: 'Close' }).click();
   await expect(owner.getByText('Request closed')).toBeVisible();
   await owner.goto('/owner/visits?status=closed');
   const closed = owner.locator('div.rounded-2xl', { hasText: `Evening visit ${run}` });
   await expect(closed).toContainText('Closed');
-  await expect(closed.getByRole('button')).toHaveCount(0);
+  // Nothing moves it again; only the owner's private note stays editable (PRP-19).
+  await expect(closed.getByRole('button', { name: /Mark|Close/ })).toHaveCount(0);
   // The API agrees: closed is final.
   const reopen = await fetch(`${API}/owner/visits/${visit.id}`, {
     method: 'PATCH',

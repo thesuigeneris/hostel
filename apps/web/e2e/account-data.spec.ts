@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { pageProblems } from './a11y';
-import { signIn } from './helpers';
+import { OTP, signIn } from './helpers';
 
 /**
  * Product gap 1c (DPDP Act 2023): a resident downloads a copy of their data and deletes their account; they are signed
@@ -25,6 +25,12 @@ test('download my data, then delete my account', async ({ browser }) => {
   await expect(page).toHaveURL(/\/account\/delete$/);
   await expect(page.getByRole('heading', { name: 'What happens' })).toBeVisible();
   expect(await pageProblems(page, '/account/delete')).toEqual([]);
+
+  // No password on this account, so a texted code confirms it: the session alone cannot delete it.
+  await page.getByRole('button', { name: 'Send code' }).click();
+  await expect(page.getByText(/Code sent/)).toBeVisible();
+  expect(await pageProblems(page, '/account/delete after sending a code')).toEqual([]);
+  await page.getByLabel('Code from the text message').fill(OTP);
 
   // A wrong word is refused by the form itself; the right one deletes.
   await page.getByLabel('Type DELETE to confirm').fill('DELETE');

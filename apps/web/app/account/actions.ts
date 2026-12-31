@@ -4,7 +4,7 @@ import { ApiError, type Diet, type Meal, type MealPlan } from '@hostels/shared';
 import { redirect } from 'next/navigation';
 import { run, safePath, str } from '@/lib/actions';
 import { cookies } from 'next/headers';
-import { api, SESSION_COOKIE } from '@/lib/api';
+import { api, requireUser, SESSION_COOKIE, visitorOnlyApi } from '@/lib/api';
 import { dateLabel } from '@/lib/format';
 
 const back = (form: FormData, fallback: string) => safePath(str(form, '_back'), fallback);
@@ -73,7 +73,25 @@ export async function verifyPaymentAction(invoiceId: string, payment: { razorpay
 }
 
 export async function updateProfileAction(form: FormData) {
-  await run('/account', async () => (await api()).me.update({ name: str(form, 'name'), email: str(form, 'email') || null }), { ok: 'Profile saved' });
+  const input = {
+    name: str(form, 'name'),
+    email: str(form, 'email') || null,
+    // An unticked box is not sent at all, so absent means off.
+    emailReminders: form.get('emailReminders') === 'on',
+    smsReminders: form.get('smsReminders') === 'on',
+  };
+  await run('/account', async () => (await api()).me.update(input), { ok: 'Profile saved' });
+}
+
+/** Mails a code to the account's address; mail goes only to a confirmed address. */
+export async function sendEmailCodeAction() {
+  await run('/account', async () => (await api()).me.sendEmailCode(), {
+    to: (r) => `/account?emailSent=1${r.devCode ? `&emailDev=${r.devCode}` : ''}#email`,
+  });
+}
+
+export async function verifyEmailAction(form: FormData) {
+  await run('/account', async () => (await api()).me.verifyEmail({ code: str(form, 'code') }), { ok: 'Email address confirmed. Bill emails go there now.' });
 }
 
 /** Passwords are used exactly as typed (never trimmed). */
@@ -84,9 +102,10 @@ function rawField(form: FormData, key: string): string {
 
 export async function changePasswordAction(form: FormData) {
   const current = rawField(form, 'currentPassword');
+  const otp = str(form, 'otp');
   await run(
     '/account',
-    async () => (await api()).me.setPassword({ newPassword: rawField(form, 'newPassword'), ...(current ? { currentPassword: current } : {}) }),
+    async () => (await api()).me.setPassword({ newPassword: rawField(form, 'newPassword'), ...(current ? { currentPassword: current } : {}), ...(otp ? { otp } : {}) }),
     { ok: 'Password saved. Other devices were signed out.' },
   );
 }
@@ -107,7 +126,7 @@ export async function skipMealAction(form: FormData) {
 
 export async function scheduleMoveAction(form: FormData) {
   await run('/account', async () => (await api()).me.move({ toRoomTypeId: str(form, 'toRoomTypeId'), moveDate: str(form, 'moveDate') }), {
-    ok: 'Move scheduled. Your bed is held and your next bill uses the new rent.',
+    ok: 'Move scheduled. Your bed is held, and the bill of the day you move uses the new rent.',
   });
 }
 
@@ -134,9 +153,19 @@ export async function cancelVisitAction(form: FormData) {
 /** Deletes the account (DPDP Act 2023), then forgets the session here too. */
 export async function deleteAccountAction(form: FormData) {
   const password = str(form, 'password') || undefined;
+  const otp = str(form, 'otp') || undefined;
   await run('/account/delete', async () => {
-    const result = await (await api()).me.deleteAccount({ confirm: str(form, 'confirm'), password });
+    const result = await (await api()).me.deleteAccount({ confirm: str(form, 'confirm'), password, otp });
     (await cookies()).delete(SESSION_COOKIE);
     return result;
   }, { to: '/account/deleted' });
+}
+
+/** Texts a code to the signed-in person's own phone, to confirm a change their account has no password for. */
+export async function sendCodeAction(form: FormData) {
+  const to = back(form, '/account');
+  const user = await requireUser(to);
+  await run(to, async () => (await visitorOnlyApi()).auth.requestOtp({ phone: user.phone }), {
+    to: (r) => `${to.split('?')[0]}?sent=1${r.devOtp ? `&dev=${r.devOtp}` : ''}`,
+  });
 }

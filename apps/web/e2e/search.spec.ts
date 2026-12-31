@@ -171,3 +171,47 @@ test('no serious or critical accessibility violations on property, area and map 
     await noSeriousAxe(page, path);
   }
 });
+
+test('area pages hydrate without errors at every width, with the filter sheet opened and closed', async ({ page }) => {
+  // Guards a hydration mismatch seen once in `next dev` (a style attribute); it never reproduced in a build.
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(`${page.url()}: ${e.message}`));
+  page.on('console', (m) => {
+    if (m.type() === 'error' && /hydrat|did ?n.t match|#41[89]|#42[35]/i.test(m.text())) errors.push(`${page.url()}: ${m.text()}`);
+  });
+  const areas = await publicGet<{ slug: string }[]>('/areas');
+  for (const width of [390, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`/hostels-in/${areas[0]!.slug}`, { waitUntil: 'networkidle' });
+    if (width < 1024) {
+      await page.getByRole('button', { name: /^Filters/ }).click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+  }
+  // Back and forward render the page again from the client side.
+  await page.goBack({ waitUntil: 'networkidle' });
+  await page.goForward({ waitUntil: 'networkidle' });
+  expect(errors).toEqual([]);
+});
+
+test('the property page records one view per open, and opening another hostel records that one', async ({ page }) => {
+  const { items } = await publicGet<SearchResult>('/hostels?limit=2');
+  const [a, b] = items as [HostelSummary, HostelSummary];
+  const sent: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.headers()['next-action']) sent.push(r.postData() ?? '');
+  });
+  const viewsOf = (slug: string) => sent.filter((body) => body.includes(`"${slug}"`)).length;
+
+  await page.goto(`/hostels/${a.slug}`);
+  await expect.poll(() => viewsOf(a.slug)).toBe(1);
+  await page.reload();
+  await expect.poll(() => viewsOf(a.slug)).toBe(2);
+  await page.goto(`/hostels?q=${encodeURIComponent(b.name)}`);
+  await page.getByRole('link', { name: b.name, exact: true }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/hostels/${b.slug}$`));
+  await expect.poll(() => viewsOf(b.slug)).toBe(1);
+  expect(viewsOf(a.slug)).toBe(2);
+});

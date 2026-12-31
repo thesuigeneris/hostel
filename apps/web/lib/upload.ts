@@ -14,3 +14,16 @@ export async function uploadPhoto(client: ApiClient, form: FormData, purpose: 'l
   const res = await client.request<{ upload: string }>('/uploads', { body });
   return res.upload;
 }
+
+/** Every file chosen in a multiple-file input, uploaded one by one; empty picks are skipped. */
+export async function uploadPhotos(client: ApiClient, form: FormData, purpose: 'listing' | 'attachment', key: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const file of form.getAll(key)) {
+    if (!(file instanceof File) || file.size === 0) continue;
+    const one = new FormData();
+    one.set('photo', file);
+    const receipt = await uploadPhoto(client, one, purpose);
+    if (receipt) out.push(receipt);
+  }
+  return out;
+}

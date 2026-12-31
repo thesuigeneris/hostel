@@ -1,15 +1,16 @@
 import type { PaymentExceptionReason, PaymentPage, User } from '@hostels/shared';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
-import { isUniqueViolation } from '../lib/db-errors';
-import { env } from '../lib/env';
+import { isUniqueViolation, loggable } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
-import { createOrder, getKeyId, isRazorpayConfigured, paymentModeFor, type ReceivedMode, verifyPaymentSignature } from '../lib/razorpay';
+import { createOrder, getKeyId, isRazorpayConfigured, paymentModeFor, type ReceivedMode, simulationAllowed, verifyPaymentSignature } from '../lib/razorpay';
 import { isBookable, planFor } from './access';
-import { activateIfPending, openSubscription, reserveBed, toInvoice } from './billing';
+import { openSubscription, reserveBed, toInvoice } from './billing';
 import { refreshSuspensions, toOwnerInvoice } from './plans';
 import { exceptionForBill, exceptionForPayment, recordPaymentException } from './refunds';
+import { activateIfPending } from './subscriptions';
+import { keepPlanWhenPaidUp } from './unpaid-plans';
 
 /** Tenant bills (`inv_`) and owner platform bills (`oin_`) are paid through the same page. */
 type Payable =
@@ -65,7 +66,7 @@ export async function orderFor(user: User, invoiceId: string) {
   if (!orderId) {
     // Outside any transaction: nothing is locked while Razorpay answers.
     const order = await createOrder({ amountInPaise: amountOf(p) * 100, receipt: p.row.id, notes: { invoiceId: p.row.id } }).catch((e) => {
-      console.error(`[payments] order for ${p.row.id} failed`, e);
+      console.error(`[payments] order for ${p.row.id} failed`, loggable(e));
       throw new AppError('internal', 'The payment service is not responding. Please try again in a minute.', 503);
     });
     const table = p.kind === 'tenant' ? schema.invoices : schema.ownerInvoices;
@@ -101,13 +102,16 @@ export type PaymentOutcome = { kind: 'tenant' | 'owner'; invoiceId: string; outc
 export async function markOrderPaid(orderId: string, paymentId: string, mode: ReceivedMode): Promise<PaymentOutcome> {
   const result = await getDb().transaction(async (tx): Promise<PaymentOutcome> => {
     const paid = { status: 'paid' as const, razorpayPaymentId: paymentId, paidAt: clock.now(), paymentMode: mode };
+    // Freeze the commission as the money arrives, read in the same statement so it cannot drift.
+    const feeNow = sql`(select ${schema.hostels.platformFeePct} from ${schema.hostels} where ${schema.hostels.id} = ${schema.invoices.hostelId})`;
     const [inv] = await tx
       .update(schema.invoices)
-      .set(paid)
+      .set({ ...paid, platformFeePct: feeNow })
       .where(and(eq(schema.invoices.razorpayOrderId, orderId), eq(schema.invoices.status, 'due')))
       .returning();
     if (inv) {
       await activateIfPending(tx, inv.subscriptionId);
+      await keepPlanWhenPaidUp(tx, inv.subscriptionId);
       return { kind: 'tenant', invoiceId: inv.id, outcome: 'paid' };
     }
     const [oin] = await tx
@@ -167,15 +171,19 @@ async function reviveExpiredPlan(
   const [sub] = await tx.select().from(schema.subscriptions).where(eq(schema.subscriptions.id, inv.subscriptionId)).for('update');
   // A plan the payer cancelled, a bill a move replaced, or a period already over stays closed.
   if (!sub || sub.status !== 'expired' || inv.periodStart !== sub.startDate || clock.today() > inv.periodEnd) return 'bill_cancelled';
-  const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, sub.hostelId));
+  // Read shared, as a new plan does: an expired plan isn't counted when the owner turns food off, so a plan with food
+  // can't come back to a hostel that no longer serves it (the payment becomes a refund due instead).
+  const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, sub.hostelId)).for('share');
   if (!hostel || !isBookable(hostel, await planFor(hostel.id, tx))) return 'hostel_unavailable';
+  if (sub.mealPlan !== 'none' && !hostel.foodAvailable) return 'hostel_unavailable';
   if (await openSubscription(sub.userId, tx)) return 'has_other_plan';
   try {
     await tx.transaction(async (sp) => {
       if (!(await reserveBed(sp, sub.roomTypeId))) throw new NotRevived('bed_taken');
       const [paid] = await sp
         .update(schema.invoices)
-        .set({ status: 'paid', razorpayPaymentId: paymentId, paidAt: clock.now(), paymentMode: mode })
+        // Freeze the fee here too: every bill that becomes paid must carry the rate it was paid at.
+        .set({ status: 'paid', razorpayPaymentId: paymentId, paidAt: clock.now(), paymentMode: mode, platformFeePct: hostel.platformFeePct })
         .where(and(eq(schema.invoices.id, inv.id), eq(schema.invoices.status, 'void')))
         .returning({ id: schema.invoices.id });
       if (!paid) throw new NotRevived('bill_cancelled');
@@ -204,7 +212,7 @@ export async function verifyCheckout(user: User, invoiceId: string, input: { raz
 /** Stub mode only: pays the bill as if Razorpay Checkout succeeded, recorded as simulated (never real money). */
 export async function simulatePayment(user: User, invoiceId: string) {
   // Simulation is for development and for demo instances; a production standard instance only takes real payments.
-  if (isRazorpayConfigured() || (env.isProduction && env.appMode !== 'demo')) {
+  if (!simulationAllowed()) {
     throw new AppError('forbidden', 'Simulated payments are only available in dev mode');
   }
   const order = await orderFor(user, invoiceId);

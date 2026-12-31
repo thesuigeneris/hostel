@@ -5,6 +5,7 @@ import { photoPart, photoProblem } from '../lib/photo';
 import { buildReview, charCount, DEFAULT_SCORES, groupStays, issueMoves, pickTab, scoresFrom, skipControl, tabsFor, textProblem } from '../lib/stay';
 
 const stay = (id: string, status: MyResidency['status']) => ({ id, status }) as MyResidency;
+const SCORED = { rating: 4, cleanliness: 4, food: null, safety: 4, responsiveness: 4 };
 
 describe('my stay', () => {
   test('residencies split into invites, current and past', () => {
@@ -58,13 +59,20 @@ describe('review form', () => {
     expect(scoresFrom(null)).toEqual(DEFAULT_SCORES);
   });
 
+  test('a new review starts unscored and asks for every required score', () => {
+    expect(Object.values(DEFAULT_SCORES).every((s) => s === null)).toBe(true);
+    const body = 'Clean rooms, quick fixes, friendly staff.';
+    expect(buildReview(DEFAULT_SCORES, body)).toEqual({ ok: false, error: 'Choose a score for Overall' });
+    expect(buildReview({ ...SCORED, safety: null }, body)).toEqual({ ok: false, error: 'Choose a score for Safety' });
+  });
+
   test('a short review is refused with the API message', () => {
-    const r = buildReview(DEFAULT_SCORES, 'Too short');
+    const r = buildReview(SCORED, 'Too short');
     expect(r).toEqual({ ok: false, error: 'Write at least 20 characters' });
   });
 
   test('a full review is trimmed and food may be skipped', () => {
-    const r = buildReview({ ...DEFAULT_SCORES, rating: 5 }, '  Clean rooms, quick fixes, friendly staff.  ');
+    const r = buildReview({ ...SCORED, rating: 5 }, '  Clean rooms, quick fixes, friendly staff.  ');
     expect(r.ok).toBe(true);
     if (r.ok) expect(r.input).toMatchObject({ rating: 5, food: null, body: 'Clean rooms, quick fixes, friendly staff.' });
   });
@@ -157,11 +165,26 @@ describe('food plan change (1a)', () => {
 });
 
 describe('in-app signals (1b)', () => {
-  test('the tab badge shows only when an issue has something new', async () => {
+  test('the tab badge shows only when an issue has something new or a rent reminder is unseen', async () => {
     const { tabBadge } = await import('../lib/signals');
     expect(tabBadge(null)).toBeUndefined();
-    expect(tabBadge({ issuesWithUpdates: 0, issueUpdates: 0 })).toBeUndefined();
-    expect(tabBadge({ issuesWithUpdates: 2, issueUpdates: 5 })).toBe(2);
+    expect(tabBadge({ issuesWithUpdates: 0, issueUpdates: 0, rentReminders: 0 })).toBeUndefined();
+    expect(tabBadge({ issuesWithUpdates: 2, issueUpdates: 5, rentReminders: 0 })).toBe(2);
+    expect(tabBadge({ issuesWithUpdates: 2, issueUpdates: 5, rentReminders: 1 })).toBe(3);
+  });
+  test('the tab label names a rent reminder as a rent reminder, not an issue update', async () => {
+    const { tabBadgeLabel } = await import('../lib/signals');
+    expect(tabBadgeLabel(null)).toBe('My Stay');
+    expect(tabBadgeLabel({ issuesWithUpdates: 0, issueUpdates: 0, rentReminders: 1 })).toBe('My Stay, 1 new rent reminder');
+    expect(tabBadgeLabel({ issuesWithUpdates: 1, issueUpdates: 2, rentReminders: 0 })).toBe('My Stay, 1 issue has new updates');
+    expect(tabBadgeLabel({ issuesWithUpdates: 2, issueUpdates: 3, rentReminders: 2 })).toBe('My Stay, 2 issues have new updates, 2 new rent reminders');
+  });
+  test('a stay shows a rent reminder until every reminded month is acknowledged', async () => {
+    const { hasUnseenRent } = await import('../lib/signals');
+    const due = { month: '2026-11', amountDue: 7000, amountPaid: 0, remindedOn: '2026-11-20', reminders: 1, message: '', seen: false };
+    expect(hasUnseenRent({ rentDue: [] })).toBe(false);
+    expect(hasUnseenRent({ rentDue: [due] })).toBe(true);
+    expect(hasUnseenRent({ rentDue: [{ ...due, seen: true }] })).toBe(false);
   });
   test('new updates are counted per hostel and worded for one or many', async () => {
     const { newUpdatesAt, newUpdatesLabel } = await import('../lib/signals');
@@ -179,10 +202,12 @@ describe('in-app signals (1b)', () => {
 });
 
 describe('data rights (1c)', () => {
-  test('the delete form needs DELETE typed, and the password when the account has one', async () => {
+  test('the delete form needs DELETE typed, and the password, or the texted code when there is none', async () => {
     const { deleteFormProblem, exportText } = await import('../lib/privacy');
     expect(deleteFormProblem('delete', '', false)).toBe('Type DELETE to confirm.');
-    expect(deleteFormProblem(' DELETE ', '', false)).toBeNull();
+    // No password, so the texted code is required instead.
+    expect(deleteFormProblem(' DELETE ', '', false)).toBe('Send a code to your phone and enter it.');
+    expect(deleteFormProblem(' DELETE ', '', false, '123456')).toBeNull();
     expect(deleteFormProblem('DELETE', '', true)).toBe('Enter your password.');
     expect(deleteFormProblem('DELETE', 'secret words', true)).toBeNull();
     expect(exportText({ a: 1 })).toBe('{\n  "a": 1\n}');
@@ -204,6 +229,29 @@ describe('free maps (Leaflet in a WebView)', () => {
     expect(html).toContain('tile.openstreetmap.org');
     expect(html).not.toContain('</script><script>alert(1)');
     expect(scriptJson('</script>')).toBe('"\\u003c/script\\u003e"');
+  });
+
+  test('a hostel map keeps the person in view beside the pins, and linked pins open their hostel even when there is one', async () => {
+    const { hostelMapPage, leafletHtml } = await import('../lib/leafletMap');
+    const { DEFAULT_MAP_TILES } = await import('@hostels/shared');
+    const one = { id: 'a', slug: 'sri-sai', name: 'Sri Sai', lat: 17.45, lng: 78.38, isVerified: true, minRent: 8000 };
+    const you = { lat: 17.42, lng: 78.35 };
+    const near = hostelMapPage([one], { center: you, links: true });
+    expect(near).toMatchObject({ fit: true, keep: [you], center: you });
+    expect(near.pins.map((p) => p.slug)).toEqual(['sri-sai']);
+    const html = leafletHtml({ ...near, tiles: DEFAULT_MAP_TILES, colors: { verified: '#1F5C46', other: '#E08A2E' } });
+    expect(html).toContain('"keep":[{"lat":17.42,"lng":78.35}]');
+    expect(html).toContain('P.pins.concat(P.keep || [])');
+    const page = hostelMapPage([one]);
+    expect(page).toMatchObject({ fit: false, zoom: 16, center: { lat: 17.45, lng: 78.38 } });
+    expect(page.keep).toBeUndefined();
+    expect(page.pins.map((p) => p.slug)).toEqual([undefined]);
+    expect(page.pins[0]?.sub).toBe('From ₹8,000/month');
+    const two = hostelMapPage([one, { ...one, id: 'b', slug: 'b', minRent: null }]);
+    expect(two).toMatchObject({ fit: true, zoom: 13 });
+    expect(two.pins.map((p) => [p.slug, p.sub])).toEqual([['sri-sai', 'From ₹8,000/month'], ['b', undefined]]);
+    expect(hostelMapPage([], { center: you })).toMatchObject({ fit: false, pins: [] });
+    expect(hostelMapPage([]).center).toEqual({ lat: 17.4435, lng: 78.3772 });
   });
 
   test('messages from the map are checked before use', async () => {

@@ -1,4 +1,5 @@
-import { beforeAll, describe, expect, test } from 'bun:test';
+import { beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import * as db from '../src/db';
 import { getDb } from '../src/db';
 import { seed } from '../src/db/seed';
 import { call, login, resetDb } from './helpers';
@@ -19,6 +20,17 @@ describe('health', () => {
   test('reports stub mode and the database', async () => {
     const res = await call('/');
     expect(res.body).toMatchObject({ ok: true, db: 'up', razorpay: 'stub', msg91: 'stub', devMode: true });
+    expect(await call('/ready')).toMatchObject({ status: 200, body: { ok: true, db: 'up' } });
+  });
+
+  test('with the database down, the status page says so and readiness answers 503', async () => {
+    const down = spyOn(db, 'pingDb').mockResolvedValue(false);
+    try {
+      expect(await call('/')).toMatchObject({ status: 200, body: { ok: false, db: 'down' } });
+      expect(await call('/ready')).toMatchObject({ status: 503, body: { ok: false, db: 'down' } });
+    } finally {
+      down.mockRestore();
+    }
   });
 });
 
@@ -39,6 +51,15 @@ describe('seed', () => {
     expect(res.body.photos).toHaveLength(3);
     expect(res.body.roomTypes.every((r: { advanceAmount: number }) => r.advanceAmount === 0)).toBe(true);
     expect((await call('/hostels/nope')).status).toBe(404);
+  });
+
+  test('the public hostel page keeps our commission and the admin note to itself', async () => {
+    const res = await call('/hostels/sunrise-residency-gachibowli');
+    expect(res.status).toBe(200);
+    // A rival owner reading this page must not learn what we charge, and nobody should see
+    // the admin's private reason for declining a partner inspection.
+    expect(res.body).not.toHaveProperty('platformFeePct');
+    expect(res.body).not.toHaveProperty('rejectionReason');
   });
 });
 

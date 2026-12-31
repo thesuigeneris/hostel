@@ -1,7 +1,21 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, type Page, test } from '@playwright/test';
+import { type Browser, type BrowserContext, type BrowserContextOptions, expect, type Page, test } from '@playwright/test';
 
 // PRP-12 batch 1: homepage, 3D hero fallbacks, motion policy, navigation and accessibility.
+
+// A homepage left open keeps drawing the 3D scene and slows every later test, so each test closes the contexts it opens.
+const opened: BrowserContext[] = [];
+
+/** Opens a page in a fresh browser context that is closed after the test. */
+async function newPage(browser: Browser, options?: BrowserContextOptions) {
+  const context = await browser.newContext(options);
+  opened.push(context);
+  return context.newPage();
+}
+
+test.afterEach(async () => {
+  await Promise.all(opened.splice(0).map((context) => context.close()));
+});
 
 /** Makes WebGL unavailable, as on old devices or with hardware acceleration off. */
 async function disableWebgl(page: Page) {
@@ -40,7 +54,7 @@ test('search works without the 3D scene, and the static illustration shows', asy
 });
 
 test('3D hero renders with WebGL, and draws one still frame with reduced motion', async ({ browser }) => {
-  const moving = await (await browser.newContext()).newPage();
+  const moving = await newPage(browser);
   await moving.goto('/');
   await expect(moving.locator('figure[data-hero-mode="3d"]')).toBeVisible();
   const canvas = moving.locator('figure canvas');
@@ -48,7 +62,7 @@ test('3D hero renders with WebGL, and draws one still frame with reduced motion'
   const first = Number(await canvas.getAttribute('data-frames'));
   await expect.poll(async () => Number(await canvas.getAttribute('data-frames'))).toBeGreaterThan(first);
 
-  const still = await (await browser.newContext({ reducedMotion: 'reduce' })).newPage();
+  const still = await newPage(browser, { reducedMotion: 'reduce' });
   await still.goto('/');
   await expect(still.locator('figure[data-hero-mode="3d"]')).toBeVisible();
   await still.waitForTimeout(800);
@@ -91,7 +105,7 @@ test('skip link and visible keyboard focus', async ({ page }) => {
 });
 
 test('mobile menu opens with the keyboard and navigates', async ({ browser }) => {
-  const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  const page = await newPage(browser, { viewport: { width: 390, height: 844 } });
   await page.goto('/');
   await noHorizontalOverflow(page);
   const menu = page.locator('summary', { hasText: 'Menu' });
@@ -106,7 +120,7 @@ test('mobile menu opens with the keyboard and navigates', async ({ browser }) =>
 
 for (const width of [360, 390, 768, 1024, 1440]) {
   test(`no horizontal overflow on public pages at ${width}px`, async ({ browser }) => {
-    const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
+    const page = await newPage(browser, { viewport: { width, height: 900 } });
     for (const path of ['/', '/hostels', '/login', '/for-owners']) {
       await page.goto(path);
       await noHorizontalOverflow(page);

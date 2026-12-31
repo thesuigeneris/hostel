@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { getDb } from '../src/db';
+import { getDb, type Tx } from '../src/db';
 
 /**
  * A deterministic race: holds a row lock in its own transaction, so the requests under test queue up behind it in a
@@ -10,7 +10,7 @@ import { getDb } from '../src/db';
  *   const second = call(...); await latch.queued(2);
  *   await latch.release();
  */
-export async function holdRow(table: string, id: string) {
+export async function holdRow(table: string, id: string, change?: (tx: Tx) => Promise<unknown>) {
   let release!: () => void;
   const released = new Promise<void>((r) => {
     release = r;
@@ -21,6 +21,8 @@ export async function holdRow(table: string, id: string) {
   });
   const done = getDb().transaction(async (tx) => {
     await tx.execute(sql`select 1 from ${sql.identifier(table)} where id = ${id} for update`);
+    // The change stays uncommitted until release, so waiters see it only once the row is let go.
+    if (change) await change(tx);
     locked();
     await released;
   });

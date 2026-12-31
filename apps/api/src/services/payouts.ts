@@ -1,10 +1,10 @@
 import type { OwnerPayouts, Payout, User } from '@hostels/shared';
-import { computePayout, newId } from '@hostels/shared';
+import { newId } from '@hostels/shared';
 import { and, desc, eq, gte, lt, notInArray, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { AppError, notFound } from '../lib/errors';
-import { monthBounds, realTenantMoney, tenantNotCounted } from './money';
+import { frozenFeePct, monthBounds, realTenantMoney, tenantNotCounted, totalsByHostel } from './money';
 
 function toPayout(r: typeof schema.payouts.$inferSelect): Payout {
   const { createdAt: _c, ...rest } = r;
@@ -20,38 +20,40 @@ export async function generatePayouts(month: string) {
   if (month >= clock.today().slice(0, 7)) throw new AppError('invalid_state', 'Payouts can only be generated for a finished month');
   const db = getDb();
   const { from, to } = monthBounds(month);
-  const totals = await db
+  // Grouped by the fee frozen on each bill, so a renegotiation can't restate an earned month.
+  // A month whose fee changed part-way through comes back as two groups, added up below.
+  const fee = frozenFeePct();
+  const groups = await db
     .select({
       hostelId: schema.invoices.hostelId,
+      ownerId: schema.hostels.ownerId,
+      pct: fee,
       gross: sql<number>`sum(${schema.invoices.totalAmount})::int`,
     })
     .from(schema.invoices)
+    .innerJoin(schema.hostels, eq(schema.hostels.id, schema.invoices.hostelId))
     .where(and(realTenantMoney(), gte(schema.invoices.paidAt, from), lt(schema.invoices.paidAt, to)))
-    .groupBy(schema.invoices.hostelId);
+    .groupBy(schema.invoices.hostelId, schema.hostels.ownerId, fee);
+  const byHostel = totalsByHostel(groups);
   await db
     .delete(schema.payouts)
     .where(
       and(
         eq(schema.payouts.periodMonth, month),
         eq(schema.payouts.status, 'pending'),
-        totals.length ? notInArray(schema.payouts.hostelId, totals.map((t) => t.hostelId)) : undefined,
+        byHostel.size ? notInArray(schema.payouts.hostelId, [...byHostel.keys()]) : undefined,
       ),
     );
-  const results = [];
-  for (const t of totals) {
-    const [h] = await db.select().from(schema.hostels).where(eq(schema.hostels.id, t.hostelId));
-    if (!h) continue;
-    const amounts = computePayout(t.gross, h.platformFeePct);
-    const [row] = await db
+  for (const [hostelId, { group, grossAmount, platformFee }] of byHostel) {
+    const amounts = { grossAmount, platformFee, netAmount: grossAmount - platformFee };
+    await db
       .insert(schema.payouts)
-      .values({ id: newId('pay'), ownerId: h.ownerId, hostelId: h.id, periodMonth: month, ...amounts })
+      .values({ id: newId('pay'), ownerId: group.ownerId, hostelId, periodMonth: month, ...amounts })
       .onConflictDoUpdate({
         target: [schema.payouts.hostelId, schema.payouts.periodMonth],
         set: amounts,
         setWhere: sql`${schema.payouts.status} = 'pending'`,
-      })
-      .returning();
-    if (row) results.push(toPayout(row));
+      });
   }
   return listPayouts({ month });
 }
@@ -64,9 +66,10 @@ export async function markPayoutPaid(id: string) {
     .where(and(eq(schema.payouts.id, id), eq(schema.payouts.status, 'pending')))
     .returning();
   if (row) return toPayout(row);
-  const [existing] = await db.select().from(schema.payouts).where(eq(schema.payouts.id, id));
+  const [existing] = await db.select({ id: schema.payouts.id }).from(schema.payouts).where(eq(schema.payouts.id, id));
   if (!existing) throw notFound('Payout');
-  return toPayout(existing);
+  // Same as a repeat refund: a second click must not look like a second transfer.
+  throw new AppError('invalid_state', 'This payout is already marked paid');
 }
 
 export async function listPayouts(filter: { month?: string; ownerId?: string } = {}) {
@@ -89,21 +92,24 @@ export async function ownerPayouts(user: User): Promise<OwnerPayouts> {
   const month = clock.today().slice(0, 7);
   const { from, to } = monthBounds(month);
   const db = getDb();
-  const [live, mine] = await Promise.all([
+  const fee = frozenFeePct();
+  const [groups, mine, history] = await Promise.all([
     db
-      .select({ hostelId: schema.invoices.hostelId, name: schema.hostels.name, pct: schema.hostels.platformFeePct, gross: sql<number>`sum(${schema.invoices.totalAmount})::int` })
+      .select({ hostelId: schema.invoices.hostelId, name: schema.hostels.name, pct: fee, gross: sql<number>`sum(${schema.invoices.totalAmount})::int` })
       .from(schema.invoices)
       .innerJoin(schema.hostels, eq(schema.hostels.id, schema.invoices.hostelId))
       .where(and(eq(schema.hostels.ownerId, user.id), realTenantMoney(), gte(schema.invoices.paidAt, from), lt(schema.invoices.paidAt, to)))
-      .groupBy(schema.invoices.hostelId, schema.hostels.name, schema.hostels.platformFeePct),
+      .groupBy(schema.invoices.hostelId, schema.hostels.name, fee),
     db.select({ id: schema.hostels.id }).from(schema.hostels).where(eq(schema.hostels.ownerId, user.id)),
+    listPayouts({ ownerId: user.id }),
   ]);
-  return {
-    history: await listPayouts({ ownerId: user.id }),
-    thisMonth: {
-      month,
-      hostels: live.map((l) => ({ hostelId: l.hostelId, hostelName: l.name, ...computePayout(l.gross, l.pct) })),
-      notCounted: await tenantNotCounted(month, mine.map((h) => h.id)),
-    },
-  };
+  // One row per hostel, even in a month its fee changed, added up exactly as the payout will be.
+  const hostels = [...totalsByHostel(groups)].map(([hostelId, t]) => ({
+    hostelId,
+    hostelName: t.group.name,
+    grossAmount: t.grossAmount,
+    platformFee: t.platformFee,
+    netAmount: t.grossAmount - t.platformFee,
+  }));
+  return { history, thisMonth: { month, hostels, notCounted: await tenantNotCounted(month, mine.map((h) => h.id)) } };
 }

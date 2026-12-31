@@ -106,7 +106,8 @@ describe('auth modes', () => {
     // Success reset the count: 4 more wrong tries are not locked.
     for (let i = 0; i < 4; i++) expect((await call('/auth/login', { body: { phone, password: OTHER } })).status).toBe(401);
     expect((await call('/auth/login', { body: { phone, password: GOOD } })).status).toBe(200);
-  });
+    // About 20 argon2 checks, slow on purpose; under a full run that sat right on the 5 s default.
+  }, 20_000);
 
   test('throttle holds under parallel guesses', async () => {
     const phone = nextPhone();
@@ -240,11 +241,41 @@ describe('auth modes', () => {
     expect((await call('/me/residencies', { token: reg.body.token })).body).toEqual([]);
 
     // The phone's holder verifies by OTP: same account, now verified, and the invite appears.
+    // The sign-up password is dropped, because whoever set it never proved they hold the number.
     const otpToken = await login(phone);
     const me = await call('/me', { token: otpToken });
-    expect(me.body).toMatchObject({ id: reg.body.user.id, phoneVerified: true, hasPassword: true });
+    expect(me.body).toMatchObject({ id: reg.body.user.id, phoneVerified: true, hasPassword: false });
     const stays = await call('/me/residencies', { token: otpToken });
     expect(stays.body[0]).toMatchObject({ status: 'invited', hostel: { id: hostel.id } });
+  });
+
+  test('a password set before the phone was proven does not survive OTP verification', async () => {
+    const phone = nextPhone();
+    // A stranger signs up with someone else's number and picks a password.
+    const squatter = await register(phone);
+    expect(squatter.status).toBe(201);
+    expect(squatter.body.user).toMatchObject({ phoneVerified: false, hasPassword: true });
+
+    // The real holder proves the number by OTP, which takes the account back.
+    const ownerToken = await login(phone);
+    expect((await call('/me', { token: ownerToken })).body).toMatchObject({ phoneVerified: true, hasPassword: false });
+
+    // The stranger's password no longer opens it, and their session is gone.
+    expect((await call('/auth/login', { body: { phone, password: GOOD } })).status).toBe(401);
+    expect((await call('/me', { token: squatter.body.token })).status).toBe(401);
+  });
+
+  test('squatting an ADMIN_PHONES number does not hand over admin', async () => {
+    const squatter = await register('9000000001');
+    expect(squatter.body.user).toMatchObject({ role: 'tenant', phoneVerified: false });
+
+    // The real admin verifies by OTP and becomes admin.
+    const adminToken = await login('9000000001');
+    expect((await call('/me', { token: adminToken })).body).toMatchObject({ role: 'admin', phoneVerified: true });
+
+    // The squatter must not reach admin through the password they chose.
+    expect((await call('/auth/login', { body: { phone: '9000000001', password: GOOD } })).status).toBe(401);
+    expect((await call('/admin/stats', { token: squatter.body.token })).status).toBe(401);
   });
 
   test('admin needs a verified phone or the server script', async () => {
@@ -257,6 +288,22 @@ describe('auth modes', () => {
     expect(granted.role).toBe('admin');
     expect((await call('/admin/stats', { token: reg.body.token })).status).toBe(200);
     await expect(grantAdmin(nextPhone())).rejects.toThrow('No account');
+  });
+
+  test('setting a first password needs a fresh code, so a stolen session cannot lock the owner out', async () => {
+    const phone = nextPhone();
+    const token = await login(phone);
+    expect((await call('/me/password', { token, body: { newPassword: GOOD } })).status).toBe(401);
+    await call('/auth/otp', { body: { phone } });
+    expect((await call('/me/password', { token, body: { newPassword: GOOD, otp: '123456' } })).status).toBe(200);
+  });
+
+  test('ADMIN_PHONES written with +91 or spaces still matches the number people sign in with', async () => {
+    // The config check accepts this form, so the login must too, or admin silently never arrives.
+    await withEnv({ ADMIN_PHONES: '+91 90000 00001' }, async () => {
+      const token = await login('9000000001');
+      expect((await call('/me', { token })).body).toMatchObject({ role: 'admin' });
+    });
   });
 
   test('ADMIN_PHONES applies after OTP verification of a password account', async () => {
@@ -284,8 +331,11 @@ describe('auth modes', () => {
     expect((await call('/auth/login', { body: { phone, password: GOOD } })).status).toBe(401);
     expect((await call('/auth/login', { body: { phone, password: 'sunlight on the stairs' } })).status).toBe(200);
 
-    const otpOnly = await login(nextPhone());
-    expect((await call('/me/password', { token: otpOnly, body: { newPassword: 'blue door green gate' } })).body).toEqual({ ok: true });
+    const otpPhone = nextPhone();
+    const otpOnly = await login(otpPhone);
+    // No password yet, so a fresh code proves the phone before one is set.
+    await call('/auth/otp', { body: { phone: otpPhone } });
+    expect((await call('/me/password', { token: otpOnly, body: { newPassword: 'blue door green gate', otp: '123456' } })).body).toEqual({ ok: true });
     expect((await call('/me', { token: otpOnly })).body.hasPassword).toBe(true);
 
     const demoPhone = nextPhone();

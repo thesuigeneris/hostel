@@ -13,7 +13,7 @@ import { useLoad } from '@/lib/useLoad';
 
 export default function CommunityScreen() {
   return (
-    <RoleGate need="owner">
+    <RoleGate need="hostel">
       <Stack.Screen options={{ title: 'Issues and community' }} />
       <Community />
     </RoleGate>

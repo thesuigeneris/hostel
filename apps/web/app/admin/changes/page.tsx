@@ -1,7 +1,7 @@
 import { changeValueText } from '@hostels/shared';
 import Link from 'next/link';
 import { Badge, Card, Empty, PageHeader, pillClass } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireUser } from '@/lib/api';
 import { dateLabel, timeAgo } from '@/lib/format';
 
 type Props = { searchParams: Promise<{ recheck?: string; before?: string }> };
@@ -9,6 +9,7 @@ type Props = { searchParams: Promise<{ recheck?: string; before?: string }> };
 const PAGE = 50;
 
 export default async function AdminChanges({ searchParams }: Props) {
+  await requireUser('/admin/changes', 'admin', 'staff');
   const q = await searchParams;
   const recheck = q.recheck === '1';
   const before = q.before && !Number.isNaN(Date.parse(q.before)) ? q.before : undefined;

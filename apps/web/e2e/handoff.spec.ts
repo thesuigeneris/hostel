@@ -14,12 +14,26 @@ async function handoffCode(phone: string) {
   return ((await res.json()) as { code: string }).code;
 }
 
-test('app hand-off: a backslash in next falls back to the account page', async ({ request }) => {
+test('app hand-off: opening the link does not sign anyone in on its own', async ({ page, context }) => {
   const code = await handoffCode(`963${stamp}`);
-  const res = await request.get(`/auth/handoff?code=${code}&next=/%5Cevil.example/phish`, { maxRedirects: 0 });
-  expect(res.status()).toBe(307);
-  expect(new URL(res.headers().location!).pathname).toBe('/account');
-  expect(res.headers().location).not.toContain('evil.example');
+  // A link from anywhere lands on a confirmation page. Nothing is redeemed yet.
+  await page.goto(`/auth/handoff?code=${code}&next=/account`);
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+  expect((await context.cookies()).some((c) => c.name === 'hostels_session')).toBe(false);
+
+  // Only the button signs you in.
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForURL((url) => url.pathname === '/account');
+  expect((await context.cookies()).some((c) => c.name === 'hostels_session')).toBe(true);
+});
+
+test('app hand-off: a backslash in next falls back to the account page', async ({ page }) => {
+  const code = await handoffCode(`965${stamp}`);
+  await page.goto(`/auth/handoff?code=${code}&next=/%5Cevil.example/phish`);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.waitForURL((url) => url.pathname !== '/auth/handoff');
+  expect(new URL(page.url()).pathname).toBe('/account');
+  expect(page.url()).not.toContain('evil.example');
 });
 
 test('login form: a backslash in next stays on the site', async ({ page, baseURL }) => {

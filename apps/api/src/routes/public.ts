@@ -1,54 +1,31 @@
-import type { Health } from '@hostels/shared';
-import { searchSchema, suggestSchema } from '@hostels/shared';
-import { and, eq } from 'drizzle-orm';
+import { isValidDate, searchSchema, suggestSchema } from '@hostels/shared';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { getDb, pingDb, schema } from '../db';
 import { clientIp } from '../lib/client-ip';
-import { notFound } from '../lib/errors';
-import { otpMode } from '../lib/msg91';
-import { instancePaymentMode, isRazorpayConfigured } from '../lib/razorpay';
 import { parseQuery } from '../lib/validate';
 import { type AppEnv, bearerToken } from '../middleware/auth';
 import { listFoodPartners, publicMenu } from '../services/food';
 import { getSessionUser } from '../services/auth';
-import { listAreas, liveSlugs, publicHostelBySlug } from '../services/listings';
+import { health, readiness } from '../services/health';
+import { listAreas, liveHostelRow, liveSlugs, publicHostelBySlug } from '../services/listings';
 import { recordView } from '../services/insights';
 import { hostelReviews } from '../services/residents';
 import { searchHostels, suggest } from '../services/search';
-
-export const API_VERSION = '0.2.0';
-
-async function liveHostel(slug: string) {
-  const [h] = await getDb()
-    .select()
-    .from(schema.hostels)
-    .where(and(eq(schema.hostels.slug, slug), eq(schema.hostels.status, 'live')));
-  if (!h) throw notFound('Hostel');
-  return h;
-}
+import { inviteInfo } from '../services/invite-links';
 
 export const publicRoutes = new Hono<AppEnv>()
-  .get('/', async (c) => {
-    const razorpay = isRazorpayConfigured() ? 'live' : 'stub';
-    // `off` (production without SMS) is not dev mode: people log in with a password and no fixed code works.
-    const msg91 = otpMode();
-    const health: Health = {
-      ok: true,
-      service: 'hostels-api',
-      version: API_VERSION,
-      db: (await pingDb()) ? 'up' : 'down',
-      razorpay,
-      payments: instancePaymentMode(),
-      msg91,
-      devMode: razorpay === 'stub' || msg91 === 'stub',
-    };
-    return c.json(health);
+  .get('/', async (c) => c.json(await health()))
+  // Readiness for deploy and uptime checks: 503 while the database is unreachable.
+  .get('/ready', async (c) => {
+    const ready = await readiness();
+    return c.json(ready, ready.ok ? 200 : 503);
   })
   .get('/hostels', async (c) => c.json(await searchHostels(parseQuery(c, searchSchema))))
   // Not under /hostels/: a hostel could be called "suggest".
   .get('/suggest', async (c) => c.json(await suggest(parseQuery(c, suggestSchema))))
   .get('/areas', async (c) => c.json(await listAreas()))
+  // What an invite link is for, before signing in to claim it (PRP-24).
+  .get('/invites/:token', async (c) => c.json(await inviteInfo(c.req.param('token'))))
   .get('/sitemap-data', async (c) => c.json({ hostels: await liveSlugs(), areas: await listAreas() }))
   .get('/food-partners', async (c) => c.json(await listFoodPartners(true)))
   .get('/hostels/:slug', async (c) => c.json(await publicHostelBySlug(c.req.param('slug'))))
@@ -61,12 +38,12 @@ export const publicRoutes = new Hono<AppEnv>()
   })
   .get('/hostels/:slug/reviews', async (c) => {
     const { page } = parseQuery(c, z.object({ page: z.coerce.number().int().min(1).max(100).default(1) }));
-    const h = await liveHostel(c.req.param('slug'));
+    const h = await liveHostelRow(c.req.param('slug'));
     return c.json(await hostelReviews(h.id, { page }));
   })
   .get('/hostels/:slug/menu', async (c) => {
-    const { date } = parseQuery(c, z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional() }));
-    const h = await liveHostel(c.req.param('slug'));
+    const { date } = parseQuery(c, z.object({ date: z.string().refine(isValidDate, 'Use a YYYY-MM-DD date').optional() }));
+    const h = await liveHostelRow(c.req.param('slug'));
     if (h.partnerStatus !== 'verified') return c.json(null);
     return c.json(await publicMenu(h.id, date));
   });

@@ -1,13 +1,18 @@
 import { dateLabel, istDate, type MyVisit, titleCase, VISIT_STATUS_LABEL, visitNextStep } from '@hostels/shared';
-import { router } from 'expo-router';
+import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, Share, Text } from 'react-native';
+import { EmailProof } from '@/components/EmailProof';
+import { BillReminders } from '@/components/BillReminders';
+import { InviteCodeCard } from '@/components/InviteCodeCard';
+import { LegalLinks } from '@/components/LegalLinks';
 import { Badge, Button, Card, Empty, ErrorText, Field, H2, Loading, Notice, P, Row, Screen } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { confirm } from '@/lib/confirm';
 import { exportText } from '@/lib/privacy';
 import { theme } from '@/lib/theme';
+import { useClearOnLeave } from '@/lib/useClearOnLeave';
 import { useLoad } from '@/lib/useLoad';
 
 export default function Profile() {
@@ -22,6 +27,7 @@ export default function Profile() {
   const [ok, setOk] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
+  useClearOnLeave(setErr, setOk, setExportError, () => setVisitMsg({}));
 
   /** The export goes to the phone's share sheet (save to files, send to yourself). */
   async function shareMyData() {
@@ -36,10 +42,19 @@ export default function Profile() {
     }
   }
 
+  // A background refresh that returns the same details leaves unsaved typing alone.
   useEffect(() => {
     setName(user?.name ?? '');
     setEmail(user?.email ?? '');
-  }, [user]);
+  }, [user?.name, user?.email]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: clears the previous person's visits and messages when a different person signs in
+  useEffect(() => {
+    setVisits(undefined);
+    setVisitMsg({});
+    setOk(null);
+    setErr(null);
+  }, [user?.id, setVisits]);
 
   if (!ready) return <Loading />;
   if (!user) {
@@ -73,7 +88,7 @@ export default function Profile() {
       setVisitMsg({});
       try {
         const updated = await api.me.cancelVisit(v.id);
-        setVisits((visits ?? []).map((x) => (x.id === v.id ? { ...x, ...updated } : x)));
+        setVisits((current) => current?.map((x) => (x.id === v.id ? { ...x, ...updated } : x)));
         setVisitMsg({ ok: 'Visit request withdrawn.' });
       } catch (e) {
         // The hostel may have answered meanwhile; show where things stand now.
@@ -90,16 +105,33 @@ export default function Profile() {
         <H2>{user.name || 'Your profile'}</H2>
         <P muted>+91 {user.phone}{user.phoneVerified ? ' · verified' : ' · not verified yet'}</P>
         <Field label="Name" value={name} onChangeText={setName} maxLength={80} />
-        <Field label="Email" hint="For bill receipts. Optional." value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
+        <Field label="Email" hint="Optional. A new address gets mail only once you confirm it." value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
         <ErrorText>{err}</ErrorText>
         <Notice>{ok}</Notice>
         <Button title="Save" variant="secondary" onPress={save} busy={busy} disabled={!name.trim()} />
+        <EmailProof user={user} onProved={refreshUser} />
+      </Card>
+      <BillReminders user={user} onSaved={refreshUser} />
+
+      {user.role !== 'staff' && user.role !== 'admin' && <InviteCodeCard />}
+      <Card tone="brand">
+        {/* Staff (field reps) don't own hostels: they get the console only. */}
+        {user.role !== 'staff' && (
+          <>
+            {user.role === 'tenant' ? <P>Own or run a hostel? List it free.</P> : <P>Run your hostel from here.</P>}
+            <Button small title={user.role === 'tenant' ? 'For hostel owners' : 'Owner dashboard'} onPress={() => router.push(user.role === 'tenant' ? '/owner/join' : '/owner')} />
+            {user.role === 'tenant' && !!user.teamHostels && <Button small variant="secondary" title="Hostel team" label="Hostels you help run" onPress={() => router.push('/owner')} />}
+          </>
+        )}
+        {(user.role === 'admin' || user.role === 'staff') && <Button small variant="secondary" title="Admin console" onPress={() => router.push('/admin')} />}
       </Card>
 
-      <Card tone="brand">
-        {user.role === 'tenant' ? <P>Own or run a hostel? List it free.</P> : <P>Run your hostel from here.</P>}
-        <Button small title={user.role === 'tenant' ? 'For hostel owners' : 'Owner dashboard'} onPress={() => router.push(user.role === 'tenant' ? '/owner/join' : '/owner')} />
-        {user.role === 'admin' && <Button small variant="secondary" title="Admin console" onPress={() => router.push('/admin')} />}
+      <Card>
+        <P>Share rent and bills with the people you live with: who paid, and who owes whom.</P>
+        <Button small variant="secondary" title="Shared home" onPress={() => router.push('/households')} />
+        <Button small variant="secondary" title="Find a roommate" onPress={() => router.push('/roommates')} />
+        <Button small variant="secondary" title="Flats and rooms to rent" onPress={() => router.push('/flats')} />
+        <Button small variant="ghost" title="Offers from partner brands" onPress={() => router.push('/offers')} />
       </Card>
 
       <H2>Visit requests</H2>
@@ -133,6 +165,7 @@ export default function Profile() {
 
       <P muted>Signed in as {titleCase(user.role)}.</P>
       <Button title="Log out" variant="ghost" onPress={signOut} />
+      <LegalLinks />
     </Screen>
   );
 }

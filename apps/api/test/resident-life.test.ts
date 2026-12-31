@@ -190,7 +190,8 @@ describe('M5: plans starting on the 29th, 30th or 31st', () => {
       if (start === '2027-01-31') expect(all.slice(0, 3)).toEqual([['2027-01-31', '2027-02-27'], ['2027-02-28', '2027-03-30'], ['2027-03-31', '2027-04-29']]);
       if (start === '2028-01-31') expect(all[1]).toEqual(['2028-02-29', '2028-03-30']);
     }
-  });
+    // Four plans, a year of nightly jobs each: about 6 s, so the 5 s default made it pass or fail by machine speed.
+  }, 20_000);
 });
 
 describe('M6: skip cut-offs to the minute, with the server clock in UTC', () => {
@@ -249,7 +250,7 @@ describe('M13: a move into a hostel that stopped taking residents', () => {
       const t = await subscriber();
       setClock('2026-12-05T06:00:00Z');
       await runJobs();
-      expect((await call('/me/moves', { token: t, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-08' } })).status).toBe(201);
+      expect((await call('/me/moves', { token: t, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } })).status).toBe(201);
       expect(await roomBeds(ownerToken, dest.hostel.id, dest.rooms[0].id)).toBe(1);
       expect((await call('/me/invoices', { token: t })).body[0]).toMatchObject({ periodStart: '2026-12-09', rentAmount: 15000, hostelId: dest.hostel.id });
       const before = (await call('/me/subscription', { token: t })).body;
@@ -260,7 +261,7 @@ describe('M13: a move into a hostel that stopped taking residents', () => {
       else await db.update(schema.hostels).set(change).where(eq(schema.hostels.id, dest.hostel.id));
       expect((await call('/me/subscription', { token: t })).body.scheduledMove.toHostelOpen).toBe(false);
 
-      setClock('2026-12-08T06:00:00Z');
+      setClock('2026-12-09T06:00:00Z');
       const jobs = await runJobs();
       expect(jobs).toMatchObject({ completedMoves: 0, cancelledMoves: 1 });
       expect((await runJobs()).cancelledMoves).toBe(0);
@@ -281,8 +282,8 @@ describe('M13: a move into a hostel that stopped taking residents', () => {
     const dest = await liveHostel(ownerToken, adminToken, { partner: true, rooms: [{ sharing: 'private', monthlyRent: 15000, totalBeds: 3, bedsAvailable: 2 }] });
     const t = await subscriber();
     setClock('2026-12-05T06:00:00Z');
-    await call('/me/moves', { token: t, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-08' } });
-    setClock('2026-12-08T06:00:00Z');
+    await call('/me/moves', { token: t, body: { toRoomTypeId: dest.rooms[0].id, moveDate: '2026-12-09' } });
+    setClock('2026-12-09T06:00:00Z');
     expect(await runJobs()).toMatchObject({ completedMoves: 1, cancelledMoves: 0 });
     expect((await call('/me/subscription', { token: t })).body).toMatchObject({ subscription: { hostelId: dest.hostel.id }, cancelledMove: null });
   });

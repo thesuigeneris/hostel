@@ -3,14 +3,14 @@ import { Feed, IssueList } from '@/components/Community';
 import { Upsell } from '@/components/Upsell';
 import { Card, Flash } from '@/components/ui';
 import { api } from '@/lib/api';
-import { ownerHostel } from '@/lib/owner';
+import { hostelFor } from '@/lib/owner';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ error?: string; ok?: string }> };
 
 export default async function OwnerCommunityPage({ params, searchParams }: Props) {
   const { id } = await params;
   const q = await searchParams;
-  const h = await ownerHostel(id);
+  const h = await hostelFor(id, 'issues');
   const client = await api();
   const path = `/owner/hostels/${id}/community`;
   const [issues, posts] = await Promise.all([

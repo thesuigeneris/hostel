@@ -7,11 +7,10 @@ import {
   registerSchema,
   requestOtpSchema,
   updateMeSchema,
+  verifyEmailSchema,
   verifyOtpSchema,
 } from '@hostels/shared';
-import { eq } from 'drizzle-orm';
 import { Hono } from 'hono';
-import { getDb, schema } from '../db';
 import { parseBody } from '../lib/validate';
 import { type AppEnv, requireAuth } from '../middleware/auth';
 import {
@@ -24,10 +23,12 @@ import {
   redeemHandoff,
   register,
   requestOtp,
+  updateMe,
   verifyOtp,
 } from '../services/auth';
-import { toUser } from '../services/mappers';
+import { sendEmailCode, verifyEmailCode } from '../services/email-proof';
 import { deleteMyAccount, deletionStatus, exportMyData } from '../services/privacy';
+import { myTeamRows } from '../services/access';
 
 export const authRoutes = new Hono<AppEnv>()
   .get('/auth/methods', async (c) => c.json(await authMethods()))
@@ -66,13 +67,9 @@ export const authRoutes = new Hono<AppEnv>()
     const { code } = await parseBody(c, handoffRedeemSchema);
     return c.json(await redeemHandoff(code));
   })
-  .get('/me', requireAuth(), (c) => c.json(c.get('user')))
-  .patch('/me', requireAuth(), async (c) => {
-    const patch = await parseBody(c, updateMeSchema);
-    const db = getDb();
-    const [row] = Object.keys(patch).length
-      ? await db.update(schema.users).set(patch).where(eq(schema.users.id, c.get('user').id)).returning()
-      : await db.select().from(schema.users).where(eq(schema.users.id, c.get('user').id));
-    // Keep the role the session resolved (an admin no longer in ADMIN_PHONES acts as owner).
-    return c.json({ ...toUser(row!), role: c.get('user').role });
-  });
+  // `teamHostels`: hostels this person helps run (PRP-23), so the apps can show the way in.
+  .get('/me', requireAuth(), async (c) => c.json({ ...c.get('user'), teamHostels: (await myTeamRows(c.get('user'))).length }))
+  .patch('/me', requireAuth(), async (c) => c.json(await updateMe(c.get('user'), await parseBody(c, updateMeSchema))))
+  // Proving the email address, so notification mail can go to it.
+  .post('/me/email/code', requireAuth(), async (c) => c.json(await sendEmailCode(c.get('user'))))
+  .post('/me/email/verify', requireAuth(), async (c) => c.json(await verifyEmailCode(c.get('user'), (await parseBody(c, verifyEmailSchema)).code)));

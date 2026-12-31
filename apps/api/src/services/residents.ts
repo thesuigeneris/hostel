@@ -10,6 +10,7 @@ import {
   type rentRecordSchema,
   type residentInputSchema,
   type reviewInputSchema,
+  teamAllows,
 } from '@hostels/shared';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import type { z } from 'zod';
@@ -17,7 +18,10 @@ import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
 import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
-import { ownedHostel, requirePlan } from './access';
+import { ownedHostel, requirePlan, teamRoleAt } from './access';
+import { depositsFor } from './deposits';
+import { inApp, reminderStatuses, rentDueFor } from './rent-reminders';
+import { refreshHostelRating } from '../db/hostel-ratings';
 
 type ResidencyRow = typeof schema.residencies.$inferSelect;
 const toResidency = (r: ResidencyRow) => ({ ...r, createdAt: r.createdAt.toISOString() });
@@ -52,6 +56,8 @@ export async function myResidencies(user: User) {
     .where(eq(schema.residencies.userId, user.id))
     .orderBy(desc(schema.residencies.startDate));
   const today = clock.today();
+  const deposits = await depositsFor(rows.map((r) => r.residency.id));
+  const rentDue = await rentDueFor(rows.map((r) => r.residency));
   return Promise.all(
     rows.map(async (r) => {
       const eligibility = reviewEligibility(r.residency, today);
@@ -64,6 +70,8 @@ export async function myResidencies(user: User) {
         hasReview: !!review,
         // The resident's own review, so the form can be edited in place (including when it was hidden).
         review: review ? { ...toReview(review, { name: user.name, residency: r.residency }), hiddenReason: review.hiddenReason } : null,
+        deposit: deposits.get(r.residency.id) ?? null,
+        rentDue: rentDue.get(r.residency.id) ?? [],
       };
     }),
   );
@@ -140,7 +148,10 @@ export async function roster(user: User, hostelId: string) {
       .orderBy(sql`${r.endDate} desc nulls last`, desc(r.createdAt))
       .limit(50),
   ]);
-  return [...current, ...past].map(toResidency);
+  // A team role without the rent area sees who lives here, not what each resident pays (PRP-23).
+  const role = h.ownerId === user.id || user.role === 'admin' ? null : await teamRoleAt(user, h.id, db);
+  const seesRent = role === null || teamAllows(role, 'rent');
+  return [...current, ...past].map((x) => ({ ...toResidency(x), monthlyRent: seesRent ? x.monthlyRent : null }));
 }
 
 export async function addResident(user: User, hostelId: string, input: z.output<typeof residentInputSchema>) {
@@ -249,6 +260,7 @@ export async function rentSheet(user: User, hostelId: string, month: string) {
         .from(schema.rentRecords)
         .where(and(eq(schema.rentRecords.month, month), inArray(schema.rentRecords.residencyId, inMonth.map((r) => r.id))))
     : [];
+  const reminders = await reminderStatuses(inMonth.map((r) => r.id), month);
   const rows = inMonth.map((r) => {
     const rec = records.find((x) => x.residencyId === r.id);
     const amountDue = rec?.amountDue ?? r.monthlyRent ?? 0;
@@ -263,6 +275,8 @@ export async function rentSheet(user: User, hostelId: string, month: string) {
       method: rec?.method ?? null,
       note: rec?.note ?? '',
       status: amountPaid >= amountDue ? 'paid' : amountPaid > 0 ? 'partial' : 'unpaid',
+      inApp: inApp(r),
+      reminder: reminders.get(r.id) ?? null,
     };
   });
   return {
@@ -292,12 +306,17 @@ export async function recordRent(user: User, hostelId: string, residencyId: stri
     method: input.method ?? null,
     note: input.note,
   };
-  const [row] = await db
-    .insert(schema.rentRecords)
-    .values({ id: newId('rnt'), residencyId: r.id, month: input.month, ...values })
-    .onConflictDoUpdate({ target: [schema.rentRecords.residencyId, schema.rentRecords.month], set: values })
-    .returning();
-  return { ...row!, createdAt: row!.createdAt.toISOString() };
+  // A first rent record corroborates an owner-added stay, so its reviews start counting toward the rating.
+  const row = await db.transaction(async (tx) => {
+    const [saved] = await tx
+      .insert(schema.rentRecords)
+      .values({ id: newId('rnt'), residencyId: r.id, month: input.month, ...values })
+      .onConflictDoUpdate({ target: [schema.rentRecords.residencyId, schema.rentRecords.month], set: values })
+      .returning();
+    await refreshHostelRating(tx, h.id);
+    return saved!;
+  });
+  return { ...row, createdAt: row.createdAt.toISOString() };
 }
 
 // --- reviews -----------------------------------------------------------------
@@ -372,15 +391,19 @@ export async function upsertReview(user: User, hostelId: string, input: z.output
   // our team hid stays hidden.
   const now = clock.now();
   try {
-    const [row] = await db
-      .insert(schema.reviews)
-      .values({ id: newId('rev'), hostelId, userId: user.id, residencyId: qualifying.id, ...values, createdAt: now, updatedAt: now })
-      .onConflictDoUpdate({
-        target: [schema.reviews.hostelId, schema.reviews.userId],
-        set: { ...values, residencyId: qualifying.id, updatedAt: now },
-      })
-      .returning();
-    return toReview(row!, { name: user.name, residency: qualifying });
+    const row = await db.transaction(async (tx) => {
+      const [saved] = await tx
+        .insert(schema.reviews)
+        .values({ id: newId('rev'), hostelId, userId: user.id, residencyId: qualifying.id, ...values, createdAt: now, updatedAt: now })
+        .onConflictDoUpdate({
+          target: [schema.reviews.hostelId, schema.reviews.userId],
+          set: { ...values, residencyId: qualifying.id, updatedAt: now },
+        })
+        .returning();
+      await refreshHostelRating(tx, hostelId);
+      return saved!;
+    });
+    return toReview(row, { name: user.name, residency: qualifying });
   } catch (e) {
     if (isUniqueViolation(e)) throw new AppError('invalid_state', 'Review already exists');
     throw e;
@@ -505,11 +528,15 @@ export async function flagReview(user: User, reviewId: string, reason: string) {
 
 export async function moderateReview(reviewId: string, hidden: boolean, reason?: string) {
   const db = getDb();
-  const [row] = await db
-    .update(schema.reviews)
-    .set({ hidden, hiddenReason: hidden ? (reason ?? null) : null })
-    .where(eq(schema.reviews.id, reviewId))
-    .returning();
+  const row = await db.transaction(async (tx) => {
+    const [saved] = await tx
+      .update(schema.reviews)
+      .set({ hidden, hiddenReason: hidden ? (reason ?? null) : null })
+      .where(eq(schema.reviews.id, reviewId))
+      .returning();
+    if (saved) await refreshHostelRating(tx, saved.hostelId);
+    return saved;
+  });
   if (!row) throw notFound('Review');
   await db.update(schema.reviewFlags).set({ resolved: true }).where(eq(schema.reviewFlags.reviewId, reviewId));
   return row;

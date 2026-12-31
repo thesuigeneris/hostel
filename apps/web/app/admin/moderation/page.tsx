@@ -2,7 +2,7 @@ import { HIDE_REASONS } from '@hostels/shared';
 import Link from 'next/link';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Badge, Card, Empty, Field, Flash, Input, PageHeader, Select, Stars } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireAdmin } from '@/lib/api';
 import { timeAgo } from '@/lib/format';
 import { keepContentAction, keepReviewAction, moderateContentAction, moderateReviewAction } from '../actions';
 
@@ -45,6 +45,7 @@ function Decision({ id, label, hideLabel, keepAction }: { id: string; label: str
 }
 
 export default async function AdminModeration({ searchParams }: { searchParams: Promise<{ error?: string; ok?: string }> }) {
+  await requireAdmin('/admin/moderation');
   const q = await searchParams;
   const client = await api();
   const [flagged, reports, hidden, hiddenContent] = await Promise.all([

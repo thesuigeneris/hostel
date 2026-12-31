@@ -1,38 +1,48 @@
-import { addDays, type HostelDetail, istDate, rupees, SHARING_LABEL } from '@hostels/shared';
-import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { dateLabel, istDate, moveDates, type PublicHostelDetail, rupees, SHARING_LABEL } from '@hostels/shared';
+import { router } from '@/lib/router';
+import { useEffect, useRef, useState } from 'react';
 import { Pressable, Text } from 'react-native';
-import { DateChips } from '@/components/DateChips';
+import { SignInGate } from '@/components/SignInGate';
 import { Button, Card, Chip, Empty, ErrorState, ErrorText, H2, Loading, P, Row, Screen } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
-import { dateProblem } from '@/lib/dates';
 import { theme } from '@/lib/theme';
 import { useLoad } from '@/lib/useLoad';
 
-export default function Move() {
+export default function MoveScreen() {
+  return (
+    <SignInGate next="/move">
+      <Move />
+    </SignInGate>
+  );
+}
+
+function Move() {
   const { data, error, loading, reload } = useLoad(async () => {
     const [mine, verified] = await Promise.all([api.me.subscription(), api.hostels.search({ verified: 'true', limit: 50 })]);
     return { mine, verified: verified.items };
   });
   const [slug, setSlug] = useState<string | null>(null);
-  const [dest, setDest] = useState<HostelDetail | null>(null);
+  const [dest, setDest] = useState<PublicHostelDetail | null>(null);
   const [roomId, setRoomId] = useState<string | null>(null);
-  const today = istDate();
-  const earliest = addDays(today, 1);
-  const [date, setDate] = useState(earliest);
+  const picked = useRef(0);
+  const [chosen, setChosen] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   async function pick(s: string) {
+    const call = ++picked.current;
     setSlug(s);
+    setDest(null);
     setRoomId(null);
     setErr(null);
     try {
       const h = await api.hostels.get(s);
+      // Only the latest choice fills the room list, so the room sent always belongs to the hostel shown.
+      if (call !== picked.current) return;
       setDest(h);
-      setRoomId((cur) => cur ?? h.roomTypes.find((r) => r.id !== data?.mine?.roomType.id && r.bedsAvailable > 0)?.id ?? null);
+      setRoomId(h.roomTypes.find((r) => r.id !== data?.mine?.roomType.id && r.bedsAvailable > 0)?.id ?? null);
     } catch (e) {
-      setErr(errorMessage(e));
+      if (call === picked.current) setErr(errorMessage(e));
     }
   }
 
@@ -53,11 +63,19 @@ export default function Move() {
     );
   }
   const { mine, verified } = data;
+  const dates = moveDates(mine.subscription, mine.invoices, istDate());
+  const date = chosen && dates.includes(chosen) ? chosen : dates[0];
+  if (!date) {
+    return (
+      <Screen>
+        <Empty title="Your plan ends before a move could start">Subscribe at the new hostel when it ends.</Empty>
+        <Button variant="secondary" title="Back" onPress={() => router.back()} />
+      </Screen>
+    );
+  }
 
   async function schedule() {
-    if (!roomId) return;
-    const problem = dateProblem(date, earliest);
-    if (problem) return setErr(problem);
+    if (!roomId || !date) return;
     setBusy(true);
     setErr(null);
     try {
@@ -73,7 +91,7 @@ export default function Move() {
   const rooms = (dest?.roomTypes ?? []).filter((r) => r.id !== mine.roomType.id && r.bedsAvailable > 0);
   return (
     <Screen>
-      <P>Your bed at the new place is held as soon as you schedule. Bills for periods starting on or after the move date use the new rent. No fee, no paperwork.</P>
+      <P>Your bed at the new place is held as soon as you schedule. You move on the first day of a billing month, and that month’s bill uses the new rent. No fee, no paperwork.</P>
       <P muted>If that hostel stops taking residents before your move date, we cancel the move, release the bed and you stay where you are.</P>
       <H2>Where to</H2>
       <Row>{verified.map((h) => <Chip key={h.id} label={h.id === mine.hostel.id ? `${h.name} (current)` : `${h.name} · ${h.area}`} active={slug === h.slug} onPress={() => pick(h.slug)} />)}</Row>
@@ -90,7 +108,9 @@ export default function Move() {
               </Card>
             </Pressable>
           ))}
-          <DateChips label="Move date" from={today} start={1} days={30} value={date} onChange={setDate} hint="Tomorrow or later." />
+          <H2>Move date</H2>
+          <Row>{dates.map((d) => <Chip key={d} label={dateLabel(d)} active={d === date} onPress={() => setChosen(d)} />)}</Row>
+          <P muted>The first day of a month you haven’t paid for yet.</P>
         </>
       )}
       <ErrorText>{err}</ErrorText>

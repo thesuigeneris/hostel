@@ -34,11 +34,15 @@ function Reviews() {
   const data = s.data!;
   const { h, reviews } = data;
   const canReply = hasPlan(h.plan.effective, 'pro');
-  const replaced = (r: Review) => s.setData({ ...data, reviews: reviews.map((x) => (x.id === r.id ? r : x)) });
+  // Results merge into the list as it is when they arrive, so a reply and an older page never undo each other.
+  const replaced = (r: Review) => s.setData((d) => d && { ...d, reviews: d.reviews.map((x) => (x.id === r.id ? r : x)) });
   const older = () =>
     a.run('older', async () => {
-      const next = await api.owner.reviews(id, data.page + 1);
-      s.setData({ ...data, reviews: [...reviews, ...next], more: next.length === PAGE_SIZE, page: data.page + 1 });
+      const page = data.page + 1;
+      const next = await api.owner.reviews(id, page);
+      s.setData((d) =>
+        d && d.page === page - 1 ? { ...d, reviews: [...d.reviews, ...next.filter((n) => !d.reviews.some((x) => x.id === n.id))], more: next.length === PAGE_SIZE, page } : d,
+      );
     });
 
   return (

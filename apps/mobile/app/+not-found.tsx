@@ -1,4 +1,5 @@
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { Button, Empty, Screen } from '@/components/ui';
 
 export default function NotFound() {

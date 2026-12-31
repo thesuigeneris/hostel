@@ -9,7 +9,7 @@ import { planChangedMessage, planChoices } from '@/lib/owner';
 import { confirm, useAction } from '@/lib/ownerAction';
 import { openPayment } from '@/lib/pay';
 import { theme } from '@/lib/theme';
-import { useLoad } from '@/lib/useLoad';
+import { useLoad, useReloadOnReturn } from '@/lib/useLoad';
 
 export default function PlanScreen() {
   return (
@@ -27,6 +27,7 @@ function Plan() {
     return { info, h };
   }, [id]);
   const a = useAction();
+  useReloadOnReturn(s.reload);
   const gate = whileLoading(s);
   if (gate) return gate;
   const { info, h } = s.data!;
@@ -98,7 +99,9 @@ function Plan() {
                 if (c.action?.confirm && !(await confirm(c.action.confirm, 'Downgrade'))) return;
                 a.run(`plan-${c.tier}`, async () => {
                   const next = await api.owner.changePlan(id, c.tier);
-                  s.setData({ h: await api.owner.hostel(id), info: next });
+                  // The committed plan shows at once; the hostel's badges follow in a reload whose failure is shown, not thrown.
+                  s.setData((d) => d && { ...d, info: next });
+                  await s.reload();
                 }, planChangedMessage(c.tier));
               }}
             />

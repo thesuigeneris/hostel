@@ -103,8 +103,10 @@ export function SearchFilters({
               </Select>
             </Field>
           )}
-          <div className={`flex gap-2 ${lockArea ? '' : 'sm:col-span-2 lg:col-span-1'}`}>
-            <FilterDrawer count={count} clearHref={clearHref}>
+          {/* `lg:contents` drops this wrapper on desktop so the inline filters get their own full-width row
+              below, instead of squeezing into the button column and crushing Search and Area. */}
+          <div className={`flex gap-2 ${lockArea ? '' : 'sm:col-span-2'} lg:contents`}>
+            <FilterDrawer count={count} clearHref={clearHref} inlineClass="lg:col-span-full lg:row-start-2">
               <MoreFilters q={q} near={near} />
             </FilterDrawer>
             <SearchButton className="flex-1 lg:flex-none lg:px-6" />
@@ -121,7 +123,8 @@ export function SearchFilters({
 
 function MoreFilters({ q, near }: { q: SearchParams; near: boolean }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:mt-3 lg:grid-cols-5 lg:border-t lg:border-line lg:pt-3">
+    // On desktop these sit on their own row, so the grid gap above the divider is enough.
+    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:border-t lg:border-line lg:pt-3">
       <Field label="Sharing">
         <Select name="sharing" defaultValue={q.sharing ?? ''}>
           <option value="">Any</option>

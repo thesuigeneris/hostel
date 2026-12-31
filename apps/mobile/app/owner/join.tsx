@@ -1,5 +1,6 @@
 import { DEFAULT_PLATFORM_FEE_PCT, OWNER_PLANS, rupees } from '@hostels/shared';
-import { router, Stack } from 'expo-router';
+import { Stack } from 'expo-router';
+import { router } from '@/lib/router';
 import { type ReactNode, useState } from 'react';
 import { Text, View } from 'react-native';
 import { Button, Card, ErrorText, Field, H1, H2, Notice, P, Screen } from '@/components/ui';
@@ -89,7 +90,18 @@ export default function ForOwners() {
               {!user && <Field label="Your name" hint="Only needed the first time." value={name} onChangeText={setName} maxLength={80} />}
               <ErrorText>{error}</ErrorText>
               <Button title="Continue as an owner" onPress={verify} busy={busy} disabled={otp.length !== 6} />
-              <Button title="Use a different number" variant="ghost" onPress={() => setStep('phone')} />
+              {!user && (
+                <Button
+                  title="Use a different number"
+                  variant="ghost"
+                  onPress={() => {
+                    setStep('phone');
+                    setError(null);
+                    setOtp('');
+                    setDevOtp(null);
+                  }}
+                />
+              )}
             </>
           )}
         </Card>

@@ -1,27 +1,31 @@
-import { addDays, istDate, isValidDate } from '@hostels/shared';
+import { accessAllows, addDays, istDate, isValidDate, OVERDUE_BILLS_TO_END_PLAN } from '@hostels/shared';
 import Link from 'next/link';
+import { endUnpaidPlanAction } from '@/app/owner/actions';
+import { SubmitButton } from '@/components/SubmitButton';
 import { Upsell } from '@/components/Upsell';
-import { Card, Empty, LinkButton, StatusBadge, Table, Td } from '@/components/ui';
+import { Card, Empty, Flash, LinkButton, StatusBadge, Table, Td } from '@/components/ui';
 import { api } from '@/lib/api';
-import { dateLabel, planLabel, SHARING_LABEL, weekday } from '@/lib/format';
-import { hasPlan, ownerHostel } from '@/lib/owner';
+import { dateLabel, planLabel, rupees, SHARING_LABEL, weekday } from '@/lib/format';
+import { hasPlan, hostelFor } from '@/lib/owner';
 
-type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ date?: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ date?: string; error?: string; ok?: string }> };
 
 export default async function KitchenPage({ params, searchParams }: Props) {
   const { id } = await params;
   const q = await searchParams;
-  const h = await ownerHostel(id);
+  const h = await hostelFor(id, 'kitchen');
   // The plan tier, not the effective plan: a paused Partner still feeds its existing subscribers.
   if (!hasPlan(h.plan.plan, 'partner')) return <Upsell hostelId={id} plan="partner" feature="Subscriptions and kitchen headcount" />;
   const today = istDate();
   const date = q.date && isValidDate(q.date) ? q.date : today;
   const client = await api();
-  const [count, subs] = await Promise.all([client.owner.headcount(id, date), client.owner.subscribers(id)]);
+  // A warden sees the headcount; the subscriber list (phones and plans) is for the owner and a manager (PRP-23).
+  const [count, subs] = await Promise.all([client.owner.headcount(id, date), accessAllows(h.access, 'subscribers') ? client.owner.subscribers(id) : Promise.resolve(null)]);
   const base = `/owner/hostels/${id}/kitchen`;
 
   return (
     <div className="space-y-8">
+      <Flash error={q.error} ok={q.ok} />
       {h.plan.suspended && (
         <Card className="flex flex-wrap items-center justify-between gap-3 border-danger/40 bg-danger-soft text-sm">
           <span className="min-w-0 text-ink">
@@ -49,10 +53,10 @@ export default async function KitchenPage({ params, searchParams }: Props) {
         </div>
         <p className="mt-2 text-xs text-ink-muted">Counts lock at each meal&apos;s cut-off, so the number you see after it is final.</p>
       </section>
-      <section>
+      {subs && <section>
         <h2 className="mb-3 text-lg font-semibold">Subscribers</h2>
         {subs.length === 0 ? <Empty title="No subscribers yet">Verified partner hostels appear first in search with a Subscribe button.</Empty> : (
-          <Table head={['Name', 'Phone', 'Room', 'Food', 'Since', 'Status']}>
+          <Table head={['Name', 'Phone', 'Room', 'Food', 'Since', 'Status', 'Overdue']}>
             {subs.map((s) => (
               <tr key={s.subscription.id}>
                 <Td className="font-medium">{s.user.name || '—'}</Td>
@@ -60,12 +64,28 @@ export default async function KitchenPage({ params, searchParams }: Props) {
                 <Td>{SHARING_LABEL[s.sharing]}</Td>
                 <Td>{planLabel(s.subscription.mealPlan)}{s.subscription.mealPlan !== 'none' && ` · ${s.subscription.diet}`}</Td>
                 <Td>{dateLabel(s.subscription.startDate)}</Td>
-                <Td><StatusBadge kind="subscription" status={s.subscription.cancelAt ? 'cancelled' : s.subscription.status} /></Td>
+                <Td><StatusBadge kind="subscription" status={s.subscription.cancelAt ? 'cancelled' : s.subscription.status} />{s.subscription.cancelAt && <div className="text-xs text-ink-muted">ends {dateLabel(s.subscription.cancelAt)}</div>}</Td>
+                <Td>
+                  {!s.overdue ? '—' : (
+                    <div className="space-y-2">
+                      <div className="font-medium text-danger">{rupees(s.overdue.amount)} · {s.overdue.bills === 1 ? '1 bill' : `${s.overdue.bills} bills`} since {dateLabel(s.overdue.since)}</div>
+                      {s.overdue.bills >= OVERDUE_BILLS_TO_END_PLAN && !s.subscription.cancelAt && (h.access === 'owner' || h.access === 'admin') && (
+                        <form action={endUnpaidPlanAction}>
+                          <input type="hidden" name="hostelId" value={id} />
+                          <input type="hidden" name="subscriptionId" value={s.subscription.id} />
+                          <SubmitButton size="sm" variant="secondary" confirm="End this plan for unpaid bills? It stops with the current month and the bed is free after that. What is owed stays owed. If the resident pays it before the last day, the plan goes on." aria-label={`End the plan of ${s.user.name || s.user.phone} for unpaid bills`}>
+                            End plan
+                          </SubmitButton>
+                        </form>
+                      )}
+                    </div>
+                  )}
+                </Td>
               </tr>
             ))}
           </Table>
         )}
-      </section>
+      </section>}
     </div>
   );
 }

@@ -1,18 +1,71 @@
-import type { OwnerPlanTier, User } from '@hostels/shared';
-import { and, eq } from 'drizzle-orm';
+import { type HostelTeamRole, type OwnerPlanTier, type TeamArea, teamAllows, type User } from '@hostels/shared';
+import { and, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { AppError, forbidden, notFound } from '../lib/errors';
-import { noteAdminActing } from '../lib/request-context';
+import { noteAdminActing, noteTeamActing, teamArea } from '../lib/request-context';
 
 type HostelRow = typeof schema.hostels.$inferSelect;
 
-/** The hostel, if the user owns it (admins may act on any hostel). Others get 404 so ids don't leak. */
+/**
+ * The hostel, if the user owns it (admins may act on any hostel), or is on its team with a role that grants the
+ * current route's area (PRP-23). Others get 404 so ids don't leak.
+ */
 export async function ownedHostel(user: User, hostelId: string, db: Tx = getDb()): Promise<HostelRow> {
   const [h] = await db.select().from(schema.hostels).where(eq(schema.hostels.id, hostelId));
-  if (!h || (h.ownerId !== user.id && user.role !== 'admin')) throw notFound('Hostel');
-  // An admin working in someone else's hostel: the change is audited with the admin as the actor (edge case O7).
-  noteAdminActing(user, h);
+  if (h && (h.ownerId === user.id || user.role === 'admin')) {
+    // An admin working in someone else's hostel: the change is audited with the admin as the actor (edge case O7).
+    noteAdminActing(user, h);
+    return h;
+  }
+  const area = teamArea();
+  const role = h && area ? await teamRoleAt(user, h.id, db) : null;
+  if (!h || !area || !role || !teamAllows(role, area)) throw notFound('Hostel');
+  noteTeamActing(h, role);
   return h;
+}
+
+const team = schema.hostelTeam;
+
+/** The hostel teams this person is on. A phone counts only once proved with a code (M3); it is linked then. */
+export async function myTeamRows(user: User, db: Tx = getDb()) {
+  if (user.role === 'admin' || user.role === 'staff') return [];
+  const mine = user.phoneVerified ? or(eq(team.userId, user.id), and(isNull(team.userId), eq(team.phone, user.phone))) : eq(team.userId, user.id);
+  const rows = await db.select().from(team).where(and(isNull(team.removedAt), mine));
+  const unlinked = rows.filter((r) => r.userId === null).map((r) => r.id);
+  if (unlinked.length) await db.update(team).set({ userId: user.id }).where(and(inArray(team.id, unlinked), isNull(team.userId)));
+  return rows;
+}
+
+export async function teamRoleAt(user: User, hostelId: string, db: Tx = getDb()): Promise<HostelTeamRole | null> {
+  return (await myTeamRows(user, db)).find((r) => r.hostelId === hostelId)?.role ?? null;
+}
+
+/** Hostels whose team this person is on with a role that grants the area. */
+export async function teamHostelIds(user: User, area: TeamArea, db: Tx = getDb()) {
+  return (await myTeamRows(user, db)).filter((r) => teamAllows(r.role, area)).map((r) => r.hostelId);
+}
+
+/** Who has been on these hostels' teams, and when: a team member's words count as the hostel's only while they were on it. */
+export async function teamHistory(hostelIds: string[], db: Tx = getDb()) {
+  if (!hostelIds.length) return [];
+  return db
+    .select({ hostelId: team.hostelId, userId: team.userId, name: team.name, from: team.createdAt, to: team.removedAt })
+    .from(team)
+    .where(and(inArray(team.hostelId, hostelIds), isNotNull(team.userId)));
+}
+export type TeamSpan = Awaited<ReturnType<typeof teamHistory>>[number];
+
+/** The team place someone held at the hostel at that moment, if any. */
+export const teamSpanAt = (spans: TeamSpan[], hostelId: string, userId: string | null, at: Date) =>
+  (userId && spans.find((s) => s.hostelId === hostelId && s.userId === userId && s.from <= at && (!s.to || s.to > at))) || null;
+
+/** How a hostel's own words are signed: the owner as "Hostel", a team member as "Hostel · Ravi". */
+export const hostelVoice = (span: TeamSpan | null, firstName: (name: string) => string) => (span ? `Hostel · ${firstName(span.name)}` : 'Hostel');
+
+/** For lists across hostels: the person's own hostels, and those their team role grants the area at. */
+export async function hostelIdsFor(user: User, area: TeamArea, db: Tx = getDb()) {
+  const [owned, onTeam] = await Promise.all([hostelIdsOwnedBy(user.id, db), teamHostelIds(user, area, db)]);
+  return [...new Set([...owned, ...onTeam])];
 }
 
 export type PlanState = { plan: OwnerPlanTier; suspended: boolean; effective: OwnerPlanTier };
@@ -73,6 +126,12 @@ export async function requireMember(user: User, hostelId: string, db: Tx = getDb
   if (!h) throw notFound('Hostel');
   if (user.role === 'admin' || h.ownerId === user.id) {
     noteAdminActing(user, h);
+    return { hostel: h, residency: null, isOwner: true };
+  }
+  // A manager or warden speaks for the hostel on its issues and community board (PRP-23).
+  const role = await teamRoleAt(user, h.id, db);
+  if (role && teamAllows(role, 'issues')) {
+    noteTeamActing(h, role);
     return { hostel: h, residency: null, isOwner: true };
   }
   const residency = await activeResidency(user.id, hostelId, db);

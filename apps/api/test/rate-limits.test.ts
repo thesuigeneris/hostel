@@ -1,26 +1,34 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { eq } from 'drizzle-orm';
+import { getDb, schema } from '../src/db';
 import { normalizeIp } from '../src/lib/client-ip';
 import { setClock } from '../src/lib/clock';
 import { productionConfigProblems } from '../src/lib/config-check';
-import { resetRateLimits } from '../src/lib/rate-limit';
-import { admin, liveHostel, newOwner, newTenant, nextPhone } from './fixtures';
+import { resetRateLimits } from '../src/services/request-limits';
+import { addListingPhoto, admin, liveHostel, newOwner, newTenant, nextPhone } from './fixtures';
 import { call, resetDb } from './helpers';
 
 const saved = { factor: process.env.RATE_LIMIT_FACTOR };
 
+/** Sums the stored view rows of a hostel, which the owner screen hides on the free plan. */
+async function storedViews(hostelId: string): Promise<number> {
+  const rows = await getDb().select({ count: schema.hostelViews.count }).from(schema.hostelViews).where(eq(schema.hostelViews.hostelId, hostelId));
+  return rows.reduce((n, r) => n + r.count, 0);
+}
+
 beforeEach(async () => {
   await resetDb();
   setClock('2026-11-09T06:00:00Z');
-  resetRateLimits();
+  await resetRateLimits();
   process.env.RATE_LIMIT_FACTOR = '1';
 });
 
-afterEach(() => {
+afterEach(async () => {
   setClock(null);
   process.env.RATE_LIMIT_FACTOR = saved.factor;
   Reflect.deleteProperty(process.env, 'TRUST_PROXY');
   Reflect.deleteProperty(process.env, 'RATE_LIMITS');
-  resetRateLimits();
+  await resetRateLimits();
 });
 
 /** A sign-up attempt; the body is incomplete on purpose (it is refused after it is counted). */
@@ -51,7 +59,7 @@ describe('limits per network address', () => {
 
     // Behind Caddy (TRUST_PROXY=1): the proxy's own entry, the last one, counts; what the client wrote before it doesn't.
     process.env.TRUST_PROXY = '1';
-    resetRateLimits();
+    await resetRateLimits();
     const viaProxy = (client: string, spoof: string) => signup({ ip: '172.18.0.5', headers: { 'X-Forwarded-For': `${spoof}, ${client}` } });
     await exhaust(10, () => viaProxy('203.0.113.50', `10.0.0.${Math.floor(Math.random() * 250)}`));
     expect((await viaProxy('203.0.113.50', '10.1.2.3')).status).toBe(429);
@@ -81,6 +89,16 @@ describe('limits per person', () => {
     expect((await flag(b.token)).status).toBe(404);
   });
 
+  test('a shared home’s price notes, group orders and order items count as writes', async () => {
+    const a = await newTenant('Busy');
+    // A household that doesn't exist: each request is refused (404) after it is counted.
+    const note = () => call('/households/hh_missing/prices', { token: a.token, body: { item: 'Milk', merchant: 'zepto', price: 30, delivery: 'instant' } });
+    await exhaust(60, note);
+    expect((await note()).status).toBe(429);
+    expect((await call('/households/hh_missing/group-orders', { token: a.token, body: { title: 'Sunday', merchant: 'zepto' } })).status).toBe(429);
+    expect((await call('/households/hh_missing/group-orders/gor_missing/items', { token: a.token, body: { item: 'Eggs', amount: 90 } })).status).toBe(429);
+  });
+
   test('search and suggestions: per person when signed in, per address otherwise; limits can be set in one place', async () => {
     process.env.RATE_LIMITS = 'search=3/60,suggest=2/60';
     await exhaust(3, () => call('/hostels?q=pg', { ip: '198.51.100.30' }));
@@ -89,6 +107,13 @@ describe('limits per person', () => {
     expect((await call('/hostels?q=pg', { ip: '198.51.100.30', token: t.token })).status).toBe(200);
     await exhaust(2, () => call('/suggest?q=gach', { ip: '198.51.100.30' }));
     expect((await call('/suggest?q=gach', { ip: '198.51.100.30' })).status).toBe(429);
+  });
+
+  test('photos: per address, so one script cannot tie the server up reading 5 MB files', async () => {
+    process.env.RATE_LIMITS = 'photo=3/60';
+    await exhaust(3, () => call('/uploads/pho_none.jpg', { ip: '198.51.100.40' }));
+    expect((await call('/uploads/pho_none.jpg', { ip: '198.51.100.40' })).status).toBe(429);
+    expect((await call('/uploads/pho_none.jpg', { ip: '198.51.100.41' })).status).not.toBe(429);
   });
 });
 
@@ -115,13 +140,57 @@ describe('page views (owner insights)', () => {
 
     // Beyond counting once, a script hammering the endpoint is refused.
     process.env.RATE_LIMITS = 'view=5/60';
-    resetRateLimits();
+    await resetRateLimits();
     await exhaust(5, () => view({ ip: '198.51.100.50' }));
     expect((await view({ ip: '198.51.100.50' })).status).toBe(429);
   });
+
+  test('a draft or pending hostel counts no views; it starts counting once approved', async () => {
+    const ownerToken = await newOwner();
+    const adminToken = await admin();
+    const created = await call('/owner/hostels', {
+      token: ownerToken,
+      body: { name: 'Draft Views Hostel', area: 'Gachibowli', lat: 17.44, lng: 78.35, genderType: 'coliving', contactPhone: '9876500000', foodAvailable: false },
+    });
+    expect(created.status).toBe(201);
+    const hostel = created.body;
+    const view = () => call(`/hostels/${hostel.slug}/view`, { method: 'POST', ip: '198.51.100.70' });
+    const views = () => storedViews(hostel.id);
+
+    expect((await view()).status).toBe(200);
+    expect(await views()).toBe(0);
+    await call(`/owner/hostels/${hostel.id}/rooms`, { token: ownerToken, body: { sharing: '2-sharing', monthlyRent: 9000, advanceAmount: 0, totalBeds: 4, bedsAvailable: 2 } });
+    await addListingPhoto(ownerToken, hostel.id);
+    expect((await call(`/owner/hostels/${hostel.id}/submit`, { token: ownerToken, method: 'POST' })).status).toBe(200);
+    expect((await view()).status).toBe(200);
+    expect(await views()).toBe(0);
+    expect((await call(`/admin/hostels/${hostel.id}/approve`, { token: adminToken, method: 'POST' })).status).toBe(200);
+    await view();
+    expect(await views()).toBe(1);
+  });
+
+  test('a visitor, signed in or not, counts again only once the half hour has passed', async () => {
+    const ownerToken = await newOwner();
+    const { hostel } = await liveHostel(ownerToken, await admin());
+    const reader = await newTenant();
+    const view = (opts: { token?: string } = {}) => call(`/hostels/${hostel.slug}/view`, { method: 'POST', ip: '198.51.100.80', ...opts });
+    const views = () => storedViews(hostel.id);
+
+    await view({ token: reader.token });
+    await view();
+    expect(await views()).toBe(2);
+    setClock('2026-11-09T06:29:00Z');
+    await view({ token: reader.token });
+    await view();
+    expect(await views()).toBe(2);
+    setClock('2026-11-09T06:31:00Z');
+    await view({ token: reader.token });
+    await view();
+    expect(await views()).toBe(4);
+  });
 });
 
-test('production refuses raised limits, malformed overrides and a TRUST_PROXY that is not 0 or 1', () => {
+test('production refuses raised limits, malformed overrides and a TRUST_PROXY that is not a hop count', () => {
   const base = {
     NODE_ENV: 'production',
     OTP_PEPPER: 'a'.repeat(40),
@@ -134,7 +203,7 @@ test('production refuses raised limits, malformed overrides and a TRUST_PROXY th
   expect(productionConfigProblems({ ...base, TRUST_PROXY: '1', RATE_LIMITS: 'login=30/600' })).toEqual([]);
   const problems = productionConfigProblems({ ...base, TRUST_PROXY: 'yes', RATE_LIMITS: 'login=30,nope=1/1', RATE_LIMIT_FACTOR: '50' });
   expect(problems).toHaveLength(4);
-  expect(problems.join('\n')).toContain('TRUST_PROXY must be 1');
+  expect(problems.join('\n')).toContain('TRUST_PROXY must be the number of proxies');
   expect(problems.join('\n')).toContain('RATE_LIMITS entry "login=30"');
   expect(problems.join('\n')).toContain('RATE_LIMITS entry "nope=1/1"');
   expect(problems.join('\n')).toContain('RATE_LIMIT_FACTOR is 50');

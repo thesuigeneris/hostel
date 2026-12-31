@@ -1,9 +1,33 @@
 export type IdPrefix =
   | 'usr'
+  // Shared homes (PRP-15): household, member, expense, payment between members.
+  | 'hh'
+  | 'mem'
+  | 'exp'
+  | 'hpay'
+  // Household money (PRP-25): noted price, group order, order item.
+  | 'hpr'
+  | 'gor'
+  | 'goi'
+  // Partner offers (PRP-18): brand, offer.
+  | 'brd'
+  | 'ofr'
+  // Roommates (PRP-16): profile, request, report.
+  | 'rmp'
+  | 'rmq'
+  | 'rmr'
+  // Flats and rooms (PRP-17): listing, request to see it, report.
+  | 'flt'
+  | 'frq'
+  | 'frp'
+  // Deposits (PRP-20), expenses (PRP-21).
+  | 'dep'
+  | 'xpn'
   | 'hst'
   | 'pho'
   | 'att'
   | 'rmt'
+  | 'rch'
   | 'vis'
   | 'fdp'
   | 'mnw'
@@ -28,7 +52,13 @@ export type IdPrefix =
   | 'aud'
   | 'lch'
   | 'pex'
-  | 'fpc';
+  | 'fpc'
+  | 'rrm'
+  | 'htm'
+  | 'inl'
+  // Email and text messages (outbox rows).
+  | 'ntf'
+  | 'evc';
 
 const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz';
 
@@ -39,4 +69,9 @@ export function newId(prefix: IdPrefix): string {
   let out = '';
   for (const b of bytes) out += ALPHABET[b % ALPHABET.length];
   return `${prefix}_${out}`;
+}
+
+/** Id for one opened edit form, sent with its save so that a repeated request is applied once; needs no crypto API. */
+export function newSaveId(): string {
+  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2).padEnd(10, '0').slice(0, 10)}`;
 }

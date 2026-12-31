@@ -17,6 +17,11 @@ export async function respondInviteAction(form: FormData) {
   }, { ok: accept ? 'Welcome! You can now see your hostel community.' : 'Invite declined' });
 }
 
+/** "Got it" on rent reminders: the owner sees them as seen (PRP-22). */
+export async function seenRentAction(form: FormData) {
+  await run(back(form), async () => (await api()).me.rentRemindersSeen(str(form, 'id')), { ok: 'Thanks. The hostel can see you have seen it.' });
+}
+
 export async function moveOutAction(form: FormData) {
   await run('/stay', async () => (await api()).me.moveOut(str(form, 'id')), { ok: 'Marked as moved out. You can still review your stay.' });
 }

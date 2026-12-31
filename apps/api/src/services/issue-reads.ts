@@ -2,6 +2,7 @@ import type { User } from '@hostels/shared';
 import { and, eq, inArray, isNull, ne, or, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
+import { unseenRentReminders } from './rent-reminders';
 
 /**
  * In-app signals for residents (product gap 1b, spec docs/superpowers/specs/2026-11-13-resident-signals.md): an update
@@ -62,5 +63,9 @@ export async function mySignals(user: User) {
     .from(i)
     .where(eq(i.reporterId, user.id));
   const counts = await unreadCounts(user, rows);
-  return { issuesWithUpdates: counts.size, issueUpdates: [...counts.values()].reduce((a, b) => a + b, 0) };
+  return {
+    issuesWithUpdates: counts.size,
+    issueUpdates: [...counts.values()].reduce((a, b) => a + b, 0),
+    rentReminders: await unseenRentReminders(user),
+  };
 }

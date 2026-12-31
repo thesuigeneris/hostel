@@ -1,6 +1,9 @@
-import type { ReactNode } from 'react';
+import { type ComponentRef, createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  Dimensions,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,17 +20,50 @@ import { theme } from '@/lib/theme';
 const c = theme.colors;
 const sp = theme.spacing;
 
+/** Scrolls the screen so a point given in window coordinates is in view. */
+const RevealContext = createContext<((windowY: number) => void) | null>(null);
+const REVEAL_MARGIN = 96;
+
 export function Screen({ children, refreshing, onRefresh, padded = true }: { children: ReactNode; refreshing?: boolean; onRefresh?: () => void; padded?: boolean }) {
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const offset = useRef(0);
+  const reveal = useCallback((windowY: number) => {
+    const { height } = Dimensions.get('window');
+    if (windowY >= REVEAL_MARGIN && windowY <= height - REVEAL_MARGIN) return;
+    scroll.current?.scrollTo({ y: Math.max(0, offset.current + windowY - height / 3), animated: true });
+  }, []);
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: c.bg }}
-      contentContainerStyle={padded ? { padding: sp.lg, paddingBottom: sp.xxl * 2, gap: sp.lg } : undefined}
-      keyboardShouldPersistTaps="handled"
-      refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={c.brand} /> : undefined}
-    >
-      {children}
-    </ScrollView>
+    <RevealContext.Provider value={reveal}>
+      <ScrollView
+        ref={scroll}
+        onScroll={(e) => {
+          offset.current = e.nativeEvent.contentOffset.y;
+        }}
+        scrollEventThrottle={32}
+        style={{ flex: 1, backgroundColor: c.bg }}
+        contentContainerStyle={padded ? { padding: sp.lg, paddingBottom: sp.xxl * 2, gap: sp.lg } : undefined}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={c.brand} /> : undefined}
+      >
+        {children}
+      </ScrollView>
+    </RevealContext.Provider>
   );
+}
+
+/** A message that appears off-screen, such as an error above a long form, is scrolled into view. */
+function useRevealed(message: ReactNode) {
+  const reveal = useContext(RevealContext);
+  const ref = useRef<ComponentRef<typeof Text>>(null);
+  useEffect(() => {
+    if (!message) return;
+    // VoiceOver ignores live regions, so iOS reads a new message aloud itself.
+    if (Platform.OS === 'ios' && typeof message === 'string') AccessibilityInfo.announceForAccessibility(message);
+    if (!reveal) return;
+    const t = setTimeout(() => ref.current?.measureInWindow((_x: number, y: number) => reveal(y)), 60);
+    return () => clearTimeout(t);
+  }, [message, reveal]);
+  return ref;
 }
 
 export function Card({ children, style, tone }: { children: ReactNode; style?: ViewStyle; tone?: 'brand' | 'food' | 'danger' }) {
@@ -40,7 +76,22 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'food' | 'danger';
  * `label` is the screen-reader name when the visible title needs context ("Skip (save ₹80): lunch on Tue 10 Nov").
  * Small buttons are 34 pt tall and reach out 5 pt each way, so the touch target is 44 pt.
  */
-export function Button({ title, onPress, variant = 'primary', disabled, busy, small, style, label }: { title: string; onPress: () => void; variant?: Variant; disabled?: boolean; busy?: boolean; small?: boolean; style?: ViewStyle; label?: string }) {
+export function Button({ title, onPress, variant = 'primary', disabled, busy: busyProp, small, style, label }: { title: string; onPress: () => unknown; variant?: Variant; disabled?: boolean; busy?: boolean; small?: boolean; style?: ViewStyle; label?: string }) {
+  const [pending, setPending] = useState(false);
+  const inFlight = useRef(false);
+  const busy = !!busyProp || pending;
+  // A press whose work has not finished is ignored, so one button never sends the same request twice.
+  const press = () => {
+    if (inFlight.current) return;
+    const out = onPress();
+    if (!out || typeof (out as PromiseLike<unknown>).then !== 'function') return;
+    inFlight.current = true;
+    setPending(true);
+    Promise.resolve(out).finally(() => {
+      inFlight.current = false;
+      setPending(false);
+    });
+  };
   const v = {
     primary: { bg: c.brand, fg: c.white, border: c.brand },
     secondary: { bg: c.surface, fg: c.text, border: c.border },
@@ -53,9 +104,9 @@ export function Button({ title, onPress, variant = 'primary', disabled, busy, sm
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label ?? title}
-      accessibilityState={{ disabled: !!(disabled || busy), busy: !!busy }}
+      accessibilityState={{ disabled: !!(disabled || busy), busy }}
       hitSlop={small ? 5 : undefined}
-      onPress={onPress}
+      onPress={press}
       disabled={disabled || busy}
       style={({ pressed }) => [
         styles.button,
@@ -69,11 +120,12 @@ export function Button({ title, onPress, variant = 'primary', disabled, busy, sm
   );
 }
 
+// Headings are announced as headings, so screen-reader users can jump between sections.
 export function H1({ children }: { children: ReactNode }) {
-  return <Text style={styles.h1}>{children}</Text>;
+  return <Text accessibilityRole="header" style={styles.h1}>{children}</Text>;
 }
 export function H2({ children }: { children: ReactNode }) {
-  return <Text style={styles.h2}>{children}</Text>;
+  return <Text accessibilityRole="header" style={styles.h2}>{children}</Text>;
 }
 export function P({ children, muted, style, numberOfLines }: { children: ReactNode; muted?: boolean; style?: TextStyle; numberOfLines?: number }) {
   return <Text numberOfLines={numberOfLines} style={[styles.p, muted && { color: c.muted, fontSize: 13 }, style]}>{children}</Text>;
@@ -102,10 +154,17 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge label={status.replace(/_/g, ' ')} tone={STATUS_TONE[status] ?? 'gray'} />;
 }
 
-export function Chip({ label, active, onPress }: { label: string; active?: boolean; onPress: () => void }) {
+export function Chip({ label, active, onPress, disabled }: { label: string; active?: boolean; onPress: () => void; disabled?: boolean }) {
   // The chip is 34 px tall; the hit area reaches 46 px, above the 44 px touch target.
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ selected: !!active }} onPress={onPress} hitSlop={{ top: 6, bottom: 6 }} style={[styles.chip, active && { backgroundColor: c.brand, borderColor: c.brand }]}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!active, disabled: !!disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={{ top: 6, bottom: 6 }}
+      style={[styles.chip, active && { backgroundColor: c.brand, borderColor: c.brand }, disabled && { opacity: 0.5 }]}
+    >
       <Text style={{ color: active ? c.white : c.soft, fontSize: 13, fontWeight: '500' }}>{label}</Text>
     </Pressable>
   );
@@ -123,13 +182,15 @@ export function Field({ label, hint, ...props }: TextInputProps & { label: strin
 }
 
 export function ErrorText({ children }: { children: ReactNode }) {
+  const ref = useRevealed(children);
   if (!children) return null;
-  return <Text accessibilityRole="alert" style={{ color: c.danger, fontSize: 14 }}>{children}</Text>;
+  return <Text ref={ref} accessibilityRole="alert" style={{ color: c.danger, fontSize: 14 }}>{children}</Text>;
 }
 
 export function Notice({ children }: { children: ReactNode }) {
+  const ref = useRevealed(children);
   if (!children) return null;
-  return <Text style={{ color: c.brand, fontSize: 14, backgroundColor: c.brandSoft, padding: sp.md, borderRadius: theme.radius.sm, overflow: 'hidden' }}>{children}</Text>;
+  return <Text ref={ref} accessibilityLiveRegion="polite" style={{ color: c.brand, fontSize: 14, backgroundColor: c.brandSoft, padding: sp.md, borderRadius: theme.radius.sm, overflow: 'hidden' }}>{children}</Text>;
 }
 
 export function Loading() {

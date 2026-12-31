@@ -90,6 +90,12 @@ describe('needs response (I1): one rule for the issue list, the dashboard and th
     const other = await newOwner();
     expect((await call('/owner/issues/summary', { token: other })).body).toEqual({ needsResponse: 0, byHostel: {} });
     expect((await badge()).needsResponse).toBe(1);
+    expect((await call('/owner/issues', { token: other })).body).toEqual([]);
+    expect((await call('/owner/issues', { token: ownerToken })).body).toHaveLength(1);
+    const tenant = await newTenant();
+    expect((await call('/owner/issues', { token: tenant.token })).status).toBe(403);
+    expect((await call('/owner/issues/summary', { token: tenant.token })).status).toBe(403);
+    expect((await call('/owner/issues')).status).toBe(401);
   });
 });
 

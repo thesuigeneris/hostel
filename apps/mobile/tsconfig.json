@@ -18,6 +18,8 @@
   "exclude": [
     "node_modules",
     "dist",
-    "test"
+    "test",
+    "e2e",
+    "playwright.config.ts"
   ]
 }

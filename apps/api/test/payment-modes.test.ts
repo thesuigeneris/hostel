@@ -213,6 +213,32 @@ describe('money figures count only real money', () => {
     expect(revenue).toMatchObject({ month: '2026-11', subscriptionGross: 10000, platformFees: 1000, notCounted: { tenant: { simulated: 20000, test: 10000 } } });
   });
 
+  test('renegotiating the fee does not restate a month that is already earned', async () => {
+    await oneOfEach();
+    setClock('2026-12-02T06:00:00Z');
+    const first = await call('/admin/payouts/generate', { token: adminToken, body: { month: '2026-11' } });
+    expect(first.body[0]).toMatchObject({ platformFee: 1000, netAmount: 9000 });
+
+    // The fee is renegotiated in December, after November's money was taken at 10%.
+    const fee = await call(`/admin/hostels/${hostel.id}/fee`, { token: adminToken, method: 'PATCH', body: { platformFeePct: 15 } });
+    expect(fee.status).toBe(200);
+
+    // November stays at 10%: the owner keeps what they earned and the books don't move.
+    const again = await call('/admin/payouts/generate', { token: adminToken, body: { month: '2026-11' } });
+    expect(again.body[0]).toMatchObject({ platformFee: 1000, netAmount: 9000 });
+    expect((await call('/admin/revenue?month=2026-11', { token: adminToken })).body).toMatchObject({ platformFees: 1000 });
+  });
+
+  test('a fee changed part-way through the month still shows the hostel once to its owner', async () => {
+    await liveSubscriber((await newTenant()).token, hostel.id, room.id, 'none');
+    const fee = await call(`/admin/hostels/${hostel.id}/fee`, { token: adminToken, method: 'PATCH', body: { platformFeePct: 15 } });
+    expect(fee.status).toBe(200);
+    await liveSubscriber((await newTenant()).token, hostel.id, room.id, 'none');
+    // One row: each bill keeps the rate it was paid at, 1000 at 10% plus 1500 at 15%.
+    const rows = (await call('/owner/payouts', { token: ownerToken })).body.thisMonth.hostels;
+    expect(rows).toEqual([{ hostelId: hostel.id, hostelName: expect.any(String), grossAmount: 20000, platformFee: 2500, netAmount: 17500 }]);
+  });
+
   test("the owner's payouts and insights count real money only and say what they left out", async () => {
     await oneOfEach();
     const payouts = (await call('/owner/payouts', { token: ownerToken })).body;

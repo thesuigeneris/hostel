@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { addDays, standardsFor, VISIT_MAX_DAYS_AHEAD } from '@hostels/shared';
+import { eq } from 'drizzle-orm';
+import { getDb, schema } from '../src/db';
 import { setClock } from '../src/lib/clock';
+import { clearRatingPrior, RATING_PRIOR_TTL_MS } from '../src/services/search';
 import { activeSubscriber, admin, liveHostel, newOwner, newTenant } from './fixtures';
 import { call, resetDb } from './helpers';
 
@@ -59,6 +62,22 @@ describe('sort by rating', () => {
     // "Rated 4★ or higher" only counts ratings a page shows: one review reads "New", not 5.0.
     expect(names(await search('minRating=4'))).toEqual(['Many Reviews House']);
   });
+
+  test('the ranking anchor is reused for a minute while each hostel shows its new rating at once', async () => {
+    await reviewed('Single Review House', [5]);
+    await reviewed('Steady Reviews House', [4, 4, 4, 4, 4, 4]);
+    clearRatingPrior();
+    const first = await Promise.all(Array.from({ length: 5 }, () => search('sort=rating')));
+    for (const page of first) expect(names(page)).toEqual(['Single Review House', 'Steady Reviews House']);
+
+    await reviewed('Low Reviews House', [1, 1, 1, 1, 1, 1]);
+    const cached = await search('sort=rating');
+    expect(names(cached)).toEqual(['Single Review House', 'Steady Reviews House', 'Low Reviews House']);
+    expect(cached.items.find((i) => i.name === 'Low Reviews House')).toMatchObject({ rating: 1, reviewCount: 6 });
+
+    setClock(new Date(new Date(`${TODAY}T06:00:00Z`).getTime() + RATING_PRIOR_TTL_MS));
+    expect(names(await search('sort=rating'))).toEqual(['Steady Reviews House', 'Single Review House', 'Low Reviews House']);
+  });
 });
 
 describe('paging', () => {
@@ -83,6 +102,49 @@ describe('paging', () => {
     expect(await search('limit=1&page=9')).toMatchObject({ items: [], total: 3, page: 9 });
     expect(await search('limit=2&page=2')).toMatchObject({ total: 3 });
     expect((await search('limit=2&page=2')).items).toHaveLength(1);
+  });
+
+  test('room and rating filters give the same total on every page, past the end and when nothing matches', async () => {
+    await reviewed('Alpha House', [5, 5, 4]);
+    await reviewed('Bravo House', [4, 4, 4]);
+    await reviewed('Charlie House', [2, 2, 2]);
+    await liveHostel(ownerToken, adminToken, { name: 'Delta House', rooms: [{ ...ROOM, sharing: 'private', monthlyRent: 15000 }] });
+    for (const query of ['minRating=4', 'sharing=2-sharing&minRating=4', 'maxRent=10000&sort=rating']) {
+      const expected = (await search(query)).total;
+      for (let p = 1; p <= 4; p++) expect((await search(`${query}&limit=1&page=${p}`)).total).toBe(expected);
+    }
+    expect((await search('minRating=4')).total).toBe(2);
+    expect((await search('maxRent=10000')).total).toBe(3);
+    expect(await search('minRating=4&limit=1&page=7')).toMatchObject({ items: [], total: 2 });
+    expect(await search('sharing=4-sharing')).toMatchObject({ items: [], total: 0 });
+  });
+
+  test('each hostel shows one cover, the first photo, whatever its photo count, on every page', async () => {
+    const made = [];
+    for (const name of ['Alpha', 'Bravo', 'Charlie']) made.push((await liveHostel(ownerToken, adminToken, { name, rooms: [ROOM] })).hostel);
+    const [alpha, bravo, charlie] = made as { id: string }[];
+    const db = getDb();
+    // Two photos share the first position, so the cover falls to the lower id, the same on every call.
+    await db.update(schema.hostelPhotos).set({ sortOrder: 3 }).where(eq(schema.hostelPhotos.hostelId, bravo!.id));
+    const extra = ['pho_bravo_b', 'pho_bravo_a', 'pho_bravo_z'].map((id, i) => ({ id, hostelId: bravo!.id, url: `/uploads/${id}.png`, sortOrder: i === 2 ? 9 : 0 }));
+    await db.insert(schema.hostelPhotos).values(extra);
+    await db.delete(schema.hostelPhotos).where(eq(schema.hostelPhotos.hostelId, charlie!.id));
+
+    type Covered = { items: { id: string; coverPhotoUrl: string | null }[]; total: number };
+    const cover = (p: Covered, id: string) => p.items.find((i) => i.id === id)?.coverPhotoUrl;
+    for (let round = 0; round < 3; round++) {
+      const all = (await call('/hostels?limit=20')).body as Covered;
+      expect(all.total).toBe(3);
+      expect(all.items).toHaveLength(3);
+      expect(cover(all, alpha!.id)).toMatch(/\/uploads\/pho_[a-z0-9]{16}\.png$/);
+      expect(cover(all, bravo!.id)).toEndWith('/uploads/pho_bravo_a.png');
+      expect(cover(all, charlie!.id)).toBeNull();
+    }
+    const pages = [];
+    for (let p = 1; p <= 3; p++) pages.push((await call(`/hostels?limit=1&page=${p}`)).body as Covered);
+    for (const p of pages) expect(p).toMatchObject({ total: 3 });
+    expect(pages.flatMap((p) => p.items.map((i) => i.id)).sort()).toEqual([alpha!.id, bravo!.id, charlie!.id].sort());
+    expect(cover(pages.find((p) => p.items[0]!.id === bravo!.id)!, bravo!.id)).toEndWith('/uploads/pho_bravo_a.png');
   });
 });
 

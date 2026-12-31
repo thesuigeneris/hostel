@@ -50,6 +50,7 @@ bunx biome lint .                      # lint
 (cd packages/shared && bun test)       # unit tests
 (cd apps/api && TEST_DATABASE_URL=postgres://postgres:postgres@localhost:5432/hostels_test bun test)
 (cd apps/web && bun run e2e:fresh)     # browser golden paths on a disposable DB (hostels_e2e)
+(cd apps/mobile && bun run e2e)        # the app's web export, per persona, on the same disposable DB
 ```
 
 The API tests and `e2e:fresh` **drop and recreate data**. Point them only at disposable databases: `hostels_test`, `hostels_e2e`, or another throwaway one. Never point them at a database with real data.

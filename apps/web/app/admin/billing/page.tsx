@@ -2,7 +2,7 @@ import { type AdminOwnerInvoice, OWNER_PLAN_TIERS, OWNER_PLANS, type OwnerPlanTi
 import Link from 'next/link';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Badge, Checkbox, Field, Flash, Input, PageHeader, pageParam, pillClass, PrevNext, Select, Stat, StatusBadge, Table, Td } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireAdmin } from '@/lib/api';
 import { dateLabel, monthLabel, notCountedLabel, PAYMENT_MODE_LABEL, planLabel, rupees } from '@/lib/format';
 import { markRefundedAction, voidOwnerBillAction } from '../actions';
 
@@ -18,6 +18,7 @@ const BILL_FILTERS = { all: 'All', due: 'Unpaid', overdue: 'Overdue', paid: 'Pai
 const billStatus = (b: AdminOwnerInvoice) => (b.isOverdue ? 'overdue' : b.status === 'void' && b.paymentMode === 'waived' ? 'waived' : b.status);
 
 export default async function AdminBilling({ searchParams }: Props) {
+  await requireAdmin('/admin/billing');
   const q = await searchParams;
   const plan = OWNER_PLAN_TIERS.includes(q.plan as OwnerPlanTier) ? (q.plan as OwnerPlanTier) : undefined;
   const billFilter = (q.bills && q.bills in BILL_FILTERS ? q.bills : 'all') as keyof typeof BILL_FILTERS;

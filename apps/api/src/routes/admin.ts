@@ -1,13 +1,17 @@
 import {
   AUDIT_ACTIONS,
+  brandInputSchema,
+  brandUpdateSchema,
   contentTargetSchema,
+  FLAT_STATUSES,
   foodPartnerInputSchema,
   foodPartnerUpdateSchema,
   HOSTEL_STATUSES,
   INVOICE_STATUSES,
   moderationSchema,
   monthSchema,
-  newId,
+  offerInputSchema,
+  offerUpdateSchema,
   OWNER_PLAN_TIERS,
   ownerInvoiceVoidSchema,
   partnerChecklistSchema,
@@ -23,109 +27,78 @@ import {
   SUBSCRIPTION_STATUSES,
   verifyPartnerSchema,
 } from '@hostels/shared';
-import { and, asc, eq, gte, ilike, isNotNull, or, sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
-import { notFound } from '../lib/errors';
-import { escapeLike } from '../services/search';
-import { parseBody, parseQuery } from '../lib/validate';
-import { type AppEnv, requireAuth } from '../middleware/auth';
+import { parse, parseBody, parseQuery } from '../lib/validate';
+import { type AppEnv, requireAuth, staffAllowlist } from '../middleware/auth';
+import { adminStats } from '../services/admin-stats';
 import { audit, listAudit } from '../services/audit';
-import { adminSubscriptions, overdueInvoices } from '../services/billing';
+import { adminSubscriptions, overdueInvoices } from '../services/subscriptions';
 import { escalatedIssues } from '../services/community';
-import { listFoodPartners } from '../services/food';
+import { adminFlats, approveFlat, dismissFlatReport, flatReportQueue, markFlatVisited, rejectFlat, takeDownFlat } from '../services/flat-review';
+import { addFoodPartner, listFoodPartners, updateFoodPartner } from '../services/food';
 import { runJobs } from '../services/jobs';
-import { decidePartner, hostelDetail, reviewListing, setPlatformFee } from '../services/listings';
+import { decidePartner, reviewListing, setPlatformFee } from '../services/listings';
 import { listingChanges, recheckPartner } from '../services/listing-changes';
+import { adminHostelDetail, adminHostels, listingQueue } from '../services/listing-review';
 import { toAdminHostel } from '../services/mappers';
 import { flaggedQueue, hiddenContent, hiddenReviews, keepReview, moderateContent, reportQueue } from '../services/moderation';
-import { adminRevenue, platformRevenue } from '../services/money';
+import { platformRevenue } from '../services/money';
 import { adminMoves } from '../services/moves';
 import { generatePayouts, listPayouts, markPayoutPaid } from '../services/payouts';
 import { adminApplications, saveChecklist } from '../services/partners';
 import { adminOwnerInvoices, adminOwnerPlans, voidOwnerInvoice } from '../services/plans';
-import { countRefundsDue, listPaymentExceptions, markRefunded } from '../services/refunds';
+import { listPaymentExceptions, markRefunded } from '../services/refunds';
+import { adminOffers, createBrand, createOffer, listBrands, setBrandActive, setOfferActive } from '../services/offers';
 import { moderateReview } from '../services/residents';
+import { resolveRoommateReport, roommateReports } from '../services/roommates';
+import { staffStats, withFeeFor } from '../services/staff';
 
+/** A moment to page back from; Postgres can't compare with a year like 0000. */
+const instant = z.string().datetime().refine((v) => v.startsWith('20'), 'Use a date from 2000 to 2099');
 /** A page of an admin table: at most 200 rows, newest first in each service. */
 const pageQuery = {
   limit: z.coerce.number().int().min(1).max(200).default(100),
   offset: z.coerce.number().int().min(0).max(100_000).default(0),
 };
 
+/** Filters for the hostel list and the review queue. */
+const hostelFilter = z.object({
+  status: z.enum(HOSTEL_STATUSES).optional(),
+  partnerStatus: z.enum(PARTNER_STATUSES).optional(),
+  q: z.string().trim().max(80).optional(),
+  recheck: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
+  ...pageQuery,
+});
+
 export const adminRoutes = new Hono<AppEnv>()
-  .use('/admin/*', requireAuth('admin'))
+  // Admins and staff; staff only reach the routes on their list (services/staff.ts).
+  .use('/admin/*', requireAuth('admin', 'staff'), staffAllowlist)
   .get('/admin/stats', async (c) => {
-    const db = getDb();
-    const count = async (q: Promise<{ n: number }[]>) => (await q)[0]!.n;
-    const n = sql<number>`count(*)::int`;
-    return c.json({
-      listingsPending: await count(db.select({ n }).from(schema.hostels).where(eq(schema.hostels.status, 'pending'))),
-      partnersApplied: await count(db.select({ n }).from(schema.hostels).where(eq(schema.hostels.partnerStatus, 'applied'))),
-      liveHostels: await count(db.select({ n }).from(schema.hostels).where(eq(schema.hostels.status, 'live'))),
-      activeSubscriptions: await count(db.select({ n }).from(schema.subscriptions).where(eq(schema.subscriptions.status, 'active'))),
-      flaggedReviews: (await flaggedQueue()).length,
-      openReports: (await reportQueue()).length,
-      overdueBills: (await overdueInvoices()).length,
-      escalatedIssues: (await escalatedIssues(c.get('user'))).length,
-      refundsDue: await countRefundsDue(),
-      revenue: await adminRevenue(),
-      overdueOwnerBills: (await adminOwnerInvoices({ overdue: true })).length,
-      suspendedHostels: await count(db.select({ n }).from(schema.ownerPlans).where(eq(schema.ownerPlans.suspended, true))),
-      listingChanges7d: await count(
-        db.select({ n }).from(schema.listingChanges).where(gte(schema.listingChanges.createdAt, new Date(clock.now().getTime() - 7 * 86_400_000))),
-      ),
-      partnerRechecks: await count(db.select({ n }).from(schema.hostels).where(isNotNull(schema.hostels.partnerRecheckSince))),
-    });
+    const user = c.get('user');
+    return c.json(user.role === 'staff' ? await staffStats() : await adminStats(user));
   })
   .get('/admin/hostels', async (c) => {
-    const { status, partnerStatus, q, recheck, limit, offset } = parseQuery(
-      c,
-      z.object({
-        status: z.enum(HOSTEL_STATUSES).optional(),
-        partnerStatus: z.enum(PARTNER_STATUSES).optional(),
-        q: z.string().trim().max(80).optional(),
-        recheck: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
-        limit: z.coerce.number().int().min(1).max(200).default(100),
-        offset: z.coerce.number().int().min(0).max(100_000).default(0),
-      }),
-    );
-    const h = schema.hostels;
-    const like = q ? `%${escapeLike(q)}%` : '';
-    const rows = await getDb()
-      .select()
-      .from(schema.hostels)
-      .where(
-        and(
-          status ? eq(schema.hostels.status, status) : undefined,
-          partnerStatus ? eq(schema.hostels.partnerStatus, partnerStatus) : undefined,
-          recheck ? isNotNull(h.partnerRecheckSince) : undefined,
-          q ? or(ilike(h.name, like), ilike(h.area, like), ilike(h.slug, like), ilike(h.contactPhone, like)) : undefined,
-        ),
-      )
-      // Oldest first, so the queue is worked in the order owners submitted; id breaks ties for stable pages.
-      .orderBy(asc(schema.hostels.createdAt), asc(schema.hostels.id))
-      .limit(limit)
-      .offset(offset);
-    return c.json(rows.map(toAdminHostel));
+    const rows = await adminHostels(parseQuery(c, hostelFilter));
+    return c.json(rows.map((h) => withFeeFor(c.get('user'), h)));
   })
-  .get('/admin/hostels/:id', async (c) => {
-    const [h] = await getDb().select().from(schema.hostels).where(eq(schema.hostels.id, c.req.param('id')));
-    if (!h) throw notFound('Hostel');
-    return c.json(await hostelDetail(h));
+  // The review queue: the same page with each hostel's photos and rooms, in one call.
+  .get('/admin/listing-queue', async (c) => {
+    const rows = await listingQueue(parseQuery(c, hostelFilter));
+    return c.json(rows.map((h) => withFeeFor(c.get('user'), h)));
   })
+  .get('/admin/hostels/:id', async (c) => c.json(withFeeFor(c.get('user'), await adminHostelDetail(c.req.param('id')))))
   .post('/admin/hostels/:id/approve', async (c) => {
     const row = await reviewListing(c.req.param('id'), { approve: true });
     await audit(c.get('user').id, 'listing.approve', { type: 'hostel', id: row.id }, `Approved ${row.name}`);
-    return c.json(row);
+    return c.json(withFeeFor(c.get('user'), row));
   })
   .post('/admin/hostels/:id/reject', async (c) => {
     const { reason } = await parseBody(c, rejectSchema);
     const row = await reviewListing(c.req.param('id'), { approve: false, reason });
     await audit(c.get('user').id, 'listing.reject', { type: 'hostel', id: row.id }, `Rejected ${row.name}: ${reason}`);
-    return c.json(row);
+    return c.json(withFeeFor(c.get('user'), row));
   })
 
   // Partner applications: the in-person checklist, then verify or decline.
@@ -158,7 +131,7 @@ export const adminRoutes = new Hono<AppEnv>()
       z.object({
         recheck: z.enum(['true', 'false']).transform((v) => v === 'true').optional(),
         hostelId: z.string().max(64).optional(),
-        before: z.string().datetime().optional(),
+        before: instant.optional(),
         limit: z.coerce.number().int().min(1).max(200).optional(),
       }),
     );
@@ -168,7 +141,7 @@ export const adminRoutes = new Hono<AppEnv>()
     const input = await parseBody(c, partnerRecheckSchema);
     const row = await recheckPartner(c.req.param('id'), input, c.get('user').id);
     await audit(c.get('user').id, 'partner.recheck', { type: 'hostel', id: row.id }, `Checked ${row.name} again after it moved: ${input.note}`);
-    return c.json(toAdminHostel(row));
+    return c.json(withFeeFor(c.get('user'), toAdminHostel(row)));
   })
   .patch('/admin/hostels/:id/fee', async (c) => {
     const { platformFeePct } = await parseBody(c, verifyPartnerSchema);
@@ -180,20 +153,87 @@ export const adminRoutes = new Hono<AppEnv>()
   // Food partners.
   .get('/admin/food-partners', async (c) => c.json(await listFoodPartners()))
   .post('/admin/food-partners', async (c) => {
-    const input = await parseBody(c, foodPartnerInputSchema);
-    const [row] = await getDb()
-      .insert(schema.foodPartners)
-      .values({ ...input, logoUrl: input.logoUrl ?? null, id: newId('fdp') })
-      .returning();
-    await audit(c.get('user').id, 'food_partner.add', { type: 'food_partner', id: row!.id }, `Added ${row!.name}`);
+    const row = await addFoodPartner(await parseBody(c, foodPartnerInputSchema));
+    await audit(c.get('user').id, 'food_partner.add', { type: 'food_partner', id: row.id }, `Added ${row.name}`);
     return c.json(row, 201);
   })
   .patch('/admin/food-partners/:id', async (c) => {
     const patch = await parseBody(c, foodPartnerUpdateSchema);
-    const [row] = await getDb().update(schema.foodPartners).set(patch).where(eq(schema.foodPartners.id, c.req.param('id'))).returning();
-    if (!row) throw notFound('Food partner');
+    const row = await updateFoodPartner(c.req.param('id'), patch);
     await audit(c.get('user').id, 'food_partner.update', { type: 'food_partner', id: row.id }, `Updated ${row.name}${patch.active === false ? ' (deactivated)' : patch.active ? ' (activated)' : ''}`);
     return c.json(row);
+  })
+
+  // Partner offers (PRP-18): a brand is added once its deal is signed. Admin only: commercial terms.
+  .get('/admin/brands', async (c) => c.json(await listBrands()))
+  .post('/admin/brands', async (c) => {
+    const row = await createBrand(c.get('user'), await parseBody(c, brandInputSchema));
+    await audit(c.get('user').id, 'brand.add', { type: 'brand', id: row.id }, `Added ${row.name}`);
+    return c.json(row, 201);
+  })
+  .patch('/admin/brands/:id', async (c) => {
+    const { active } = await parseBody(c, brandUpdateSchema);
+    const row = await setBrandActive(c.req.param('id'), active);
+    await audit(c.get('user').id, 'brand.update', { type: 'brand', id: row.id }, `${row.name} switched ${active ? 'on' : 'off'}`);
+    return c.json(row);
+  })
+  .get('/admin/offers', async (c) => c.json(await adminOffers()))
+  .post('/admin/offers', async (c) => {
+    const row = await createOffer(await parseBody(c, offerInputSchema));
+    await audit(c.get('user').id, 'offer.add', { type: 'offer', id: row.id }, `${row.brand.name}: ${row.title}`);
+    return c.json(row, 201);
+  })
+  .patch('/admin/offers/:id', async (c) => {
+    const { active } = await parseBody(c, offerUpdateSchema);
+    const row = await setOfferActive(c.req.param('id'), active);
+    await audit(c.get('user').id, 'offer.update', { type: 'offer', id: row.id }, `${row.brand.name}: ${row.title} switched ${active ? 'on' : 'off'}`);
+    return c.json(row);
+  })
+
+  // Roommate reports (PRP-16): hiding a profile removes it from everyone's list and closes its reports.
+  .get('/admin/roommate-reports', async (c) => c.json(await roommateReports()))
+  .post('/admin/roommate-reports/:id/hide', async (c) => {
+    await resolveRoommateReport(c.req.param('id'), true);
+    await audit(c.get('user').id, 'roommate.hide', { type: 'roommate_report', id: c.req.param('id') }, 'Roommate profile hidden after a report');
+    return c.json({ ok: true });
+  })
+  .post('/admin/roommate-reports/:id/dismiss', async (c) => {
+    await resolveRoommateReport(c.req.param('id'), false);
+    await audit(c.get('user').id, 'roommate.dismiss', { type: 'roommate_report', id: c.req.param('id') }, 'Roommate report dismissed');
+    return c.json({ ok: true });
+  })
+
+  // Flats and rooms (PRP-17): reps and admins review listings; only admins see reports and take listings down.
+  .get('/admin/flats', async (c) => {
+    const { status } = parseQuery(c, z.object({ status: z.enum(FLAT_STATUSES).default('pending') }));
+    return c.json(await adminFlats(status));
+  })
+  .post('/admin/flats/:id/approve', async (c) => {
+    const row = await approveFlat(c.req.param('id'));
+    await audit(c.get('user').id, 'flat.approve', { type: 'flat', id: row.id }, `Approved ${row.title} (${row.area})`);
+    return c.json(row);
+  })
+  .post('/admin/flats/:id/reject', async (c) => {
+    const { reason } = await parseBody(c, rejectSchema);
+    const row = await rejectFlat(c.req.param('id'), reason);
+    await audit(c.get('user').id, 'flat.reject', { type: 'flat', id: row.id }, `Rejected ${row.title}: ${reason}`);
+    return c.json(row);
+  })
+  .post('/admin/flats/:id/visited', async (c) => {
+    const row = await markFlatVisited(c.req.param('id'));
+    await audit(c.get('user').id, 'flat.visited', { type: 'flat', id: row.id }, `Visited ${row.title} (${row.area})`);
+    return c.json(row);
+  })
+  .get('/admin/flat-reports', async (c) => c.json(await flatReportQueue()))
+  .post('/admin/flat-reports/:id/takedown', async (c) => {
+    const row = await takeDownFlat(c.req.param('id'));
+    await audit(c.get('user').id, 'flat.takedown', { type: 'flat', id: row.id }, `Taken down after a report: ${row.rejectReason}`);
+    return c.json(row);
+  })
+  .post('/admin/flat-reports/:id/dismiss', async (c) => {
+    await dismissFlatReport(c.req.param('id'));
+    await audit(c.get('user').id, 'flat.dismiss', { type: 'flat_report', id: c.req.param('id') }, 'Flat report dismissed');
+    return c.json({ ok: true });
   })
 
   // Subscriptions, moves, bills.
@@ -294,7 +334,7 @@ export const adminRoutes = new Hono<AppEnv>()
   .get('/admin/reports', async (c) => c.json(await reportQueue()))
   .get('/admin/content/hidden', async (c) => c.json(await hiddenContent()))
   .post('/admin/content/:type/:id/:action{hide|unhide|keep}', async (c) => {
-    const type = contentTargetSchema.parse(c.req.param('type'));
+    const type = parse(contentTargetSchema, c.req.param('type'));
     const action = c.req.param('action') as 'hide' | 'unhide' | 'keep';
     // Hiding and keeping say why; showing again is the undo.
     const { reason } = action === 'unhide' ? { reason: '' } : await parseBody(c, moderationSchema);
@@ -321,7 +361,7 @@ export const adminRoutes = new Hono<AppEnv>()
         action: z.enum(AUDIT_ACTIONS).optional(),
         targetId: z.string().max(64).optional(),
         q: z.string().trim().max(80).optional(),
-        before: z.string().datetime().optional(),
+        before: instant.optional(),
         limit: z.coerce.number().int().min(1).max(200).optional(),
       }),
     );

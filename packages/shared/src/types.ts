@@ -1,8 +1,12 @@
+import type { Deposit } from './deposits';
+import type { HostelAccess } from './hostel-team';
 import type { Diet, Meal, MealPlan } from './pricing';
+import type { RentDue, RentReminderStatus } from './rent-reminders';
 import type { PartnerCheck } from './seeker';
 import type { ISODate } from './time';
 
-export const ROLES = ['tenant', 'owner', 'admin'] as const;
+/** `staff` is a field rep: listings and partner visits, never fees or money (PRP-13). */
+export const ROLES = ['tenant', 'owner', 'admin', 'staff'] as const;
 export type Role = (typeof ROLES)[number];
 
 export const SHARING_TYPES = ['private', '2-sharing', '3-sharing', '4-sharing'] as const;
@@ -19,6 +23,10 @@ export type PartnerStatus = (typeof PARTNER_STATUSES)[number];
 
 export const VISIT_STATUSES = ['new', 'contacted', 'closed'] as const;
 export type VisitStatus = (typeof VISIT_STATUSES)[number];
+/** How an enquiry ended, recorded by the owner when closing it (PRP-19). */
+export const VISIT_OUTCOMES = ['joined', 'not_interested', 'no_reply', 'other'] as const;
+export type VisitOutcome = (typeof VISIT_OUTCOMES)[number];
+export const VISIT_NOTE_MAX = 1000;
 
 export const SUBSCRIPTION_STATUSES = ['pending', 'active', 'cancelled', 'ended', 'expired'] as const;
 export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUSES)[number];
@@ -115,8 +123,15 @@ export type User = {
   createdAt: string;
   /** True once an OTP to this phone was verified. Invites and admin-by-phone need it. */
   phoneVerified: boolean;
+  /** True once the person entered the code mailed to `email`. Mail is sent only to a proved address. */
+  emailVerified: boolean;
   hasPassword: boolean;
   isDemo: boolean;
+  /** Bill reminders by email and by text (new bill, overdue bill). Notices that change what they pay are always sent. */
+  emailReminders: boolean;
+  smsReminders: boolean;
+  /** Hostels this person helps run on an owner's team (PRP-23); sent by `GET /me` only. */
+  teamHostels?: number;
 };
 
 /** Which sign-in methods this server offers. `otp: 'stub'` means development, where the code is fixed. */
@@ -217,6 +232,10 @@ export type HostelDetail = Hostel & {
   partnerCheck?: PartnerCheck | null;
 };
 
+/** The hostel page as a visitor sees it. The commission we negotiated and the admin's decline
+ *  note are ours and the owner's; `ownerId` stays so a visitor can be told it's their own hostel. */
+export type PublicHostelDetail = Omit<HostelDetail, 'platformFeePct' | 'rejectionReason'>;
+
 export type VisitRequest = {
   id: string;
   hostelId: string;
@@ -263,6 +282,8 @@ export type Subscription = {
   status: SubscriptionStatus;
   startDate: ISODate;
   cancelAt: ISODate | null;
+  /** Set when the hostel ended the plan for unpaid bills. Paying them before `cancelAt` keeps the plan. */
+  endReason: 'unpaid' | null;
   createdAt: string;
 };
 
@@ -285,6 +306,22 @@ export type Invoice = {
   paymentMode: PaymentMode | null;
   /** Derived on read. */
   isOverdue: boolean;
+};
+
+/** A payment receipt for one paid bill (PRP-14). Not a tax invoice. */
+export type Receipt = {
+  invoiceId: string;
+  /** Live Razorpay money. Simulated and test payments are marked, never passed off as real. */
+  real: boolean;
+  paymentMode: PaymentMode;
+  paymentRef: string | null;
+  paidAt: string;
+  period: { start: ISODate; end: ISODate };
+  payer: { name: string; phone: string };
+  hostel: { name: string; address: string; area: string; city: string };
+  /** Rent, food, and any meal credit as a minus line; they add up to `total`. */
+  lines: { label: string; amount: number }[];
+  total: number;
 };
 
 export type MealSkip = {
@@ -328,18 +365,38 @@ export type Payout = {
 export type AuthSession = { user: User; token: string; expiresAt: string };
 
 export type OtpSent = { ok: true; expiresInSeconds: number; devOtp?: string };
+/** A code was mailed to the account's address. `devCode` only where mail is recorded, not sent (development, tests). */
+export type EmailCodeSent = { ok: true; expiresInSeconds: number; devCode?: string };
+
+/**
+ * The caller's address as the API counts it for rate limits, and where it came from: `website` (the website speaking
+ * for a visitor with WEB_FORWARD_SECRET), `forwarded` (a trusted proxy's X-Forwarded-For) or `connection`.
+ */
+/** The deploy check (`GET /client-address`, admins only): what the API resolved, and which forwarding headers came in. */
+export type ClientAddress = {
+  address: string;
+  source: 'website' | 'forwarded' | 'connection';
+  /** Names only, never the values a client may have written. */
+  forwardedHeaders: string[];
+  forwardedForEntries: number;
+};
 
 export type Health = {
-  ok: true;
+  /** True only when the database answers; `/ready` turns the same check into a 503 for deploy checks. */
+  ok: boolean;
   service: 'hostels-api';
   version: string;
   db: 'up' | 'down';
-  /** `live` means Razorpay keys are configured (test or live keys); `payments` says which. */
-  razorpay: 'live' | 'stub';
-  /** How payments taken now are recorded. Only `razorpay_live` is real money. */
-  payments: Exclude<PaymentMode, 'waived'>;
+  /**
+   * `live` means Razorpay keys are configured (test or live keys); `payments` says which. `stub` simulates payments
+   * (development, demo); `off` takes none (a production standard instance without keys).
+   */
+  razorpay: 'live' | 'stub' | 'off';
+  /** How payments taken now are recorded, or `off` when none can be taken. Only `razorpay_live` is real money. */
+  payments: Exclude<PaymentMode, 'waived'> | 'off';
   /** How OTP login works: real texts, the fixed development code, or off (phone + password only). */
   msg91: 'live' | 'stub' | 'off';
+  /** Something here is not the real thing: simulated payments or the fixed sign-in code. */
   devMode: boolean;
 };
 
@@ -369,6 +426,9 @@ export const ERROR_CODES = [
   'login_locked',
   'signup_failed',
   'method_disabled',
+  'already_reminded',
+  'paid_in_full',
+  'not_on_hostels',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -427,6 +487,10 @@ export type MyResidency = Residency & {
   hasReview: boolean;
   /** The resident's own review of this hostel, if they wrote one. */
   review: (Review & { hiddenReason: string | null }) | null;
+  /** The deposit the owner recorded for this stay, and its refund (PRP-20). */
+  deposit: Deposit | null;
+  /** Reminded months still not paid in full, newest first (PRP-22). */
+  rentDue: RentDue[];
 };
 
 export type IssueView = {
@@ -459,7 +523,12 @@ export type IssueView = {
 export type DeletionStatus = { canDelete: boolean; reason: string | null };
 
 /** In-app signals (no push): what the person hasn't seen yet. */
-export type MySignals = { issuesWithUpdates: number; issueUpdates: number };
+export type MySignals = {
+  issuesWithUpdates: number;
+  issueUpdates: number;
+  /** Reminded rent months, still unpaid, with a reminder not yet seen (PRP-22). */
+  rentReminders: number;
+};
 
 export type IssueDetail = IssueView & {
   updates: {
@@ -496,6 +565,10 @@ export type MySubscription = {
   subscription: Subscription;
   hostel: { id: string; slug: string; name: string; area: string };
   roomType: RoomType;
+  /** What this plan pays in rent this month. The room's own price can be higher already: a rise waits its notice. */
+  rent: number;
+  /** Coming bills with another rent, in this room and in the one they move to, so a rise is known before it is charged. */
+  rentChanges: RentChangeNotice[];
   currentPeriod: { index: number; start: ISODate; end: ISODate };
   invoices: Invoice[];
   scheduledMove: MoveView | null;
@@ -503,6 +576,15 @@ export type MySubscription = {
   cancelledMove: MoveView | null;
   /** A food plan or diet change waiting for its first bill. */
   scheduledFoodChange: FoodPlanChange | null;
+};
+
+export type RentChangeNotice = {
+  /** The rent before it: of the bill before, or, in the room of a planned move, the one it was agreed at. */
+  was: number;
+  rent: number;
+  from: ISODate;
+  /** `new` is the room of a planned move, `if_staying` this room from the day of that move on. */
+  room: 'this' | 'new' | 'if_staying';
 };
 
 export type FoodPlanChange = {
@@ -590,7 +672,8 @@ export type OwnerPlanInfo = {
 };
 
 export type PlanState = { plan: OwnerPlanTier; suspended: boolean; effective: OwnerPlanTier };
-export type OwnerHostelDetail = HostelDetail & { plan: PlanState };
+/** `access`: who is looking, the owner (or an admin for them) or a team member by role (PRP-23). */
+export type OwnerHostelDetail = HostelDetail & { plan: PlanState; access: HostelAccess };
 
 export type PaymentPage = {
   invoiceId: string;
@@ -642,16 +725,32 @@ export type RentSheet = {
     method: RentMethod | null;
     note: string;
     status: 'paid' | 'partial' | 'unpaid';
+    /** The resident accepted the stay on Hostels, so an in-app reminder reaches them. */
+    inApp: boolean;
+    reminder: RentReminderStatus | null;
   }[];
   totals: { due: number; collected: number; unpaid: number };
 };
 
-export type OwnerVisit = VisitRequest & { hostelName: string; visitor: { name: string; phone: string } };
+/** The owner's view of an enquiry: the seeker never sees `note`, `followUpOn` or `outcome`. */
+export type OwnerVisit = VisitRequest & {
+  hostelName: string;
+  visitor: { name: string; phone: string };
+  note: string;
+  followUpOn: ISODate | null;
+  outcome: VisitOutcome | null;
+  /** This hostel's plan includes call-backs and outcomes (Pro or Partner, not paused). */
+  followUps: boolean;
+};
+/** Last 90 days across the owner's hostels, plus open enquiries due for a call-back today or earlier. */
+export type VisitSummary = { received: number; joined: number; due: number };
 export type MyVisit = VisitRequest & { hostel: { name: string; slug: string } };
 export type Subscriber = {
   subscription: Subscription;
   user: { id: string; name: string; phone: string };
   sharing: SharingType;
+  /** Bills more than a week past their due date; null when there are none. */
+  overdue: { bills: number; amount: number; since: ISODate } | null;
 };
 export type PayoutView = Payout & { hostelName: string };
 export type OwnerPayouts = {
@@ -702,6 +801,9 @@ export type AdminStats = {
     trialHostels: number;
   };
 };
+
+/** A field rep's overview: the work queues, with no money, bills or moderation. */
+export type StaffStats = Pick<AdminStats, 'listingsPending' | 'partnersApplied' | 'liveHostels' | 'listingChanges7d' | 'partnerRechecks'>;
 
 /** Issues that need an admin nudge: unacknowledged for 48 hours, or unresolved for 7 days. */
 export type EscalatedIssue = IssueView & { hostelName: string; hostelSlug: string; ageHours: number; reason: 'unacknowledged' | 'unresolved' };
@@ -768,6 +870,9 @@ export type OwnerInsights = {
     suspended: boolean;
   };
 };
+
+/** One hostel on the owner home, with its detail and insights; either is null when that part could not be loaded. */
+export type OwnerHomeHostel = { hostel: Hostel; detail: OwnerHostelDetail | null; insights: OwnerInsights | null };
 
 /** Owner Issues tab badges: issues waiting over a day for the hostel's first answer, in total and per hostel. */
 export type OwnerIssueSummary = { needsResponse: number; byHostel: Record<string, number> };

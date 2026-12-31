@@ -2,7 +2,7 @@ import { HOSTEL_STATUSES, type HostelStatus } from '@hostels/shared';
 import Link from 'next/link';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Back, Card, Empty, Flash, Input, PageHeader, pageParam, pillClass, PrevNext, StatusBadge } from '@/components/ui';
-import { api } from '@/lib/api';
+import { api, requireUser } from '@/lib/api';
 import { dateLabel, GENDER_LABEL } from '@/lib/format';
 import { approveAction, rejectAction } from '../actions';
 
@@ -13,15 +13,15 @@ type Props = { searchParams: Promise<{ status?: string; q?: string; page?: strin
 const PAGE = 25;
 
 export default async function AdminListings({ searchParams }: Props) {
+  await requireUser('/admin/listings', 'admin', 'staff');
   const q = await searchParams;
   const status: HostelStatus = HOSTEL_STATUSES.includes(q.status as HostelStatus) ? (q.status as HostelStatus) : 'pending';
   const client = await api();
   const search = q.q?.trim() || undefined;
   const page = pageParam(q.page);
-  // One more than a page, to know whether there is a next one.
-  const found = await client.admin.hostels({ status, q: search, limit: PAGE + 1, offset: (page - 1) * PAGE });
-  const hostels = found.slice(0, PAGE);
-  const details = await Promise.all(hostels.map((h) => client.admin.hostel(h.id)));
+  // One call for the page: each listing with its photos and rooms. One more than a page shows if there is a next.
+  const found = await client.admin.listingQueue({ status, q: search, limit: PAGE + 1, offset: (page - 1) * PAGE });
+  const details = found.slice(0, PAGE);
   const base = `/admin/listings?status=${status}${search ? `&q=${encodeURIComponent(search)}` : ''}`;
   const path = page > 1 ? `${base}&page=${page}` : base;
 

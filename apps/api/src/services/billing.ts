@@ -1,24 +1,24 @@
-import type { Invoice, MoveView, Subscription, User } from '@hostels/shared';
+import type { Invoice, Subscription } from '@hostels/shared';
 import {
   addDays,
   billingPeriod,
   type BillingPeriod,
   computeBill,
+  FOOD_PLANS,
   invoiceGenerationDate,
   isOverdue,
   newId,
-  PENDING_SUBSCRIPTION_TTL_MINUTES,
   periodContaining,
-  type subscribeSchema,
 } from '@hostels/shared';
-import { and, asc, desc, eq, gt, gte, inArray, lt, lte, sql } from 'drizzle-orm';
-import type { z } from 'zod';
+import { and, eq, gt, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import { getDb, schema, type Tx } from '../db';
 import { clock } from '../lib/clock';
-import { isUniqueViolation } from '../lib/db-errors';
-import { AppError, notFound } from '../lib/errors';
-import { isBookable, planFor } from './access';
-import { cancelFoodChangesAfter, planOn, scheduledFoodChange, toFoodPlanChange } from './food-plan-state';
+import { planOn, scheduledFoodChange } from './food-plan-state';
+import { placeOn, rentOn } from './plan-rent';
+
+// The building blocks of a resident's plan: its rows as the API shows them, beds, the open plan and its bills.
+// Subscribing and reading are in subscriptions.ts, ending a plan in subscription-end.ts, unpaid bills in
+// unpaid-plans.ts, the scheduled jobs in billing-jobs.ts and row locks in plan-locks.ts.
 
 type SubRow = typeof schema.subscriptions.$inferSelect;
 type InvoiceRow = typeof schema.invoices.$inferSelect;
@@ -27,9 +27,27 @@ export function toSubscription(r: SubRow): Subscription {
   return { ...r, createdAt: r.createdAt.toISOString() };
 }
 
+/** Listed field by field on purpose: spreading the row would publish every column we add next. */
 export function toInvoice(r: InvoiceRow): Invoice {
-  const { createdAt: _created, ...rest } = r;
-  return { ...rest, paidAt: r.paidAt?.toISOString() ?? null, isOverdue: isOverdue(r, clock.now()) };
+  return {
+    id: r.id,
+    subscriptionId: r.subscriptionId,
+    userId: r.userId,
+    hostelId: r.hostelId,
+    periodStart: r.periodStart,
+    periodEnd: r.periodEnd,
+    rentAmount: r.rentAmount,
+    foodAmount: r.foodAmount,
+    creditAmount: r.creditAmount,
+    totalAmount: r.totalAmount,
+    status: r.status,
+    dueDate: r.dueDate,
+    razorpayOrderId: r.razorpayOrderId,
+    razorpayPaymentId: r.razorpayPaymentId,
+    paidAt: r.paidAt?.toISOString() ?? null,
+    paymentMode: r.paymentMode,
+    isOverdue: isOverdue(r, clock.now()),
+  };
 }
 
 // --- beds ------------------------------------------------------------------
@@ -51,23 +69,18 @@ export async function releaseBed(tx: Tx, roomTypeId: string) {
     .where(eq(schema.roomTypes.id, roomTypeId));
 }
 
-// --- invoices --------------------------------------------------------------
+// --- the open plan ---------------------------------------------------------
 
-/** The hostel and room a subscription will be in on a date, counting a scheduled move. */
-export async function placeOn(tx: Tx, sub: SubRow, date: string) {
-  const [move] = await tx
+export async function openSubscription(userId: string, db: Tx = getDb()) {
+  const [sub] = await db
     .select()
-    .from(schema.moveRequests)
-    .where(
-      and(
-        eq(schema.moveRequests.subscriptionId, sub.id),
-        eq(schema.moveRequests.status, 'scheduled'),
-        lte(schema.moveRequests.moveDate, date),
-      ),
-    )
+    .from(schema.subscriptions)
+    .where(and(eq(schema.subscriptions.userId, userId), inArray(schema.subscriptions.status, ['pending', 'active'])))
     .limit(1);
-  return move ? { hostelId: move.toHostelId, roomTypeId: move.toRoomTypeId } : { hostelId: sub.hostelId, roomTypeId: sub.roomTypeId };
+  return sub ?? null;
 }
+
+// --- invoices --------------------------------------------------------------
 
 /** Skip credits that belong on the bill for period n (n ≥ 1): skips dated from the previous bill's generation day up to the day before this one's. */
 export function creditWindow(startDate: string, n: number) {
@@ -86,18 +99,42 @@ async function skipCredits(tx: Tx, subscriptionId: string, from: string, to: str
   return row!.total;
 }
 
+/**
+ * The credit on the bill of period n. Its window holds the last days of the period before last and most of the last one,
+ * and the skips of each count up to the food charged in it: who stops food keeps what they earned in the last days with it.
+ * Together they are never more than a month's food.
+ */
+async function creditsFor(tx: Tx, sub: SubRow, change: Awaited<ReturnType<typeof scheduledFoodChange>>, n: number) {
+  const foodIn = async (index: number) => {
+    const { start } = billingPeriod(sub.startDate, index);
+    const i = schema.invoices;
+    const [bill] = await tx
+      .select({ foodAmount: i.foodAmount })
+      .from(i)
+      .where(and(eq(i.subscriptionId, sub.id), eq(i.periodStart, start), ne(i.status, 'void')));
+    return bill?.foodAmount ?? FOOD_PLANS[planOn(sub, change, start).mealPlan].price;
+  };
+  const { from, to } = creditWindow(sub.startDate, n);
+  const last = billingPeriod(sub.startDate, n - 1).start;
+  const food = await foodIn(n - 1);
+  const earned = Math.min(await skipCredits(tx, sub.id, last, to), food);
+  if (n === 1) return earned;
+  const before = billingPeriod(sub.startDate, n - 2).start;
+  const foodBefore = await foodIn(n - 2);
+  const left = foodBefore - (await skipCredits(tx, sub.id, before, addDays(from, -1)));
+  const lastDays = Math.min(await skipCredits(tx, sub.id, from, addDays(last, -1)), Math.max(0, left));
+  return Math.min(earned + lastDays, Math.max(food, foodBefore));
+}
+
 /** Creates the bill for a period unless a live one exists. Returns the new row, or null. */
 export async function createInvoiceForPeriod(tx: Tx, sub: SubRow, period: BillingPeriod): Promise<InvoiceRow | null> {
   const place = await placeOn(tx, sub, period.start);
-  const [room] = await tx.select().from(schema.roomTypes).where(eq(schema.roomTypes.id, place.roomTypeId));
-  if (!room) throw new Error(`room ${place.roomTypeId} missing`);
-  const credits = period.index === 0 ? 0 : await (async () => {
-    const w = creditWindow(sub.startDate, period.index);
-    return skipCredits(tx, sub.id, w.from, w.to);
-  })();
+  const rent = await rentOn(tx, sub, place, period.start);
   // A food plan change counts from the first period it covers.
-  const { mealPlan } = planOn(sub, await scheduledFoodChange(tx, sub.id), period.start);
-  const bill = computeBill({ rent: room.monthlyRent, mealPlan, skipCredits: credits });
+  const change = await scheduledFoodChange(tx, sub.id);
+  const { mealPlan } = planOn(sub, change, period.start);
+  const credits = period.index === 0 ? 0 : await creditsFor(tx, sub, change, period.index);
+  const bill = computeBill({ rent, mealPlan, skipCredits: credits, creditCap: credits });
   const rows = await tx
     .insert(schema.invoices)
     .values({
@@ -128,368 +165,10 @@ export async function regenerateUnpaidFrom(tx: Tx, sub: SubRow, fromDate: string
       ),
     )
     .returning();
-  for (const v of voided) {
+  // Oldest first: a bill's credit looks at the food on the ones before it.
+  for (const v of voided.sort((a, b) => a.periodStart.localeCompare(b.periodStart))) {
     const period = periodContaining(sub.startDate, v.periodStart);
     await createInvoiceForPeriod(tx, sub, period);
   }
   return voided.length;
-}
-
-// --- subscribe -------------------------------------------------------------
-
-export async function subscribe(user: User, hostelId: string, input: z.output<typeof subscribeSchema>) {
-  const db = getDb();
-  const today = clock.today();
-  try {
-    return await db.transaction(async (tx) => {
-      const [hostel] = await tx.select().from(schema.hostels).where(eq(schema.hostels.id, hostelId));
-      if (!hostel || hostel.status !== 'live') throw notFound('Hostel');
-      // Anyone signed in may take a plan (owners and admins live in hostels too), but never at their own hostel:
-      // they would be billing themselves, and their rent records and reviews would count as a resident's.
-      if (hostel.ownerId === user.id) {
-        throw new AppError('cannot_subscribe_own_hostel', 'You own this hostel, so you can’t take a plan here.', 409);
-      }
-      const plan = await planFor(hostel.id, tx);
-      if (!isBookable(hostel, plan)) {
-        // A verified partner whose platform bill is overdue is paused, not unverified: say so, without the billing detail.
-        throw hostel.partnerStatus === 'verified' && plan.suspended
-          ? new AppError('not_verified', 'This hostel isn’t taking new subscriptions right now. Try again later or pick another hostel.')
-          : new AppError('not_verified', 'Only verified partner hostels take subscriptions');
-      }
-      const [room] = await tx
-        .select()
-        .from(schema.roomTypes)
-        .where(and(eq(schema.roomTypes.id, input.roomTypeId), eq(schema.roomTypes.hostelId, hostel.id)));
-      if (!room) throw notFound('Room type');
-      if (input.mealPlan !== 'none' && !hostel.foodAvailable) {
-        throw new AppError('validation', 'This hostel does not serve food; pick the no-food plan', 400);
-      }
-
-      const [open] = await tx
-        .select({ id: schema.subscriptions.id })
-        .from(schema.subscriptions)
-        .where(and(eq(schema.subscriptions.userId, user.id), inArray(schema.subscriptions.status, ['pending', 'active'])));
-      if (open) throw new AppError('already_subscribed', 'You already have a plan. Move or cancel it first.');
-
-      if (!(await reserveBed(tx, room.id))) throw new AppError('no_beds_available', 'No beds left in this room type');
-
-      const [sub] = await tx
-        .insert(schema.subscriptions)
-        .values({
-          id: newId('sub'),
-          userId: user.id,
-          hostelId: hostel.id,
-          roomTypeId: room.id,
-          mealPlan: input.mealPlan,
-          diet: input.diet,
-          status: 'pending',
-          startDate: today,
-          createdAt: clock.now(),
-        })
-        .returning();
-      const invoice = await createInvoiceForPeriod(tx, sub!, billingPeriod(today, 0));
-      // No payment order here: Razorpay can be slow or down, and the room row stays locked until this commits.
-      // The pay page creates the order when the tenant pays (`orderFor`). If that fails or they never pay,
-      // the pending plan expires after PENDING_SUBSCRIPTION_TTL_MINUTES and the bed is released.
-      return { subscription: toSubscription(sub!), invoice: toInvoice(invoice!) };
-    });
-  } catch (e) {
-    if (isUniqueViolation(e, 'subscriptions_one_open_per_user')) {
-      throw new AppError('already_subscribed', 'You already have a plan. Move or cancel it first.');
-    }
-    throw e;
-  }
-}
-
-/**
- * Runs when a bill is paid: a pending subscription becomes active and its residency starts. `from: 'expired'` takes
- * back up a plan whose bed hold ran out before its first payment arrived (see `markOrderPaid`).
- */
-export async function activateIfPending(tx: Tx, subscriptionId: string, from: 'pending' | 'expired' = 'pending') {
-  const [sub] = await tx
-    .update(schema.subscriptions)
-    .set({ status: 'active' })
-    .where(and(eq(schema.subscriptions.id, subscriptionId), eq(schema.subscriptions.status, from)))
-    .returning();
-  if (!sub) return null;
-  const [user] = await tx.select().from(schema.users).where(eq(schema.users.id, sub.userId));
-  // Someone the owner already listed as a resident now pays through the platform: their owner-added stay ends the day
-  // before the plan starts (or is withdrawn if never accepted), so the rent tracker doesn't count them twice.
-  const r = schema.residencies;
-  const ownerStays = await tx
-    .select()
-    .from(r)
-    .where(and(eq(r.hostelId, sub.hostelId), eq(r.source, 'owner'), eq(r.phone, user!.phone), inArray(r.status, ['invited', 'active'])));
-  for (const stay of ownerStays) {
-    const endDate = addDays(sub.startDate, -1) < stay.startDate ? stay.startDate : addDays(sub.startDate, -1);
-    await tx
-      .update(r)
-      .set(stay.status === 'invited' ? { status: 'declined' } : { status: 'ended', endDate })
-      .where(and(eq(r.id, stay.id), eq(r.status, stay.status)));
-  }
-  await tx.insert(schema.residencies).values({
-    id: newId('res'),
-    userId: sub.userId,
-    phone: user!.phone,
-    name: user!.name,
-    hostelId: sub.hostelId,
-    roomTypeId: sub.roomTypeId,
-    source: 'subscription',
-    subscriptionId: sub.id,
-    startDate: sub.startDate,
-    status: 'active',
-  });
-  return sub;
-}
-
-// --- reading ---------------------------------------------------------------
-
-export async function openSubscription(userId: string, db: Tx = getDb()) {
-  const [sub] = await db
-    .select()
-    .from(schema.subscriptions)
-    .where(and(eq(schema.subscriptions.userId, userId), inArray(schema.subscriptions.status, ['pending', 'active'])))
-    .limit(1);
-  return sub ?? null;
-}
-
-/** The tenant's recent moves with where each goes, newest first. */
-async function moveViews(subscriptionId: string): Promise<MoveView[]> {
-  const db = getDb();
-  const m = schema.moveRequests;
-  const rows = await db
-    .select({ move: m, hostel: schema.hostels, toSharing: schema.roomTypes.sharing })
-    .from(m)
-    .innerJoin(schema.hostels, eq(schema.hostels.id, m.toHostelId))
-    .leftJoin(schema.roomTypes, eq(schema.roomTypes.id, m.toRoomTypeId))
-    .where(eq(m.subscriptionId, subscriptionId))
-    .orderBy(desc(m.createdAt))
-    .limit(5);
-  return Promise.all(
-    rows.map(async ({ move, hostel, toSharing }) => ({
-      ...move,
-      createdAt: move.createdAt.toISOString(),
-      toHostelName: hostel.name,
-      toSharing,
-      toHostelOpen: isBookable(hostel, await planFor(hostel.id, db)),
-    })),
-  );
-}
-
-export async function mySubscription(user: User) {
-  const db = getDb();
-  const sub = await openSubscription(user.id);
-  if (!sub) return null;
-  const [[hostel], [room], invoices, moves, foodChange] = await Promise.all([
-    db
-      .select({ id: schema.hostels.id, slug: schema.hostels.slug, name: schema.hostels.name, area: schema.hostels.area })
-      .from(schema.hostels)
-      .where(eq(schema.hostels.id, sub.hostelId)),
-    db.select().from(schema.roomTypes).where(eq(schema.roomTypes.id, sub.roomTypeId)),
-    db
-      .select()
-      .from(schema.invoices)
-      .where(and(eq(schema.invoices.subscriptionId, sub.id), inArray(schema.invoices.status, ['due', 'paid'])))
-      .orderBy(desc(schema.invoices.periodStart)),
-    moveViews(sub.id),
-    scheduledFoodChange(db, sub.id),
-  ]);
-  const today = clock.today();
-  const latest = moves[0];
-  return {
-    subscription: toSubscription(sub),
-    hostel: hostel!,
-    roomType: room!,
-    currentPeriod: periodContaining(sub.startDate, today),
-    invoices: invoices.map(toInvoice),
-    scheduledMove: moves.find((m) => m.status === 'scheduled') ?? null,
-    // The latest move, when we cancelled it for them (the destination stopped taking residents): shown for a month so
-    // they know why they're staying put.
-    cancelledMove: latest?.status === 'cancelled' && latest.cancelReason && latest.moveDate >= addDays(today, -30) ? latest : null,
-    scheduledFoodChange: foodChange ? toFoodPlanChange(foodChange) : null,
-  };
-}
-
-export async function myInvoices(user: User) {
-  const rows = await getDb()
-    .select()
-    .from(schema.invoices)
-    .where(and(eq(schema.invoices.userId, user.id), inArray(schema.invoices.status, ['due', 'paid'])))
-    .orderBy(desc(schema.invoices.periodStart));
-  return rows.map(toInvoice);
-}
-
-// --- cancel ----------------------------------------------------------------
-
-async function cancelScheduledMoves(tx: Tx, subscriptionId: string, after?: string) {
-  const moves = await tx
-    .update(schema.moveRequests)
-    .set({ status: 'cancelled' })
-    .where(
-      and(
-        eq(schema.moveRequests.subscriptionId, subscriptionId),
-        eq(schema.moveRequests.status, 'scheduled'),
-        ...(after ? [gt(schema.moveRequests.moveDate, after)] : []),
-      ),
-    )
-    .returning();
-  for (const m of moves) await releaseBed(tx, m.toRoomTypeId);
-}
-
-/** Pending plans cancel now; active plans end with the current paid period. Cancelling twice changes nothing. */
-export async function cancelSubscription(user: User) {
-  const db = getDb();
-  return db.transaction(async (tx) => {
-    const sub = await openSubscription(user.id, tx);
-    if (!sub) throw notFound('Subscription');
-    // Same lock order as a payment (the bill, then the plan): taking the plan first while a payment holds the bill and
-    // waits for the plan was a deadlock, and one of the two requests failed.
-    await tx
-      .select({ id: schema.invoices.id })
-      .from(schema.invoices)
-      .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'due')))
-      .orderBy(asc(schema.invoices.id))
-      .for('update');
-    if (sub.status === 'pending') {
-      const [cancelled] = await tx
-        .update(schema.subscriptions)
-        .set({ status: 'cancelled', cancelAt: clock.today() })
-        .where(and(eq(schema.subscriptions.id, sub.id), eq(schema.subscriptions.status, 'pending')))
-        .returning();
-      if (!cancelled) throw new AppError('invalid_state', 'This plan changed while cancelling; refresh and try again');
-      await tx
-        .update(schema.invoices)
-        .set({ status: 'void' })
-        .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'due')));
-      await releaseBed(tx, sub.roomTypeId);
-      await cancelScheduledMoves(tx, sub.id);
-      await cancelFoodChangesAfter(tx, sub.id);
-      return toSubscription(cancelled);
-    }
-    if (sub.cancelAt) return toSubscription(sub);
-    // A bill paid early for the next period keeps the plan running to the end of that period.
-    const [lastPaid] = await tx
-      .select({ periodEnd: schema.invoices.periodEnd })
-      .from(schema.invoices)
-      .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'paid')))
-      .orderBy(desc(schema.invoices.periodEnd))
-      .limit(1);
-    const currentEnd = periodContaining(sub.startDate, clock.today()).end;
-    const cancelAt = lastPaid && lastPaid.periodEnd > currentEnd ? lastPaid.periodEnd : currentEnd;
-    const [updated] = await tx
-      .update(schema.subscriptions)
-      .set({ cancelAt })
-      .where(eq(schema.subscriptions.id, sub.id))
-      .returning();
-    await tx
-      .update(schema.invoices)
-      .set({ status: 'void' })
-      .where(and(eq(schema.invoices.subscriptionId, sub.id), eq(schema.invoices.status, 'due'), gt(schema.invoices.periodStart, cancelAt)));
-    await cancelScheduledMoves(tx, sub.id, cancelAt);
-    await cancelFoodChangesAfter(tx, sub.id, cancelAt);
-    return toSubscription(updated!);
-  });
-}
-
-// --- jobs ------------------------------------------------------------------
-
-export async function expirePendingSubscriptions(now = clock.now()) {
-  const cutoff = new Date(now.getTime() - PENDING_SUBSCRIPTION_TTL_MINUTES * 60_000);
-  const db = getDb();
-  const stale = await db
-    .select()
-    .from(schema.subscriptions)
-    .where(and(eq(schema.subscriptions.status, 'pending'), lt(schema.subscriptions.createdAt, cutoff)));
-  let expired = 0;
-  for (const s of stale) {
-    await db.transaction(async (tx) => {
-      const [row] = await tx
-        .update(schema.subscriptions)
-        .set({ status: 'expired' })
-        .where(and(eq(schema.subscriptions.id, s.id), eq(schema.subscriptions.status, 'pending')))
-        .returning();
-      if (!row) return;
-      await tx
-        .update(schema.invoices)
-        .set({ status: 'void' })
-        .where(and(eq(schema.invoices.subscriptionId, s.id), eq(schema.invoices.status, 'due')));
-      await releaseBed(tx, s.roomTypeId);
-      await cancelScheduledMoves(tx, s.id);
-      expired++;
-    });
-  }
-  return expired;
-}
-
-/** Generates every bill whose generation day has come (catching up if the job was down). */
-export async function generateUpcomingInvoices(today = clock.today()) {
-  const db = getDb();
-  const subs = await db.select().from(schema.subscriptions).where(eq(schema.subscriptions.status, 'active'));
-  let created = 0;
-  for (const sub of subs) {
-    const last = periodContaining(sub.startDate, today).index + 1;
-    for (let n = 1; n <= last; n++) {
-      const period = billingPeriod(sub.startDate, n);
-      if (invoiceGenerationDate(period.start) > today) break;
-      if (sub.cancelAt && period.start > sub.cancelAt) break;
-      const row = await db.transaction((tx) => createInvoiceForPeriod(tx, sub, period));
-      if (row) created++;
-    }
-  }
-  return created;
-}
-
-export async function endCancelledSubscriptions(today = clock.today()) {
-  const db = getDb();
-  const due = await db
-    .select()
-    .from(schema.subscriptions)
-    .where(and(eq(schema.subscriptions.status, 'active'), lt(schema.subscriptions.cancelAt, today)));
-  let ended = 0;
-  for (const s of due) {
-    await db.transaction(async (tx) => {
-      const [row] = await tx
-        .update(schema.subscriptions)
-        .set({ status: 'ended' })
-        .where(and(eq(schema.subscriptions.id, s.id), eq(schema.subscriptions.status, 'active')))
-        .returning();
-      if (!row) return;
-      await releaseBed(tx, s.roomTypeId);
-      await tx
-        .update(schema.residencies)
-        .set({ status: 'ended', endDate: s.cancelAt })
-        .where(and(eq(schema.residencies.subscriptionId, s.id), eq(schema.residencies.status, 'active')));
-      ended++;
-    });
-  }
-  return ended;
-}
-
-// --- admin -----------------------------------------------------------------
-
-/** Newest first, a page at a time (`limit` + `offset`); id breaks ties so pages never repeat or skip a row. */
-export async function adminSubscriptions(status?: Subscription['status'], page: { limit?: number; offset?: number } = {}) {
-  const db = getDb();
-  const s = schema.subscriptions;
-  const rows = await db
-    .select({ subscription: s, user: { id: schema.users.id, name: schema.users.name, phone: schema.users.phone }, hostelName: schema.hostels.name })
-    .from(s)
-    .innerJoin(schema.users, eq(schema.users.id, s.userId))
-    .innerJoin(schema.hostels, eq(schema.hostels.id, s.hostelId))
-    .where(status ? eq(s.status, status) : undefined)
-    .orderBy(desc(s.createdAt), desc(s.id))
-    .limit(page.limit ?? 100)
-    .offset(page.offset ?? 0);
-  return rows.map((r) => ({ ...r, subscription: toSubscription(r.subscription) }));
-}
-
-export async function overdueInvoices() {
-  const rows = await getDb()
-    .select({ invoice: schema.invoices, userName: schema.users.name, phone: schema.users.phone, hostelName: schema.hostels.name })
-    .from(schema.invoices)
-    .innerJoin(schema.users, eq(schema.users.id, schema.invoices.userId))
-    .innerJoin(schema.hostels, eq(schema.hostels.id, schema.invoices.hostelId))
-    .where(eq(schema.invoices.status, 'due'))
-    .orderBy(asc(schema.invoices.dueDate));
-  return rows.filter((r) => isOverdue(r.invoice, clock.now())).map((r) => ({ ...r, invoice: toInvoice(r.invoice) }));
 }

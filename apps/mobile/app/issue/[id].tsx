@@ -2,14 +2,25 @@ import { ApiError, canReopen, dateLabel, type IssueDetail, type IssueStatus, reo
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useRef, useState } from 'react';
 import { Image, Text } from 'react-native';
+import { SignInGate } from '@/components/SignInGate';
 import { Badge, Button, Card, ErrorState, ErrorText, Field, H1, H2, Loading, Notice, P, Row, Screen, StatusBadge } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { issueMoves } from '@/lib/stay';
 import { theme } from '@/lib/theme';
+import { useClearOnLeave } from '@/lib/useClearOnLeave';
 import { useLoad } from '@/lib/useLoad';
 
-export default function IssueScreen() {
+export default function IssueRoute() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return (
+    <SignInGate next={`/issue/${id}`}>
+      <IssueScreen />
+    </SignInGate>
+  );
+}
+
+function IssueScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useAuth();
   const { data, error, loading, refreshing, refresh, reload, setData } = useLoad(async () => {
@@ -22,6 +33,7 @@ export default function IssueScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  useClearOnLeave(setErr, setOk);
   // A ref, not state: two taps in the same frame both see the old state, but not the old ref.
   const inFlight = useRef(false);
 
@@ -39,7 +51,6 @@ export default function IssueScreen() {
     try {
       const next = await fn();
       setData({ issue: next, owns });
-      setMessage('');
       if (done) setOk(done);
     } catch (e) {
       setErr(errorMessage(e));
@@ -51,8 +62,17 @@ export default function IssueScreen() {
     }
   }
   // `from` is the status on screen: a change only applies if the issue is still there.
+  // Only a comment or a status change sends the typed message, so only those clear it; Me too keeps a draft.
   const update = (status?: IssueStatus) =>
-    act(status ?? 'comment', () => api.resident.updateIssue(id, { status, from: status ? issue.status : undefined, message: message.trim() || undefined }), status ? `Marked ${status.replace('_', ' ')}` : undefined);
+    act(
+      status ?? 'comment',
+      async () => {
+        const next = await api.resident.updateIssue(id, { status, from: status ? issue.status : undefined, message: message.trim() || undefined });
+        setMessage('');
+        return next;
+      },
+      status ? `Marked ${status.replace('_', ' ')}` : undefined,
+    );
   const moves = issueMoves(issue, owns);
   const canAct = !issue.readOnly && issue.status !== 'closed';
   const deadline = reopenDeadline(issue.resolvedAt);
@@ -88,7 +108,7 @@ export default function IssueScreen() {
           </P>
         </Card>
       )}
-      <ErrorText>{err}</ErrorText>
+      <ErrorText>{err ?? error}</ErrorText>
       <Notice>{ok}</Notice>
 
       <H2>Updates</H2>
@@ -96,8 +116,7 @@ export default function IssueScreen() {
       {issue.updates.map((u) => (
         <Card key={u.id}>
           <Row>
-            <Text style={{ fontWeight: '600', color: theme.colors.text }}>{u.author}</Text>
-            {u.byOwner && <Badge label="Hostel" tone="green" />}
+            <Text style={{ fontWeight: '600', color: u.byOwner ? theme.colors.brand : theme.colors.text }}>{u.author}</Text>
             {u.isNew && <Badge label="New" tone="food" />}
             {u.toStatus && <><P muted>moved it to</P><StatusBadge status={u.toStatus} /></>}
             <P muted>{timeAgo(u.createdAt)}</P>

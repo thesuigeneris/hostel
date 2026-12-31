@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { SubmitButton } from '@/components/SubmitButton';
 import { Card, cx, Field, Input, LinkButton, Stat } from '@/components/ui';
 import { api } from '@/lib/api';
+import { ownerOnlyHostel } from '@/lib/owner';
 import { dateLabel, monthLabel, notCountedLabel, rupees, SHARING_LABEL, titleCase } from '@/lib/format';
 
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ month?: string }> };
@@ -23,6 +24,7 @@ export default async function OwnerDashboard({ params, searchParams }: Props) {
   const { id } = await params;
   const q = await searchParams;
   const month = q.month && /^\d{4}-\d{2}$/.test(q.month) ? q.month : monthOf(istDate());
+  await ownerOnlyHostel(id);
   const d = await (await api()).owner.insights(id, month);
   const base = `/owner/hostels/${id}`;
   const age = d.issues.openByAge;

@@ -62,10 +62,12 @@ function AdminFood() {
             small
             variant="secondary"
             title={p.active ? 'Deactivate' : 'Activate'}
+            label={`${p.active ? 'Deactivate' : 'Activate'} ${p.name}`}
             busy={a.busy === p.id}
             onPress={() => a.run(p.id, async () => {
               const next = await api.admin.updateFoodPartner(p.id, { active: !p.active });
-              s.setData(partners.map((x) => (x.id === p.id ? next : x)));
+              // Applied to the list as it is now, so two quick toggles on different rows both stay.
+              s.setData((d) => d?.map((x) => (x.id === p.id ? next : x)));
             })}
           />
         </Card>

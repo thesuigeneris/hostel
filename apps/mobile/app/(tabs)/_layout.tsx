@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { AppState, type ColorValue, Text } from 'react-native';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { tabBadge } from '@/lib/signals';
+import { tabBadge, tabBadgeLabel } from '@/lib/signals';
 import { theme } from '@/lib/theme';
 
 const icon = (glyph: string) => ({ color }: { color: ColorValue }) => <Text style={{ color, fontSize: 18 }}>{glyph}</Text>;
@@ -29,7 +29,8 @@ function useSignals() {
 }
 
 export default function TabsLayout() {
-  const badge = tabBadge(useSignals());
+  const signals = useSignals();
+  const badge = tabBadge(signals);
   return (
     <Tabs
       screenOptions={{
@@ -50,7 +51,7 @@ export default function TabsLayout() {
           tabBarLabel: 'My Stay',
           tabBarIcon: icon('⌂'),
           tabBarBadge: badge,
-          tabBarAccessibilityLabel: badge ? `My Stay, ${badge} ${badge === 1 ? 'issue has' : 'issues have'} new updates` : 'My Stay',
+          tabBarAccessibilityLabel: tabBadgeLabel(signals),
         }}
       />
       <Tabs.Screen name="profile" options={{ title: 'Profile', tabBarLabel: 'Profile', tabBarIcon: icon('☺') }} />

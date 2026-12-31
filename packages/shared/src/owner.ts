@@ -9,7 +9,7 @@ import {
   OWNER_TRIAL_MONTHS,
 } from './pricing';
 import { addDays, daysBetween, type ISODate } from './time';
-import type { HostelStatus, IssueStatus, OwnerPlanTier, PartnerStatus, ResidencyStatus, VisitStatus } from './types';
+import type { HostelStatus, IssueStatus, OwnerPlanTier, PartnerStatus, ResidencyStatus, VisitOutcome, VisitStatus } from './types';
 
 // Owner-side rules that the API, the website and the app must agree on. Kept pure so each is unit tested once.
 
@@ -234,3 +234,4 @@ export function residencyLabel(r: { status: ResidencyStatus; endDate: ISODate | 
 /** new → contacted → closed, and new may close straight away. Closed is final: a withdrawn request never reopens. */
 export const VISIT_NEXT: Record<VisitStatus, VisitStatus[]> = { new: ['contacted', 'closed'], contacted: ['closed'], closed: [] };
 export const VISIT_ACTION_LABEL: Record<VisitStatus, string> = { new: 'Mark new', contacted: 'Mark contacted', closed: 'Close' };
+export const VISIT_OUTCOME_LABEL: Record<VisitOutcome, string> = { joined: 'Joined', not_interested: 'Not interested', no_reply: 'No reply', other: 'Other' };

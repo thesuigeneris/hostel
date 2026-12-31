@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { Suspense } from 'react';
 import { NearMeButton } from '@/components/NearMe';
 import { AppliedFilters, appliedFilters, type SearchParams, SearchFilters, searchHref } from '@/components/SearchFilters';
@@ -47,6 +48,9 @@ export default async function HostelsPage({ searchParams }: { searchParams: Prom
             {error ? `Hostels${where}` : `${result.total} ${result.total === 1 ? 'hostel' : 'hostels'}${where}`}
           </h1>
           <p className="mt-1 text-sm text-ink-soft">Rent and free beds are as reported by each hostel. Verified partners take no advance.</p>
+          <p className="mt-1 text-sm">
+            Want an apartment, or a room in a shared flat? <Link href="/flats">See flats and rooms</Link>
+          </p>
         </div>
         <div className="flex items-start gap-2">
           <Suspense>

@@ -3,6 +3,8 @@ import {
   addDays,
   canChangeSkip,
   FOOD_PLANS,
+  type foodPartnerInputSchema,
+  type foodPartnerUpdateSchema,
   isMonday,
   MEALS,
   type menuWeekInputSchema,
@@ -17,10 +19,12 @@ import { and, asc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 import { getDb, schema } from '../db';
 import { clock } from '../lib/clock';
+import { isUniqueViolation } from '../lib/db-errors';
 import { AppError, notFound } from '../lib/errors';
 import { ownedHostel, requirePlanTier } from './access';
 import { creditWindow, openSubscription } from './billing';
 import { planOn, scheduledFoodChange } from './food-plan-state';
+import { endUnpaidPlan, overdueByPlan } from './unpaid-plans';
 
 async function loadWeek(hostelId: string, start: string): Promise<MenuWeek | null> {
   const db = getDb();
@@ -141,12 +145,8 @@ async function activeSubscription(user: User) {
 }
 
 /** The hostel serving a subscriber on a date (a scheduled move switches it from the move date). */
-async function hostelOn(sub: typeof schema.subscriptions.$inferSelect, date: string) {
-  const [move] = await getDb()
-    .select()
-    .from(schema.moveRequests)
-    .where(and(eq(schema.moveRequests.subscriptionId, sub.id), eq(schema.moveRequests.status, 'scheduled'), lte(schema.moveRequests.moveDate, date)));
-  return move?.toHostelId ?? sub.hostelId;
+function hostelOn(sub: typeof schema.subscriptions.$inferSelect, move: { moveDate: string; toHostelId: string } | undefined, date: string) {
+  return move && move.moveDate <= date ? move.toHostelId : sub.hostelId;
 }
 
 export async function myMenu(user: User, days = 7) {
@@ -155,20 +155,29 @@ export async function myMenu(user: User, days = 7) {
   const now = clock.now();
   const db = getDb();
   const end = addDays(today, days - 1);
-  const skips = await db
-    .select()
-    .from(schema.mealSkips)
-    .where(and(eq(schema.mealSkips.subscriptionId, sub.id), gte(schema.mealSkips.date, today), lte(schema.mealSkips.date, end)));
+  // A subscription holds at most one scheduled move (move_requests_one_scheduled), so one read serves every day.
+  const [skips, partners, change, [move]] = await Promise.all([
+    db
+      .select()
+      .from(schema.mealSkips)
+      .where(and(eq(schema.mealSkips.subscriptionId, sub.id), gte(schema.mealSkips.date, today), lte(schema.mealSkips.date, end))),
+    db.select().from(schema.foodPartners),
+    scheduledFoodChange(db, sub.id),
+    db
+      .select({ moveDate: schema.moveRequests.moveDate, toHostelId: schema.moveRequests.toHostelId })
+      .from(schema.moveRequests)
+      .where(and(eq(schema.moveRequests.subscriptionId, sub.id), eq(schema.moveRequests.status, 'scheduled'))),
+  ]);
   const skipped = new Set(skips.map((s) => `${s.date}:${s.meal}`));
-  const partners = await db.select().from(schema.foodPartners);
-  const change = await scheduledFoodChange(db, sub.id);
-  const weeks = new Map<string, MenuWeek | null>();
-  const out = [];
-  for (let d = 0; d < days; d++) {
+  const served = Array.from({ length: days }, (_, d) => {
     const date = addDays(today, d);
-    const hostelId = await hostelOn(sub, date);
-    const key = `${hostelId}:${weekStart(date)}`;
-    if (!weeks.has(key)) weeks.set(key, await loadWeek(hostelId, weekStart(date)));
+    const hostelId = hostelOn(sub, move, date);
+    return { date, hostelId, start: weekStart(date), key: `${hostelId}:${weekStart(date)}` };
+  });
+  const wanted = new Map(served.map((s) => [s.key, s]));
+  const weeks = new Map(await Promise.all([...wanted.values()].map(async (s) => [s.key, await loadWeek(s.hostelId, s.start)] as const)));
+  const out = [];
+  for (const { date, hostelId, key } of served) {
     const week = weeks.get(key);
     const inService = !sub.cancelAt || date <= sub.cancelAt;
     out.push({
@@ -297,7 +306,18 @@ export async function subscribers(user: User, hostelId: string) {
     .innerJoin(schema.roomTypes, eq(schema.roomTypes.id, s.roomTypeId))
     .where(and(eq(s.hostelId, h.id), inArray(s.status, ['pending', 'active'])))
     .orderBy(asc(s.startDate));
-  return rows.map((r) => ({ ...r, subscription: { ...r.subscription, createdAt: r.subscription.createdAt.toISOString() } }));
+  const overdue = await overdueByPlan(getDb(), h.id, rows.map((r) => r.subscription.id));
+  return rows.map((r) => ({
+    ...r,
+    subscription: { ...r.subscription, createdAt: r.subscription.createdAt.toISOString() },
+    overdue: overdue.get(r.subscription.id) ?? null,
+  }));
+}
+
+/** The owner ends a plan with two or more overdue bills; team members can't. */
+export async function endSubscriberForUnpaid(user: User, hostelId: string, subscriptionId: string) {
+  const h = await ownedHostel(user, hostelId);
+  return endUnpaidPlan(h.id, subscriptionId);
 }
 
 // --- food partners (admin) ----------------------------------------------------
@@ -305,4 +325,33 @@ export async function subscribers(user: User, hostelId: string) {
 export async function listFoodPartners(activeOnly = false) {
   const q = getDb().select().from(schema.foodPartners).orderBy(asc(schema.foodPartners.name)).$dynamic();
   return activeOnly ? q.where(eq(schema.foodPartners.active, true)) : q;
+}
+
+const partnerExists = () => new AppError('invalid_state', 'A food partner with this name already exists.', 409);
+
+export async function addFoodPartner(input: z.output<typeof foodPartnerInputSchema>) {
+  try {
+    const [row] = await getDb()
+      .insert(schema.foodPartners)
+      .values({ ...input, logoUrl: input.logoUrl ?? null, id: newId('fdp') })
+      .returning();
+    return row!;
+  } catch (e) {
+    if (isUniqueViolation(e, 'food_partners_name_unique')) throw partnerExists();
+    throw e;
+  }
+}
+
+export async function updateFoodPartner(id: string, patch: z.output<typeof foodPartnerUpdateSchema>) {
+  try {
+    const fp = schema.foodPartners;
+    const [row] = Object.keys(patch).length
+      ? await getDb().update(fp).set(patch).where(eq(fp.id, id)).returning()
+      : await getDb().select().from(fp).where(eq(fp.id, id));
+    if (!row) throw notFound('Food partner');
+    return row;
+  } catch (e) {
+    if (isUniqueViolation(e, 'food_partners_name_unique')) throw partnerExists();
+    throw e;
+  }
 }

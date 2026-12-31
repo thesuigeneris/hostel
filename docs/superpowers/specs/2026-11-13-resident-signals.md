@@ -35,3 +35,10 @@ still shows the old count; it clears on the next page.
 | Web | `components/NavLinks.tsx`, `SiteHeader.tsx`, `app/layout.tsx`, `app/stay/page.tsx`, `components/Community.tsx` `IssueList`, `app/issues/[id]/page.tsx` |
 | App | `app/(tabs)/_layout.tsx`, `(tabs)/stay.tsx`, `components/Community.tsx`, `app/issue/[id].tsx`, `lib/signals.ts` |
 | Tests | `apps/api/test/resident-signals.test.ts`, `apps/web/e2e/resident-journey.spec.ts` › 3, `apps/mobile/test/stay.test.ts` › in-app signals |
+
+## Rent reminders (PRP-22)
+
+A rent reminder an owner sends for a month still unpaid counts as one signal until the resident taps "Got it" on the
+stay. `GET /me/signals` carries it as `rentReminders`; the "My hostel" badge on the website and the "My Stay" tab badge
+in the app add it to the issue count. Recording the month as paid in full removes it when next read. Rules, data and
+screens: `PRPs/22-rent-reminders.md`.

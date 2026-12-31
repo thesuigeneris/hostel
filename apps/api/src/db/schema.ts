@@ -16,8 +16,29 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/pg-core';
 import {
+  DELIVERY_SPEEDS,
   DIETS,
+  EXPENSE_CATEGORIES,
+  EXPENSE_MERCHANTS,
   GENDER_TYPES,
+  GROUP_ORDER_STATUSES,
+  HOUSEHOLD_KINDS,
+  LEDGER_BUCKETS,
+  MEMBER_STATUSES,
+  OFFER_AUDIENCES,
+  FOOD_HABITS,
+  FLAT_KINDS,
+  FLAT_LAYOUTS,
+  FLAT_REQUEST_STATUSES,
+  FLAT_STATUSES,
+  FLAT_SUITS,
+  FURNISHING,
+  ROOM_FOR,
+  ROOM_TYPES,
+  OCCUPATIONS,
+  PERSON_GENDERS,
+  SLEEP_HABITS,
+  SMOKING_HABITS,
   HOSTEL_STATUSES,
   INVOICE_STATUSES,
   ISSUE_CATEGORIES,
@@ -39,6 +60,13 @@ import {
   ROLES,
   SHARING_TYPES,
   SUBSCRIPTION_STATUSES,
+  HOSTEL_EXPENSE_CATEGORIES,
+  HOSTEL_TEAM_ROLES,
+  INVITE_KINDS,
+  NOTIFICATION_CHANNELS,
+  NOTIFICATION_KINDS,
+  NOTIFICATION_STATUSES,
+  VISIT_OUTCOMES,
   VISIT_STATUSES,
 } from '@hostels/shared';
 
@@ -48,6 +76,7 @@ export const genderTypeEnum = pgEnum('gender_type', GENDER_TYPES);
 export const hostelStatusEnum = pgEnum('hostel_status', HOSTEL_STATUSES);
 export const partnerStatusEnum = pgEnum('partner_status', PARTNER_STATUSES);
 export const visitStatusEnum = pgEnum('visit_status', VISIT_STATUSES);
+export const visitOutcomeEnum = pgEnum('visit_outcome', VISIT_OUTCOMES);
 export const mealEnum = pgEnum('meal', MEALS);
 export const mealPlanEnum = pgEnum('meal_plan', MEAL_PLANS);
 export const dietEnum = pgEnum('diet', DIETS);
@@ -74,6 +103,11 @@ export const users = pgTable('users', {
   isDemo: boolean('is_demo').notNull().default(false),
   /** Set when an OTP to this phone was verified. Invites and ADMIN_PHONES apply only once set. */
   phoneVerifiedAt: timestamp('phone_verified_at', { withTimezone: true }),
+  /**
+   * Set when the person entered the code mailed to `email` (services/email-proof.ts); cleared whenever `email` changes.
+   * Notification mail goes only to a proved address. Accounts from before this column start unproved.
+   */
+  emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
   /** argon2id (PHC string) from Bun.password; null for OTP-only accounts. */
   passwordHash: text('password_hash'),
   /** Set when the person deleted their account (DPDP Act 2023): name, phone and email are already erased. */
@@ -83,6 +117,9 @@ export const users = pgTable('users', {
    * any other admin holds it only while their phone is in ADMIN_PHONES.
    */
   adminGrantedAt: timestamp('admin_granted_at', { withTimezone: true }),
+  /** Bill reminders outside the app, per channel. Notices that change what they pay are sent regardless. */
+  emailReminders: boolean('email_reminders').notNull().default(true),
+  smsReminders: boolean('sms_reminders').notNull().default(true),
 });
 
 /** Failed password logins per phone (known or not), so lockouts don't reveal which phones have accounts. */
@@ -96,6 +133,25 @@ export const loginThrottle = pgTable('login_throttle', {
 export const otpCodes = pgTable('otp_codes', {
   phone: text('phone').primaryKey(),
   codeHash: text('code_hash').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  attempts: integer('attempts').notNull().default(0),
+  /** Rolling one-hour send limit. */
+  sendWindowStart: timestamp('send_window_start', { withTimezone: true }).notNull(),
+  sendCount: integer('send_count').notNull().default(1),
+});
+
+/**
+ * The one live code that proves a person's email address (services/email-proof.ts), like `otp_codes` for phones: hashed,
+ * expiring, a few tries per code and a few sends an hour. `email` is the address it was mailed to, so it can prove
+ * nothing else; `send_id` names the outbox message that carries it, so an older message still queued is not sent.
+ */
+export const emailCodes = pgTable('email_codes', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  email: text('email').notNull(),
+  codeHash: text('code_hash').notNull(),
+  sendId: text('send_id').notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   attempts: integer('attempts').notNull().default(0),
   /** Rolling one-hour send limit. */
@@ -127,6 +183,17 @@ export const loginHandoffs = pgTable('login_handoffs', {
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   usedAt: timestamp('used_at', { withTimezone: true }),
 });
+
+/** Request counts per hashed subject, shared by every API instance so limits hold across all of them. */
+export const rateLimitWindows = pgTable(
+  'rate_limit_windows',
+  {
+    key: text('key').primaryKey(),
+    count: integer('count').notNull(),
+    resetAt: timestamp('reset_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('rate_limit_windows_reset_idx').on(t.resetAt)],
+);
 
 export const hostels = pgTable(
   'hostels',
@@ -163,8 +230,26 @@ export const hostels = pgTable(
   (t) => [
     index('hostels_owner_idx').on(t.ownerId),
     index('hostels_status_area_idx').on(t.status, t.area),
+    index('hostels_live_area_idx').on(sql`lower(${t.area})`).where(sql`${t.status} = 'live'`),
     check('hostels_fee_pct_range', sql`${t.platformFeePct} >= 0 and ${t.platformFeePct} <= 100`),
   ],
+);
+
+/** Every change of a room's rent, so a resident with a plan is charged a rise only after its notice (services/plan-rent.ts). */
+export const rentChanges = pgTable(
+  'rent_changes',
+  {
+    id: text('id').primaryKey(),
+    roomTypeId: text('room_type_id')
+      .notNull()
+      .references(() => roomTypes.id, { onDelete: 'cascade' }),
+    rentBefore: integer('rent_before').notNull(),
+    rentAfter: integer('rent_after').notNull(),
+    /** The day (IST) the notice of a rise starts. */
+    changedOn: day('changed_on').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('rent_changes_room_idx').on(t.roomTypeId, t.createdAt)],
 );
 
 export const hostelPhotos = pgTable(
@@ -194,6 +279,8 @@ export const roomTypes = pgTable(
     bedsAvailable: integer('beds_available').notNull(),
     /** When the bed counts last changed: an owner edit, or a bed taken or freed by a subscription. Null for rows from before this was recorded. */
     bedsUpdatedAt: timestamp('beds_updated_at', { withTimezone: true }),
+    /** The id of the last owner save applied to the bed counts, so a repeated request is not applied twice. */
+    lastSaveId: text('last_save_id'),
   },
   (t) => [
     index('room_types_hostel_idx').on(t.hostelId),
@@ -215,22 +302,33 @@ export const visitRequests = pgTable(
     preferredDate: day('preferred_date').notNull(),
     message: text('message').notNull().default(''),
     status: visitStatusEnum('status').notNull().default('new'),
+    // PRP-19: the owner's own record of the enquiry. Never shown to the seeker in the app.
+    ownerNote: text('owner_note').notNull().default(''),
+    followUpOn: day('follow_up_on'),
+    outcome: visitOutcomeEnum('outcome'),
     createdAt: createdAt(),
   },
   (t) => [
     index('visit_requests_hostel_idx').on(t.hostelId),
+    index('visit_requests_user_idx').on(t.userId),
+    index('visit_requests_due_idx').on(t.hostelId, t.followUpOn).where(sql`${t.followUpOn} is not null and ${t.status} <> 'closed'`),
     // One waiting request per person per hostel, even when the form is sent twice at once.
     uniqueIndex('visit_requests_one_open').on(t.hostelId, t.userId).where(sql`${t.status} = 'new'`),
   ],
 );
 
-export const foodPartners = pgTable('food_partners', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  cuisine: text('cuisine').notNull().default(''),
-  logoUrl: text('logo_url'),
-  active: boolean('active').notNull().default(true),
-});
+export const foodPartners = pgTable(
+  'food_partners',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    cuisine: text('cuisine').notNull().default(''),
+    logoUrl: text('logo_url'),
+    active: boolean('active').notNull().default(true),
+  },
+  // One partner per name, whatever its case or surrounding spaces, so a repeated request cannot add it twice.
+  (t) => [uniqueIndex('food_partners_name_unique').on(sql`lower(btrim(${t.name}))`)],
+);
 
 export const menuWeeks = pgTable(
   'menu_weeks',
@@ -279,6 +377,8 @@ export const subscriptions = pgTable(
     status: subscriptionStatusEnum('status').notNull().default('pending'),
     startDate: day('start_date').notNull(),
     cancelAt: day('cancel_at'),
+    /** `unpaid` when the hostel ended the plan for unpaid bills; empty when the resident cancelled it themselves. */
+    endReason: text('end_reason', { enum: ['unpaid'] }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -316,6 +416,9 @@ export const invoices = pgTable(
     paidAt: timestamp('paid_at', { withTimezone: true }),
     /** How the bill was paid; set exactly when it is paid. Money figures count only real money (`razorpay_live`). */
     paymentMode: paymentModeEnum('payment_mode'),
+    /** The commission rate in force when this bill was paid, frozen so a later renegotiation
+     *  cannot restate a month the owner has already earned. Null on bills paid before it existed. */
+    platformFeePct: doublePrecision('platform_fee_pct'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -461,6 +564,7 @@ export const residencies = pgTable(
     index('residencies_hostel_idx').on(t.hostelId, t.status),
     index('residencies_user_idx').on(t.userId),
     index('residencies_phone_idx').on(t.phone),
+    index('residencies_subscription_idx').on(t.subscriptionId),
     // One open owner invite or stay per phone per hostel, so two "add resident" taps at once make one invite.
     // Stays from subscriptions are left out: activating a paid plan must never fail on this index.
     uniqueIndex('residencies_one_open_owner_stay')
@@ -506,6 +610,15 @@ export const reviews = pgTable(
   ],
 );
 
+/** Count and sum of each hostel's counted reviews, kept current on every write that changes which reviews count. */
+export const hostelRatings = pgTable('hostel_ratings', {
+  hostelId: text('hostel_id')
+    .primaryKey()
+    .references(() => hostels.id, { onDelete: 'cascade' }),
+  reviewCount: integer('review_count').notNull().default(0),
+  ratingSum: integer('rating_sum').notNull().default(0),
+});
+
 export const reviewFlags = pgTable(
   'review_flags',
   {
@@ -548,7 +661,7 @@ export const issues = pgTable(
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
     closedAt: timestamp('closed_at', { withTimezone: true }),
   },
-  (t) => [index('issues_hostel_idx').on(t.hostelId, t.createdAt)],
+  (t) => [index('issues_hostel_idx').on(t.hostelId, t.createdAt), index('issues_reporter_idx').on(t.reporterId)],
 );
 
 export const issueUpdates = pgTable(
@@ -705,6 +818,7 @@ export const ownerInvoices = pgTable(
   (t) => [
     // One live bill per plan tier and period. The tier is part of the key because an upgrade on the first day of a
     // paid month starts the new plan's month on the same day as the old one (the old bill's unused days are credited).
+    index('owner_invoices_hostel_idx').on(t.hostelId, t.status),
     uniqueIndex('owner_invoices_plan_tier_period')
       .on(t.ownerPlanId, t.periodStart, t.plan)
       .where(sql`${t.status} <> 'void'`),
@@ -771,6 +885,119 @@ export const rentRecords = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique('rent_records_residency_month').on(t.residencyId, t.month)],
+);
+
+/** PRP-23: a person an owner added to run one hostel. Removal is a date, so past work keeps its author. */
+export const hostelTeamRoleEnum = pgEnum('hostel_team_role', HOSTEL_TEAM_ROLES);
+export const hostelTeam = pgTable(
+  'hostel_team',
+  {
+    id: text('id').primaryKey(),
+    hostelId: text('hostel_id')
+      .notNull()
+      .references(() => hostels.id, { onDelete: 'cascade' }),
+    phone: text('phone').notNull(),
+    name: text('name').notNull(),
+    role: hostelTeamRoleEnum('role').notNull(),
+    /** Null until the phone's holder proves it with a code. */
+    userId: text('user_id').references(() => users.id),
+    addedBy: text('added_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    removedAt: timestamp('removed_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('hostel_team_one_per_phone').on(t.hostelId, t.phone).where(sql`${t.removedAt} is null`),
+    index('hostel_team_user_idx').on(t.userId),
+    index('hostel_team_phone_idx').on(t.phone),
+  ],
+);
+
+/** PRP-24: a private link to claim an invited stay or a team place without SMS. Only the token's hash is kept. */
+export const inviteKindEnum = pgEnum('invite_kind', INVITE_KINDS);
+export const inviteLinks = pgTable(
+  'invite_links',
+  {
+    id: text('id').primaryKey(),
+    kind: inviteKindEnum('kind').notNull(),
+    targetId: text('target_id').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    usedBy: text('used_by').references(() => users.id),
+  },
+  (t) => [uniqueIndex('invite_links_token').on(t.tokenHash), index('invite_links_target_idx').on(t.kind, t.targetId)],
+);
+
+/** PRP-22: an owner's in-app reminder about a month's unpaid rent; one per stay, month and IST day. */
+export const rentReminders = pgTable(
+  'rent_reminders',
+  {
+    id: text('id').primaryKey(),
+    residencyId: text('residency_id')
+      .notNull()
+      .references(() => residencies.id, { onDelete: 'cascade' }),
+    month: text('month').notNull(),
+    sentOn: day('sent_on').notNull(),
+    sentBy: text('sent_by')
+      .notNull()
+      .references(() => users.id),
+    message: text('message').notNull().default(''),
+    seenAt: timestamp('seen_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('rent_reminders_one_a_day').on(t.residencyId, t.month, t.sentOn)],
+);
+
+/** PRP-21: an owner's expenses per hostel, by date and category. Fixed by deleting and adding again, never edited. */
+export const hostelExpenseCategoryEnum = pgEnum('hostel_expense_category', HOSTEL_EXPENSE_CATEGORIES);
+export const hostelExpenses = pgTable(
+  'hostel_expenses',
+  {
+    id: text('id').primaryKey(),
+    hostelId: text('hostel_id')
+      .notNull()
+      .references(() => hostels.id, { onDelete: 'cascade' }),
+    spentOn: day('spent_on').notNull(),
+    category: hostelExpenseCategoryEnum('category').notNull(),
+    amount: integer('amount').notNull(),
+    note: text('note').notNull().default(''),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('hostel_expenses_hostel_day_idx').on(t.hostelId, t.spentOn), check('hostel_expenses_amount_positive', sql`${t.amount} > 0`)],
+);
+
+/** PRP-20: the deposit for a stay an owner added, and its refund. One per stay; a refund is final. */
+export const deposits = pgTable(
+  'deposits',
+  {
+    id: text('id').primaryKey(),
+    residencyId: text('residency_id')
+      .notNull()
+      .references(() => residencies.id, { onDelete: 'cascade' }),
+    amount: integer('amount').notNull(),
+    receivedOn: day('received_on').notNull(),
+    method: rentMethodEnum('method').notNull(),
+    note: text('note').notNull().default(''),
+    deductions: jsonb('deductions').$type<{ reason: string; amount: number }[]>().notNull().default([]),
+    refundAmount: integer('refund_amount'),
+    refundedOn: day('refunded_on'),
+    refundMethod: rentMethodEnum('refund_method'),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('deposits_one_per_stay').on(t.residencyId),
+    check('deposits_amounts', sql`${t.amount} > 0 and (${t.refundAmount} is null or (${t.refundAmount} >= 0 and ${t.refundAmount} <= ${t.amount}))`),
+  ],
 );
 
 /** One row per resident per liked post. */
@@ -863,4 +1090,500 @@ export const listingChanges = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index('listing_changes_created_idx').on(t.createdAt), index('listing_changes_hostel_idx').on(t.hostelId, t.createdAt)],
+);
+
+// --- PRP-15: household ledger. Records who paid and who owes; money never moves through Hostels. ---
+
+export const householdKindEnum = pgEnum('household_kind', HOUSEHOLD_KINDS);
+export const householdMemberStatusEnum = pgEnum('household_member_status', MEMBER_STATUSES);
+export const expenseCategoryEnum = pgEnum('expense_category', EXPENSE_CATEGORIES);
+export const ledgerBucketEnum = pgEnum('ledger_bucket', LEDGER_BUCKETS);
+export const expenseMerchantEnum = pgEnum('expense_merchant', EXPENSE_MERCHANTS);
+export const deliverySpeedEnum = pgEnum('delivery_speed', DELIVERY_SPEEDS);
+export const groupOrderStatusEnum = pgEnum('group_order_status', GROUP_ORDER_STATUSES);
+
+export const households = pgTable('households', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  kind: householdKindEnum('kind').notNull(),
+  createdBy: text('created_by')
+    .notNull()
+    .references(() => users.id),
+  createdAt: createdAt(),
+});
+
+export const householdMembers = pgTable(
+  'household_members',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    /** Empty until the invited phone accepts. */
+    userId: text('user_id').references(() => users.id),
+    /** The phone an invite was sent to; erased when the person deletes their account. */
+    phone: text('phone').notNull(),
+    name: text('name').notNull(),
+    status: householdMemberStatusEnum('status').notNull().default('invited'),
+    /** Shared by the member so the others can pay them in their own UPI app. */
+    upiId: text('upi_id'),
+    invitedBy: text('invited_by'),
+    joinedAt: timestamp('joined_at', { withTimezone: true }),
+    leftAt: timestamp('left_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('household_members_household_idx').on(t.householdId),
+    index('household_members_user_idx').on(t.userId),
+    index('household_members_phone_idx').on(t.phone),
+    uniqueIndex('household_members_one_open').on(t.householdId, t.phone).where(sql`${t.status} in ('invited', 'active')`),
+  ],
+);
+
+export const householdExpenses = pgTable(
+  'household_expenses',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    description: text('description').notNull(),
+    amount: integer('amount').notNull(),
+    category: expenseCategoryEnum('category').notNull(),
+    /** Where it was bought, when the person said. */
+    merchant: expenseMerchantEnum('merchant'),
+    spentOn: day('spent_on').notNull(),
+    paidBy: text('paid_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    addedBy: text('added_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    /** Set when whoever added it removes it; balances leave it out. */
+    removedAt: timestamp('removed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [index('household_expenses_household_idx').on(t.householdId, t.spentOn), check('household_expenses_amount_positive', sql`${t.amount} > 0`)],
+);
+
+export const householdExpenseShares = pgTable(
+  'household_expense_shares',
+  {
+    expenseId: text('expense_id')
+      .notNull()
+      .references(() => householdExpenses.id, { onDelete: 'cascade' }),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => householdMembers.id),
+    amount: integer('amount').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.expenseId, t.memberId] }), index('household_expense_shares_member_idx').on(t.memberId)],
+);
+
+export const householdPayments = pgTable(
+  'household_payments',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    fromMember: text('from_member')
+      .notNull()
+      .references(() => householdMembers.id),
+    toMember: text('to_member')
+      .notNull()
+      .references(() => householdMembers.id),
+    amount: integer('amount').notNull(),
+    bucket: ledgerBucketEnum('bucket').notNull(),
+    paidOn: day('paid_on').notNull(),
+    note: text('note').notNull().default(''),
+    addedBy: text('added_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    createdAt: createdAt(),
+  },
+  (t) => [index('household_payments_household_idx').on(t.householdId), check('household_payments_amount_positive', sql`${t.amount} > 0`)],
+);
+
+// PRP-25: budgets, a price board and group orders for a household; records only, money never moves here.
+
+/** One monthly budget per category per household, set by any active member. */
+export const householdBudgets = pgTable(
+  'household_budgets',
+  {
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    category: expenseCategoryEnum('category').notNull(),
+    amount: integer('amount').notNull(),
+    updatedBy: text('updated_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.householdId, t.category] }), check('household_budgets_amount_positive', sql`${t.amount} > 0`)],
+);
+
+/** A price a member saw at a shop; typed by people, never fetched from the shop. */
+export const householdPrices = pgTable(
+  'household_prices',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    item: text('item').notNull(),
+    /** The item folded for matching: lower case, single spaces. */
+    itemKey: text('item_key').notNull(),
+    merchant: expenseMerchantEnum('merchant').notNull(),
+    price: integer('price').notNull(),
+    delivery: deliverySpeedEnum('delivery').notNull(),
+    notedBy: text('noted_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    notedOn: day('noted_on').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('household_prices_item_idx').on(t.householdId, t.itemKey, t.createdAt), check('household_prices_price_positive', sql`${t.price} > 0`)],
+);
+
+export const householdGroupOrders = pgTable(
+  'household_group_orders',
+  {
+    id: text('id').primaryKey(),
+    householdId: text('household_id')
+      .notNull()
+      .references(() => households.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    merchant: expenseMerchantEnum('merchant').notNull(),
+    status: groupOrderStatusEnum('status').notNull().default('open'),
+    deliveryFee: integer('delivery_fee').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => householdMembers.id),
+    /** The household expense the order became when it was placed. */
+    expenseId: text('expense_id').references(() => householdExpenses.id),
+    createdAt: createdAt(),
+    placedAt: timestamp('placed_at', { withTimezone: true }),
+  },
+  (t) => [index('household_group_orders_household_idx').on(t.householdId, t.createdAt), check('household_group_orders_fee_nonneg', sql`${t.deliveryFee} >= 0`)],
+);
+
+export const householdGroupOrderItems = pgTable(
+  'household_group_order_items',
+  {
+    id: text('id').primaryKey(),
+    orderId: text('order_id')
+      .notNull()
+      .references(() => householdGroupOrders.id, { onDelete: 'cascade' }),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => householdMembers.id),
+    item: text('item').notNull(),
+    amount: integer('amount').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('household_group_order_items_order_idx').on(t.orderId), check('household_group_order_items_amount_positive', sql`${t.amount} > 0`)],
+);
+
+// --- PRP-18: partner offers. Brands are added by an admin once a deal is signed; no money or points are held. ---
+
+export const offerAudienceEnum = pgEnum('offer_audience', OFFER_AUDIENCES);
+
+export const brands = pgTable('brands', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  link: text('link').notNull(),
+  /** A photo the admin uploaded (same pipeline as listing photos), never an outside image link. */
+  logoKey: text('logo_key'),
+  active: boolean('active').notNull().default(true),
+  createdAt: createdAt(),
+});
+
+export const offers = pgTable(
+  'offers',
+  {
+    id: text('id').primaryKey(),
+    brandId: text('brand_id')
+      .notNull()
+      .references(() => brands.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    details: text('details').notNull().default(''),
+    terms: text('terms').notNull().default(''),
+    code: text('code'),
+    link: text('link'),
+    startsOn: day('starts_on').notNull(),
+    endsOn: day('ends_on').notNull(),
+    audience: offerAudienceEnum('audience').notNull(),
+    /** Empty for no limit. Claims count up with one conditional update, so the limit holds under a race. */
+    totalLimit: integer('total_limit'),
+    /** The household spending category the offer is shown beside. */
+    spendCategory: expenseCategoryEnum('spend_category'),
+    claimsCount: integer('claims_count').notNull().default(0),
+    active: boolean('active').notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('offers_live_idx').on(t.active, t.endsOn),
+    check('offers_claims_nonneg', sql`${t.claimsCount} >= 0`),
+    check('offers_dates_ordered', sql`${t.endsOn} >= ${t.startsOn}`),
+  ],
+);
+
+/** One claim per person per offer: the primary key holds it, even on a double tap. */
+export const offerClaims = pgTable(
+  'offer_claims',
+  {
+    offerId: text('offer_id')
+      .notNull()
+      .references(() => offers.id, { onDelete: 'cascade' }),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id),
+    claimedAt: timestamp('claimed_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.offerId, t.userId] }), index('offer_claims_user_idx').on(t.userId)],
+);
+
+// --- PRP-16: finding a roommate. Phones stay hidden until both people accept. ---
+
+export const personGenderEnum = pgEnum('person_gender', PERSON_GENDERS);
+export const foodHabitEnum = pgEnum('food_habit', FOOD_HABITS);
+export const smokingHabitEnum = pgEnum('smoking_habit', SMOKING_HABITS);
+export const sleepHabitEnum = pgEnum('sleep_habit', SLEEP_HABITS);
+export const occupationEnum = pgEnum('occupation', OCCUPATIONS);
+export const roommateRequestStatusEnum = pgEnum('roommate_request_status', ['pending', 'accepted', 'declined']);
+
+export const roommateProfiles = pgTable(
+  'roommate_profiles',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .unique()
+      .references(() => users.id),
+    gender: personGenderEnum('gender').notNull(),
+    sameGenderOnly: boolean('same_gender_only').notNull(),
+    areas: text('areas').array().notNull(),
+    /** Their share of the rent, in whole rupees. */
+    budget: integer('budget').notNull(),
+    /** Calendar month, YYYY-MM. */
+    moveIn: text('move_in').notNull(),
+    food: foodHabitEnum('food').notNull(),
+    smoking: smokingHabitEnum('smoking').notNull(),
+    sleep: sleepHabitEnum('sleep').notNull(),
+    occupation: occupationEnum('occupation').notNull(),
+    languages: text('languages').array().notNull(),
+    note: text('note').notNull().default(''),
+    paused: boolean('paused').notNull().default(false),
+    /** Set when an admin hides the profile after a report. */
+    hiddenAt: timestamp('hidden_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('roommate_profiles_areas_idx').using('gin', t.areas), index('roommate_profiles_move_in_idx').on(t.moveIn), check('roommate_profiles_budget_positive', sql`${t.budget} > 0`)],
+);
+
+/** One request per pair and direction, ever: a decline can't be asked again. */
+export const roommateRequests = pgTable(
+  'roommate_requests',
+  {
+    id: text('id').primaryKey(),
+    fromUser: text('from_user')
+      .notNull()
+      .references(() => users.id),
+    toUser: text('to_user')
+      .notNull()
+      .references(() => users.id),
+    note: text('note').notNull().default(''),
+    status: roommateRequestStatusEnum('status').notNull().default('pending'),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('roommate_requests_pair').on(t.fromUser, t.toUser), index('roommate_requests_from_idx').on(t.fromUser, t.createdAt), index('roommate_requests_to_idx').on(t.toUser, t.createdAt)],
+);
+
+export const roommateBlocks = pgTable(
+  'roommate_blocks',
+  {
+    blocker: text('blocker')
+      .notNull()
+      .references(() => users.id),
+    blocked: text('blocked')
+      .notNull()
+      .references(() => users.id),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.blocker, t.blocked] }), index('roommate_blocks_blocked_idx').on(t.blocked)],
+);
+
+export const roommateReports = pgTable(
+  'roommate_reports',
+  {
+    id: text('id').primaryKey(),
+    reporterId: text('reporter_id')
+      .notNull()
+      .references(() => users.id),
+    profileId: text('profile_id')
+      .notNull()
+      .references(() => roommateProfiles.id, { onDelete: 'cascade' }),
+    reason: text('reason').notNull(),
+    resolved: boolean('resolved').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  // One open report per person per profile; a resolved report does not block a new one.
+  (t) => [
+    index('roommate_reports_open_idx').on(t.resolved, t.createdAt),
+    index('roommate_reports_profile_idx').on(t.profileId),
+    uniqueIndex('roommate_reports_one_open').on(t.profileId, t.reporterId).where(sql`not ${t.resolved}`),
+  ],
+);
+
+// --- PRP-17: flats and rooms to rent. Reviewed before going live; the address is never public. ---
+
+export const flatKindEnum = pgEnum('flat_kind', FLAT_KINDS);
+export const flatLayoutEnum = pgEnum('flat_layout', FLAT_LAYOUTS);
+export const roomTypeEnum = pgEnum('flat_room_type', ROOM_TYPES);
+export const roomForEnum = pgEnum('flat_room_for', ROOM_FOR);
+export const furnishingEnum = pgEnum('furnishing', FURNISHING);
+export const flatSuitsEnum = pgEnum('flat_suits', FLAT_SUITS);
+export const flatStatusEnum = pgEnum('flat_status', FLAT_STATUSES);
+export const flatRequestStatusEnum = pgEnum('flat_request_status', FLAT_REQUEST_STATUSES);
+
+export const flats = pgTable(
+  'flats',
+  {
+    id: text('id').primaryKey(),
+    listerId: text('lister_id')
+      .notNull()
+      .references(() => users.id),
+    kind: flatKindEnum('kind').notNull(),
+    layout: flatLayoutEnum('layout'),
+    roomType: roomTypeEnum('room_type'),
+    roomFor: roomForEnum('room_for'),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    area: text('area').notNull(),
+    /** Only the lister and reviewers see it; erased when the lister deletes their account. */
+    address: text('address').notNull(),
+    lat: doublePrecision('lat'),
+    lng: doublePrecision('lng'),
+    rent: integer('rent').notNull(),
+    deposit: integer('deposit').notNull().default(0),
+    maintenance: integer('maintenance').notNull().default(0),
+    furnishing: furnishingEnum('furnishing').notNull(),
+    availableFrom: day('available_from').notNull(),
+    suits: flatSuitsEnum('suits').notNull().default('anyone'),
+    amenities: text('amenities').array().notNull(),
+    rules: text('rules').notNull().default(''),
+    /** Stored photo paths, in order. */
+    photos: text('photos').array().notNull(),
+    status: flatStatusEnum('status').notNull().default('pending'),
+    rejectReason: text('reject_reason'),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    /** Last day it shows in search; renewing moves it 30 days on. */
+    liveUntil: day('live_until'),
+    visitedAt: timestamp('visited_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('flats_search_idx').on(t.status, t.liveUntil, t.area),
+    index('flats_lister_idx').on(t.listerId),
+    check('flats_money_nonneg', sql`${t.rent} > 0 and ${t.deposit} >= 0 and ${t.maintenance} >= 0`),
+  ],
+);
+
+/** One open request per seeker and place; the lister answers. */
+export const flatRequests = pgTable(
+  'flat_requests',
+  {
+    id: text('id').primaryKey(),
+    flatId: text('flat_id')
+      .notNull()
+      .references(() => flats.id, { onDelete: 'cascade' }),
+    seekerId: text('seeker_id')
+      .notNull()
+      .references(() => users.id),
+    preferredDate: day('preferred_date').notNull(),
+    message: text('message').notNull().default(''),
+    status: flatRequestStatusEnum('status').notNull().default('pending'),
+    answeredAt: timestamp('answered_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('flat_requests_one_open').on(t.flatId, t.seekerId).where(sql`${t.status} = 'pending'`),
+    index('flat_requests_flat_idx').on(t.flatId),
+    index('flat_requests_seeker_idx').on(t.seekerId),
+  ],
+);
+
+export const flatReports = pgTable(
+  'flat_reports',
+  {
+    id: text('id').primaryKey(),
+    flatId: text('flat_id')
+      .notNull()
+      .references(() => flats.id, { onDelete: 'cascade' }),
+    reporterId: text('reporter_id')
+      .notNull()
+      .references(() => users.id),
+    reason: text('reason').notNull(),
+    resolved: boolean('resolved').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  // One open report per person per listing; a resolved report does not block a new one.
+  (t) => [
+    index('flat_reports_open_idx').on(t.resolved, t.createdAt),
+    index('flat_reports_flat_idx').on(t.flatId),
+    uniqueIndex('flat_reports_one_open').on(t.flatId, t.reporterId).where(sql`not ${t.resolved}`),
+  ],
+);
+
+
+// --- notifications -----------------------------------------------------------
+
+export const notificationChannelEnum = pgEnum('notification_channel', NOTIFICATION_CHANNELS);
+export const notificationKindEnum = pgEnum('notification_kind', NOTIFICATION_KINDS);
+export const notificationStatusEnum = pgEnum('notification_status', NOTIFICATION_STATUSES);
+
+/**
+ * The outbox of email and text messages (services/notifications.ts). A row is written in the transaction of the change it
+ * tells about, so a change that rolls back tells nobody, and `dedupe_key` + `channel` is unique, so one event is told once
+ * per channel however often the code that finds it runs. The address is read when it is sent, never stored here.
+ */
+export const notifications = pgTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    channel: notificationChannelEnum('channel').notNull(),
+    kind: notificationKindEnum('kind').notNull(),
+    /** The event, e.g. `bill_issued:inv_…`. */
+    dedupeKey: text('dedupe_key').notNull(),
+    subject: text('subject').notNull(),
+    body: text('body').notNull(),
+    /** The values a registered (DLT) text template takes, in order. */
+    smsVars: jsonb('sms_vars').$type<string[]>().notNull().default([]),
+    status: notificationStatusEnum('status').notNull().default('queued'),
+    attempts: integer('attempts').notNull().default(0),
+    nextAttemptAt: timestamp('next_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Set while one dispatcher is sending the row; only that dispatcher may record how it went. */
+    claimId: text('claim_id'),
+    claimedUntil: timestamp('claimed_until', { withTimezone: true }),
+    /** Why the last try failed or why it was skipped, with addresses and long numbers masked. */
+    lastError: text('last_error'),
+    createdAt: createdAt(),
+    sentAt: timestamp('sent_at', { withTimezone: true }),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('notifications_dedupe').on(t.dedupeKey, t.channel),
+    index('notifications_queued_idx').on(t.nextAttemptAt).where(sql`${t.status} = 'queued'`),
+    index('notifications_user_idx').on(t.userId, t.createdAt),
+    check('notifications_sent_at', sql`(${t.status} = 'sent') = (${t.sentAt} is not null)`),
+  ],
 );

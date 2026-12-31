@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX IF NOT EXISTS "food_partners_name_unique" ON "food_partners" USING btree (lower(btrim("name")));

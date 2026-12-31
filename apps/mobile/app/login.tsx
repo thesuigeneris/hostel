@@ -1,7 +1,9 @@
-import { type AuthMethods, type AuthSession, PASSWORD_MIN_LENGTH } from '@hostels/shared';
-import { router, useLocalSearchParams } from 'expo-router';
+import { type AuthMethods, type AuthSession, failureTitle, PASSWORD_MIN_LENGTH } from '@hostels/shared';
+import { useLocalSearchParams } from 'expo-router';
+import { router } from '@/lib/router';
 import { useEffect, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
+import { LegalLinks } from '@/components/LegalLinks';
 import { Button, ErrorState, ErrorText, Field, H1, Loading, Notice, P, Screen } from '@/components/ui';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -23,6 +25,7 @@ export default function Login() {
   const [devOtp, setDevOtp] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorTitle, setErrorTitle] = useState("Can't reach Hostels");
 
   const loadMethods = () => {
     setError(null);
@@ -33,18 +36,33 @@ export default function Login() {
         // Text-message code first when this server offers it, otherwise password.
         setView(m.otp !== 'off' ? 'otp' : 'password');
       })
-      .catch((e) => setError(errorMessage(e)));
+      .catch((e) => {
+        // A server fault and a lost connection need different words.
+        setErrorTitle(failureTitle(e));
+        setError(errorMessage(e));
+      });
   };
   // Load once on open; Try again calls it again.
   useEffect(loadMethods, []);
 
   async function finish(session: AuthSession) {
     await signIn(session.token, session.user);
-    if (router.canGoBack()) router.back();
     const to = next?.startsWith('/') && !next.startsWith('//') ? next : null;
-    if (to) router.push(to as never);
-    else if (session.user.role !== 'tenant') router.navigate('/profile');
+    // Returns to the target if it is already open beneath the login, so it is never stacked twice.
+    if (to) return router.dismissTo(to as never);
+    if (router.canGoBack()) router.back();
+    if (session.user.role !== 'tenant') router.navigate('/profile');
   }
+
+  // Each view starts clean, and going back to the number step drops the code sent to the old number.
+  const changeView = (to: View_) => {
+    setView(to);
+    setError(null);
+    if (to === 'otp') {
+      setOtp('');
+      setDevOtp(null);
+    }
+  };
 
   async function act(fn: () => Promise<void>) {
     setBusy(true);
@@ -75,7 +93,7 @@ export default function Login() {
     return (
       <Screen>
         <H1>Log in</H1>
-        {error ? <ErrorState title="Can't reach Hostels" message={error} onRetry={loadMethods} /> : <Loading />}
+        {error ? <ErrorState title={errorTitle} message={error} onRetry={loadMethods} /> : <Loading />}
       </Screen>
     );
   }
@@ -98,7 +116,7 @@ export default function Login() {
           <ErrorText>{error}</ErrorText>
           <OwnerToggle checked={owner} onToggle={() => setOwner(!owner)} />
           <Button title="Send code" onPress={send} busy={busy} disabled={!phoneOk} />
-          {methods.password && <Button title="Log in with a password" variant="ghost" onPress={() => setView('password')} />}
+          {methods.password && <Button title="Log in with a password" variant="ghost" onPress={() => changeView('password')} />}
         </>
       ) : view === 'otp-code' ? (
         <>
@@ -109,7 +127,7 @@ export default function Login() {
           <Field label="Your name" hint="Only needed the first time." value={name} onChangeText={setName} maxLength={80} autoComplete="name" />
           <ErrorText>{error}</ErrorText>
           <Button title="Log in" onPress={verify} busy={busy} disabled={otp.length !== 6} />
-          <Button title="Use a different number" variant="ghost" onPress={() => setView('otp')} />
+          <Button title="Use a different number" variant="ghost" onPress={() => changeView('otp')} />
         </>
       ) : view === 'password' ? (
         <>
@@ -118,8 +136,8 @@ export default function Login() {
           <Field label="Password" secureTextEntry autoComplete="current-password" textContentType="password" value={password} onChangeText={setPassword} maxLength={128} />
           <ErrorText>{error}</ErrorText>
           <Button title="Log in" onPress={logIn} busy={busy} disabled={!phoneOk || !password} />
-          {methods.signup && <Button title="Create an account" variant="ghost" onPress={() => setView('signup')} />}
-          {otpOn && <Button title="Text me a code instead" variant="ghost" onPress={() => setView('otp')} />}
+          {methods.signup && <Button title="Create an account" variant="ghost" onPress={() => changeView('signup')} />}
+          {otpOn && <Button title="Text me a code instead" variant="ghost" onPress={() => changeView('otp')} />}
         </>
       ) : (
         <>
@@ -139,7 +157,7 @@ export default function Login() {
           <ErrorText>{error}</ErrorText>
           <OwnerToggle checked={owner} onToggle={() => setOwner(!owner)} />
           <Button title="Create account" onPress={signUp} busy={busy} disabled={!phoneOk || !name.trim() || password.length < PASSWORD_MIN_LENGTH} />
-          <Button title="I already have an account" variant="ghost" onPress={() => setView('password')} />
+          <Button title="I already have an account" variant="ghost" onPress={() => changeView('password')} />
         </>
       )}
 
@@ -152,6 +170,7 @@ export default function Login() {
           {methods.mode === 'demo' && <ErrorText>{error}</ErrorText>}
         </View>
       )}
+      <LegalLinks />
     </Screen>
   );
 }
